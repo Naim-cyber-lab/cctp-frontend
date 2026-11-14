@@ -27,6 +27,7 @@ import { useCctpPresence } from "./hooks/useCctpPresence";
 import { CctpAccessPanel } from "./components/CctpAccessPanel";
 import { ProjectNav } from "./components/ProjectNav";
 import { SiteAssistant } from "./components/SiteAssistant";
+import { CommandPalette } from "./components/CommandPalette";
 
 const lazyNamed = (loader, name) =>
   lazy(() => loader().then((module) => ({ default: module[name] })));
@@ -316,6 +317,20 @@ function AuthenticatedApp({ user, onLogout }) {
   const [pendingClause, setPendingClause] = useState(null);
   const openAgencyLibraryRef = useRef(null);
   const [libraryFocus, setLibraryFocus] = useState("");
+  // Palette de recherche globale (Ctrl+K) : ouvrir un projet, ou une action rapide
+  const openProjectRef = useRef(null); openProjectRef.current = openProject;
+  const goHomeRef = useRef(null); goHomeRef.current = goHome;
+  useEffect(() => {
+    const onProject = (event) => { const id = event.detail?.id; if (id) openProjectRef.current?.(id); };
+    const onAction = (event) => {
+      const action = event.detail?.action;
+      if (action === "projects") goHomeRef.current?.();
+      if (action === "new-project") { goHomeRef.current?.(); setTimeout(() => [...document.querySelectorAll("button")].find((b) => /Nouveau projet/.test(b.textContent))?.click(), 400); }
+      if (action === "library") openAgencyLibraryRef.current?.(null, null, null);
+    };
+    window.addEventListener("calepin:open-project", onProject); window.addEventListener("calepin:palette-action", onAction);
+    return () => { window.removeEventListener("calepin:open-project", onProject); window.removeEventListener("calepin:palette-action", onAction); };
+  }, []);
   useEffect(() => {
     const handler = (event) => { const { projectId, target } = event.detail || {}; openAgencyLibraryRef.current?.(projectId ? { projectId } : null, target?.section || null, target?.focus || null); };
     window.addEventListener("calepin:open-library", handler);
@@ -736,6 +751,7 @@ function AuthenticatedApp({ user, onLogout }) {
           onClose={() => setUnavailableChapter(null)}
         />
       )}
+      <CommandPalette />
       <SiteAssistant project={projectReady ? project : null} view={view === "projects" && cctpSection === "library" ? "library" : view} chapterId={view === "assistant" ? activeChapterId : null} onRemoveLot={projectReady ? removeChapter : null} onOpenLot={projectReady ? (lotId) => editChapter(lotId) : null} onOpenConsultation={openConsultationFromAssistant} onNavigate={assistantNavigate} onRefresh={refreshQuiet} />
     </div>
     </MyTasksProvider>
