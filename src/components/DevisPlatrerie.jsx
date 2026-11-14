@@ -354,7 +354,7 @@ export function LotTable({ devis, lotId, engine, editable, onOpenWork, filter = 
               <td className="act">
                 <button type="button" title="Voir l'ouvrage CCTP" data-devis-goto onClick={() => onOpenWork?.({ workId: line.workId, questionId: line.sourceQuestionIds?.[0] })}><ExternalLink size={15} /></button>
                 <button type="button" title="Pourquoi cet élément existe-t-il ?" data-devis-why aria-expanded={explain === line.stableKey} onClick={() => setExplain(explain === line.stableKey ? "" : line.stableKey)}><Info size={15} /></button>
-                {engine && line.origin !== "MANUAL" && <InlinePersonalizationTrigger onOpen={() => setInlineFor(line.stableKey)} />}
+                {engine && line.origin !== "MANUAL" && <InlinePersonalizationTrigger onOpen={() => { window.dispatchEvent(new CustomEvent("calepin:inline-personalize", { detail: { entityType: "dpgf_line", entityId: line.stableKey, projectId: devis.cctpId, noHost: true } })); setInlineFor(line.stableKey); }} />}
               </td>
             </tr>;
             const extra = [];

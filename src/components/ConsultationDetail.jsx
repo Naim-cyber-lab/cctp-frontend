@@ -75,6 +75,7 @@ const monthYear = new Intl.DateTimeFormat("fr-FR", { day: "numeric", month: "lon
 /** Consultation › Dossier : Planning prévisionnel joint automatiquement (projection du Planning Calepin, figée à l'envoi). */
 function PlanningCard({ id, data, run }) {
   const planning = data.planning;
+  const [defaultNote, setDefaultNote] = useState("");
   if (!planning) return null;
   const mode = data.settings?.planningStatus || "INDICATIVE";
   const locked = data.status !== "DRAFT" && data.status !== "READY";
@@ -91,6 +92,8 @@ function PlanningCard({ id, data, run }) {
         {PLANNING_STATUSES.map(([value, label, help]) => <label key={value} className="inline-check" style={{ display: "block" }}>
           <input type="radio" name="planning-status" data-planning-status={value} checked={mode === value} onChange={() => choose(value)} /> <b>{label}</b><small className="muted" style={{ display: "block", marginLeft: 22 }}>{help}</small></label>)}
       </fieldset>
+      <p style={{ margin: "4px 0" }}><button type="button" className="link-button" data-planning-agency-default disabled={locked} onClick={async () => { try { await apiFetch("/dpgf-consultation-policy", { method: "PUT", body: JSON.stringify({ policy: { planning_status: mode } }) }); setDefaultNote("Brouillon agence enregistré : publiez-le dans Bibliothèque › DPGF › DPGF envoyée aux entreprises pour qu’il serve aux prochaines consultations. Cette consultation ne change pas."); } catch (e) { setDefaultNote(e?.detail?.message || e?.message || "Enregistrement impossible."); } }}>Définir « {PLANNING_STATUSES.find(([v]) => v === mode)?.[1]} » comme valeur par défaut de mon agence</button>
+        {defaultNote && <small className="muted" data-planning-agency-default-note style={{ display: "block" }}>{defaultNote}</small>}</p>
       <fieldset disabled={locked} style={{ border: 0, padding: 0 }} data-planning-scope-group><legend>Lots couverts par le Planning</legend>
         {[["CONSULTATION", "Uniquement les lots de cette consultation", "Joint aux entreprises du lot couvert par le Planning (recommandé)."], ["GLOBAL", "Planning global", "Joint à toutes les entreprises de la consultation, quel que soit leur lot."]].map(([value, label, help]) => <label key={value} className="inline-check" style={{ display: "block" }}>
           <input type="radio" name="planning-scope" data-planning-scope={value} checked={scope === value} onChange={() => chooseScope(value)} /> <b>{label}</b><small className="muted" style={{ display: "block", marginLeft: 22 }}>{help}</small></label>)}
@@ -166,6 +169,7 @@ export function ConsultationDetail({ id, project, initialTab, onBack }) {
   const [history, setHistory] = useState(null);
   const [opsTab, setOpsTab] = useState(initialTab || "tracking");
   const [consultMenu, setConsultMenu] = useState(false);
+  const [currentOpsTab, setCurrentOpsTab] = useState(initialTab || "tracking");
   const submittedCount = (data?.companies || []).filter((company) => company.status === "SUBMITTED").length;
   // Une action principale selon l'état ; les autres (prolonger, clôturer, rouvrir, historique, annuler) sont dans •••
   const cta = !data ? null : ["PUBLISHED", "IN_PROGRESS"].includes(data.status) ? (submittedCount > 0 ? { label: "Analyser les offres", tab: "compare" } : { label: "Voir le suivi", tab: "tracking" })
@@ -314,7 +318,7 @@ export function ConsultationDetail({ id, project, initialTab, onBack }) {
             <div className="ops-deadline"><small>Remise des offres avant le</small><b>{data.responseDeadline ? dateTime.format(new Date(data.responseDeadline)) : "—"}</b><span>{data.lots.map((l) => `Lot ${l.lotId}`).join(" · ")}</span></div>
             <div className="ops-summary" data-consult-summary><b>{data.companies.length} entreprise{data.companies.length > 1 ? "s" : ""} invitée{data.companies.length > 1 ? "s" : ""}</b><span>{submittedCount} offre{submittedCount > 1 ? "s" : ""} reçue{submittedCount > 1 ? "s" : ""}</span></div>
             <div className="consult-buttons ops-cta-row">
-              {cta && <button className={data.modifiedSinceRevision ? "secondary" : "primary"} data-consult-cta onClick={() => { setOpsTab(cta.tab); setOpsKey((n) => n + 1); }}>{cta.label}</button>}
+              {cta && !(["compare", "award"].includes(currentOpsTab) && cta.tab === currentOpsTab) && <button className={data.modifiedSinceRevision ? "secondary" : "primary"} data-consult-cta onClick={() => { setOpsTab(cta.tab); setOpsKey((n) => n + 1); }}>{cta.label}</button>}
               <div className="ops-more consult-more">
                 <button type="button" data-consult-more aria-haspopup="menu" aria-expanded={consultMenu} aria-label="Plus d’actions" onClick={() => setConsultMenu((value) => !value)}>•••</button>
                 {consultMenu && <div className="sel-bar-menu consult-more-menu" role="menu" data-consult-menu onClick={() => setConsultMenu(false)}>
@@ -329,7 +333,7 @@ export function ConsultationDetail({ id, project, initialTab, onBack }) {
               </div>
             </div>
           </article>
-          <ConsultationOps key={opsKey} tab={opsTab} data={data} id={id} project={project} run={run} setLinks={setLinks} onError={setError} />
+          <ConsultationOps key={opsKey} tab={opsTab} onTabChange={setCurrentOpsTab} data={data} id={id} project={project} run={run} setLinks={setLinks} onError={setError} />
         </>
       )}
 

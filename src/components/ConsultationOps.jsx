@@ -30,8 +30,9 @@ async function download(path, name) {
   const link = document.createElement("a"); link.href = url; link.download = name; link.click(); URL.revokeObjectURL(url);
 }
 
-export function ConsultationOps({ data, id, project, run, setLinks, onError, tab: forcedTab }) {
+export function ConsultationOps({ data, id, project, run, setLinks, onError, tab: forcedTab, onTabChange }) {
   const [tab, setTab] = useState(forcedTab || "tracking");
+  useEffect(() => { onTabChange?.(tab); }, [tab]); // eslint-disable-line react-hooks/exhaustive-deps
   const [revision, setRevision] = useState(0);
   const [moreOpen, setMoreOpen] = useState(false);
   const inAnalysis = ["compare", "award"].includes(tab);
@@ -39,8 +40,10 @@ export function ConsultationOps({ data, id, project, run, setLinks, onError, tab
   useEffect(() => {
     if (!moreOpen) return undefined;
     const close = (event) => { if (!event.target.closest(".ops-more")) setMoreOpen(false); };
+    const escape = (event) => { if (event.key === "Escape") setMoreOpen(false); };
     document.addEventListener("pointerdown", close);
-    return () => document.removeEventListener("pointerdown", close);
+    document.addEventListener("keydown", escape);
+    return () => { document.removeEventListener("pointerdown", close); document.removeEventListener("keydown", escape); };
   }, [moreOpen]);
   const bump = () => setRevision((n) => n + 1);
   const shared = { data, id, run: async (fn) => { await run(fn); bump(); }, setLinks, onError, revision, goTo: setTab };
@@ -50,7 +53,7 @@ export function ConsultationOps({ data, id, project, run, setLinks, onError, tab
         <li><button className={tab === "tracking" ? "active" : ""} data-ops-tab="tracking" onClick={() => setTab("tracking")}>Suivi</button></li>
         <li><button className={inAnalysis ? "active" : ""} data-ops-group="analysis" onClick={() => !inAnalysis && setTab("compare")}>Analyse</button></li>
         <li><button className={tab === "exchanges" ? "active" : ""} data-ops-tab="exchanges" onClick={() => setTab("exchanges")}>Échanges</button></li>
-        <li className="ops-more"><button className={inMore ? "active" : ""} data-ops-more aria-haspopup="menu" aria-expanded={moreOpen} onClick={() => setMoreOpen((value) => !value)}>{inMore ? MORE.find(([key]) => key === tab)[1] : "Plus"} ▾</button>
+        <li className="ops-more"><button className={inMore ? "active" : ""} data-ops-more aria-haspopup="menu" aria-expanded={moreOpen} onClick={() => setMoreOpen((value) => !value)}>{inMore ? MORE.find(([key]) => key === tab)[1] : "Plus"} {moreOpen ? "▴" : "▾"}</button>
           {moreOpen && <div className="sel-bar-menu ops-more-menu" role="menu" data-ops-menu>{MORE.map(([key, label]) => <button key={key} type="button" role="menuitem" data-ops-tab={key} onClick={() => { setTab(key); setMoreOpen(false); }}>{label}</button>)}</div>}</li>
       </nav>
       {inAnalysis && <nav className="ops-secondary-tabs" data-ops-secondary aria-label="Analyse">{ANALYSIS.map(([key, label]) => <button key={key} type="button" className={tab === key ? "active" : ""} data-ops-tab={key} onClick={() => setTab(key)}>{label}</button>)}</nav>}

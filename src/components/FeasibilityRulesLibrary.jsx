@@ -1,3 +1,4 @@
+import { RuleCard } from "./RuleCard";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { apiFetch } from "../api/client";
 import "../feasibility-rules.css";
@@ -113,10 +114,14 @@ export function FeasibilityRulesLibrary({ canPublish = false, agencyName = "" })
     {!draft && <button type="button" className="primary" data-feasibility-rule-new onClick={() => edit(emptyRule())}>Nouvelle règle d’agence</button>}
 
     <h3>Règles de votre agence</h3>
-    {data.agency.length === 0 ? <p className="muted" data-feasibility-agency-empty>Aucune règle d’agence : le Standard Calepin s’applique.</p> : <ul className="frl-agency" data-feasibility-agency-list>{data.agency.map((r) => <li key={r.rule_key} data-feasibility-agency-rule={r.status}>
-      <b>{r.name}</b> <span className="frl-badge">{STATUS_LABEL[r.status]}</span> <small className="muted">v{r.version}{r.mode !== "ADD" ? ` · ${r.mode === "REPLACE" ? "remplace" : "désactive"} une règle Standard Calepin` : ""}</small>{" "}
-      <button type="button" className="link-button" onClick={() => edit(r)}>Modifier</button>{" "}
-      {r.status !== "ARCHIVED" && <button type="button" className="link-button" disabled={!canPublish} onClick={() => act(() => apiFetch(`/feasibility-rules/${r.rule_key}/archive`, { method: "POST", body: "{}" }), "Règle archivée : les nouveaux projets reviennent au Standard Calepin.")}>Archiver</button>}</li>)}</ul>}
+    {data.agency.length === 0 ? <p className="muted" data-feasibility-agency-empty>Aucune règle d’agence : le Standard Calepin s’applique.</p> : <ul className="frl-agency" data-feasibility-agency-list style={{ display: "grid", gap: 12 }}>{data.agency.map((r) => <li key={r.rule_key} data-feasibility-agency-rule={r.status}>
+      <RuleCard name={r.name} badge={<><span className="frl-badge">{STATUS_LABEL[r.status]}</span> · v{r.version}</>} origin="Personnalisé par l’agence"
+        trigger="Le cadrage du projet (Faisabilité)" when={r.description || "Lorsque la condition de la règle est remplie dans le cadrage."}
+        does={r.mode === "REPLACE" ? "Remplace une règle du Standard Calepin" : r.mode === "DISABLE" ? "Désactive une règle du Standard Calepin" : "Ajoute une règle au Standard Calepin"}
+        result="Points à traiter, estimation ou Notice adaptés sur les nouveaux projets de votre agence ; les projets existants ne changent pas.">
+        <button type="button" className="link-button" onClick={() => edit(r)}>Modifier</button>
+        {r.status !== "ARCHIVED" && <button type="button" className="link-button" disabled={!canPublish} onClick={() => act(() => apiFetch(`/feasibility-rules/${r.rule_key}/archive`, { method: "POST", body: "{}" }), "Règle archivée : les nouveaux projets reviennent au Standard Calepin.")}>Archiver</button>}
+      </RuleCard></li>)}</ul>}
 
     <h3>Standard Calepin</h3>
     <div className="frl-table" role="table" aria-label="Standard Calepin" data-feasibility-standard-list>

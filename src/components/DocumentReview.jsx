@@ -49,9 +49,10 @@ const FEASIBILITY_HELP = {
   "nature de l'opération": "Cette donnée distingue notamment une construction neuve, une rénovation, une extension ou une réhabilitation. Elle détermine quelles exigences s’appliquent et dans quelle mesure l’existant est conservé.",
 };
 
-export function DocumentReview({ project, documents = [] }) {
+export function DocumentReview({ project, documents = [], onOpenCctpQuestionnaire = () => {} }) {
   const activeDocuments = useMemo(() => documents.filter((item) => !item.archived), [documents]);
   const [candidates, setCandidates] = useState(null);
+  const [facts, setFacts] = useState(null);
   const [job, setJob] = useState(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -59,6 +60,8 @@ export function DocumentReview({ project, documents = [] }) {
   const [selected, setSelected] = useState(new Set());
   const [editing, setEditing] = useState(null);   // { id, value }
   const [showDone, setShowDone] = useState(false);
+  const [expandedGroups, setExpandedGroups] = useState({});
+  const [reviewOpen, setReviewOpen] = useState(false);
   const [module, setModule] = useState("FEASIBILITY");
   const [reviewFilter, setReviewFilter] = useState("all");
   const [reviewSearch, setReviewSearch] = useState("");
@@ -76,6 +79,7 @@ export function DocumentReview({ project, documents = [] }) {
 
   const load = useCallback(async () => {
     try { const result = await apiFetch(`${base}/candidates`); setCandidates(result.candidates); } catch (e) { if (e?.status === 404) setCandidates(null); else setError(errorText(e)); }
+    try { setFacts((await apiFetch(`${base}/facts`)).facts || []); } catch { setFacts(null); }
   }, [base]);
   useEffect(() => { load(); }, [load, documents.length]);
   const excelIds = useMemo(() => activeDocuments.filter((item) => /\.(?:xls[xm]?|csv)$/i.test(item.filename || "")).map((item) => String(item.id)), [activeDocuments]);
@@ -99,13 +103,24 @@ export function DocumentReview({ project, documents = [] }) {
     setError(""); setMessage("");
     try {
       setAutoAnalysis({ state: "extracting", label: "Extraction des informations utiles…", done: 1 });
-      const created = await apiFetch(`${base}/jobs`, { method: "POST", body: JSON.stringify({ modules: ["FEASIBILITY", "CCTP", "DPGF"], document_ids: activeDocuments.map((item) => String(item.id)) }) });
+      const created = await apiFetch(`${base}/jobs`, { method: "POST", body: JSON.stringify({ modules: ["FEASIBILITY", "CCTP", "DPGF"], document_ids: activeDocuments.map((item) => String(item.id)), semantic: true }) });
       setJob(created);
-      setAutoAnalysis({ state: "matching", label: "Rattachement aux onglets Faisabilité, CCTP et DPGF…", done: 2, summary: created.summary });
+      let finished = created;
+      while (!["READY_FOR_REVIEW", "FAILED"].includes(finished.status)) {
+        const progress = finished.summary?.progress;
+        const stages = { QUEUED: "Préparation…", DOCUMENT_CLASSIFICATION: "Lecture du document…", INDEXING: "Lecture du document…", FACT_EXTRACTION: "Compréhension du document…", EMBEDDING_DOCUMENT: "Compréhension du document…", EMBEDDING_QUESTIONS: "Recherche des réponses…", RANKING: "Recherche des réponses…", LLM_EXTRACTION: "Préparation des réponses…", EXTRACTION: "Préparation des réponses…", VALIDATION: "Vérification…", CONFLICT_RESOLUTION: "Vérification…" };
+        const label = stages[finished.status] || (progress?.page ? `Lecture LLM · page ${progress.page} · ${progress.questionsExamined || 0}/${progress.questionsTotal || 0} questions examinées` : "Analyse approfondie en cours…");
+        const stageCount = Math.max(1, finished.summary?.metrics?.stages?.length || 1);
+        setAutoAnalysis({ state: "matching", label, done: Math.min(2.8, 1 + stageCount / 4), summary: finished.summary });
+        await new Promise((resolve) => setTimeout(resolve, 1800));
+        finished = await apiFetch(`${base}/jobs/${created.id}`);
+      }
+      if (finished.status === "FAILED") throw new Error(finished.summary?.error || "L’analyse approfondie a échoué");
+      setJob(finished);
       await load();
       await loadDpgfPreview(true);
-      const count = created.summary?.candidates || 0;
-      setAutoAnalysis({ state: "ready", label: count ? `${count} proposition${count > 1 ? "s" : ""} prête${count > 1 ? "s" : ""} à vérifier` : "Analyse terminée : aucune donnée exploitable détectée", done: 3, summary: created.summary });
+      const count = finished.summary?.candidates || 0;
+      setAutoAnalysis({ state: "ready", label: count ? `${count} proposition${count > 1 ? "s" : ""} prête${count > 1 ? "s" : ""} à vérifier` : "Analyse terminée : aucune donnée exploitable détectée", done: 3, summary: finished.summary });
       setMessage(count ? "Le document a été analysé. Les informations trouvées sont réparties par onglet et restent à confirmer avant modification du projet." : "Le document a été lu, mais aucune information exploitable n'a été reconnue pour les questionnaires actuels.");
     } catch (e) {
       setAutoAnalysis({ state: "error", label: "Analyse impossible", done: 0 });
@@ -214,7 +229,7 @@ export function DocumentReview({ project, documents = [] }) {
         <button type="button" className="secondary" data-dr-choose disabled={busy} onClick={() => review([{ id: c.id, action: "correct", value: a.value }], (n) => `${n} valeur choisie`)}>Choisir cette valeur</button></li>)}</ul></div>
       : ["FOUND_EXACT", "FOUND_DERIVED"].includes(c.status) ? <><p className="dr-value" data-dr-value>{c.displayValue}</p>
         {c.currentDisplay && c.currentDisplay !== c.displayValue && <p className="dr-current" data-dr-current>Valeur actuelle dans le projet : <b>{c.currentDisplay}</b></p>}
-        <Source evidence={c.evidence} /></>
+        <details className="dr-source-fold"><summary>Voir la source</summary><Source evidence={c.evidence} /></details></>
         : <p className="muted" data-dr-notfound>{c.status === "AMBIGUOUS" ? "Plusieurs interprétations possibles dans les documents : " + c.alternatives.map((a) => a.display ?? a.value).join(" · ") : "Les documents ne donnent pas cette information."}</p>}
     {editing?.id === c.id ? <Editor c={c} /> : <div className="dr-actions">
       <button type="button" className="link-button dr-understand" data-dr-understand disabled={busy} onClick={() => setDetailCandidate(c)}>Comprendre</button>
@@ -223,34 +238,61 @@ export function DocumentReview({ project, documents = [] }) {
       <button type="button" className="link-button" data-dr-reject disabled={busy} onClick={() => review([{ id: c.id, action: "reject" }], (n) => `${n} réponse rejetée`)}>Rejeter</button></div>}
   </li>;
 
-  return <section className="dr" data-document-review aria-label="Exploiter les documents dans le projet">
-    <header>
-      <span className="eyebrow">EXPLOITER LES PIÈCES DU PROJET</span>
-      <h2>Préremplir les onglets depuis les documents</h2>
-      <p>Choisissez une destination : Calepin recherche uniquement les informations écrites dans vos pièces et affiche la source exacte. <b>Rien n’est modifié tant que vous n’avez pas confirmé.</b></p>
-      <div className="dr-modules" role="tablist" aria-label="Destination des informations">
-        {MODULES.map((item) => <button key={item.id} type="button" role="tab" aria-selected={module === item.id} className={module === item.id ? "active" : ""} data-dr-module={item.id} onClick={() => { setModule(item.id); setSelected(new Set()); setMessage(""); }}>
-          <b>{item.label}</b><small>{item.help}</small><span>{liveByModule[item.id] || ""}</span>
-        </button>)}
+  const liveTotal = Object.values(liveByModule).reduce((sum, value) => sum + value, 0);
+  const running = autoAnalysis && !["ready", "error"].includes(autoAnalysis.state);
+  const deepAnalyse = async () => {
+    setBusy(true); setError("");
+    try {
+      let current = await apiFetch(`${base}/jobs`, { method: "POST", body: JSON.stringify({ modules: ["FEASIBILITY", "CCTP"], document_ids: activeDocuments.map(item => String(item.id)), semantic: true }) });
+      while (!["READY_FOR_REVIEW", "FAILED"].includes(current.status)) {
+        const progress = current.summary?.progress;
+        setMessage(progress?.page ? `Lecture approfondie · ${names[progress.documentId] || "Document"} · page ${progress.page} · ${progress.questionsExamined}/${progress.questionsTotal} questions examinées sur ce passage` : "Analyse approfondie : préparation du texte et lecture des documents…");
+        await new Promise(resolve => setTimeout(resolve, 2500));
+        current = await apiFetch(`${base}/jobs/${current.id}`);
+      }
+      if (current.status === "FAILED") throw new Error(current.summary?.error || "Analyse interrompue");
+      setJob(current); await load();
+      setAutoAnalysis({ state: "ready", label: "Analyse approfondie terminée", done: 3, summary: current.summary });
+      setMessage("Les réponses détectées et leurs sources sont disponibles pour vérification.");
+    } catch (error) { setError(errorText(error)); } finally { setBusy(false); }
+  };
+  return <section className={`dr ${autoAnalysis?.state === "ready" ? "analysis-ready" : "analysis-idle"}`} data-document-review aria-label="Exploiter les documents dans le projet">
+    <div className={`dr-summary ${autoAnalysis ? `is-${autoAnalysis.state}` : ""}`} data-dr-auto-analysis role="status" aria-live="polite">
+      <div className="dr-summary-text">
+        {running ? <><b>{autoAnalysis.label}</b><small>Cela peut prendre quelques instants.</small></>
+          : autoAnalysis?.state === "error" ? <><b>Analyse impossible</b><small>Vous pouvez relancer l’analyse.</small></>
+          : liveTotal > 0 ? <><b>{liveTotal} proposition{liveTotal > 1 ? "s" : ""} à vérifier</b><small>Rien n’est modifié avant votre confirmation.</small></>
+          : activeDocuments.length === 0 ? <><b>Aucun document à analyser</b><small>Importez d’abord un document.</small></>
+          : <><b>Aucune proposition en attente</b><small>Lancez l’analyse pour chercher des informations dans vos documents.</small></>}
+        {running && <div className="dr-simple-steps" aria-label="Avancement de l’analyse"><span className={autoAnalysis.done >= 1 ? "on" : ""}>1&nbsp; Lire</span><span className={autoAnalysis.done >= 2 ? "on" : ""}>2&nbsp; Comprendre</span><span className={autoAnalysis.done >= 2.8 ? "on" : ""}>3&nbsp; Préparer</span></div>}
+        {running && <div className="dr-auto-progress"><span style={{ width: `${Math.round((autoAnalysis.done / 3) * 100)}%` }} /></div>}
       </div>
-      {module === "CCTP" && selectedLotCount === 0 && <div className="dr-module-guide"><div><b>Pour préremplir le CCTP, sélectionnez d’abord un lot</b><p>Le document peut contenir des ouvrages à exploiter, mais Calepin ne peut pas les rattacher au questionnaire tant qu’aucun lot CCTP n’est sélectionné. Ajoutez par exemple le lot « Plâtrerie – Isolation », puis relancez l’analyse.</p></div></div>}
-      {module === "FEASIBILITY" && <div className="dr-module-guide"><div><b>Comment fonctionne le préremplissage Faisabilité ?</b><p>Calepin lit les documents, propose les réponses trouvées et conserve leur source. Rien n’est reporté dans le questionnaire tant que vous n’avez pas confirmé.</p></div><ol><li><b>1</b> Vérifier la proposition</li><li><b>2</b> Consulter la source</li><li><b>3</b> Confirmer ou corriger</li></ol></div>}
-      <div className="dr-review-filters" role="toolbar" aria-label="Filtrer les propositions"><span>Afficher :</span>{[["all", "Toutes"], ["conflict", "Conflits"], ["review", "À vérifier"], ["low", "Faible confiance"]].map(([id, label]) => <button key={id} type="button" className={reviewFilter === id ? "active" : ""} onClick={() => setReviewFilter(id)}>{label}{id === "conflict" && live.filter((c) => c.status === "CONFLICT").length ? ` (${live.filter((c) => c.status === "CONFLICT").length})` : ""}</button>)}</div>
-      <label className="dr-review-search"><span>Rechercher une proposition</span><input value={reviewSearch} onChange={(event) => setReviewSearch(event.target.value)} placeholder="Question ou valeur…" /></label>
-      <div className="dr-confidence-legend" aria-label="Légende des niveaux de confiance"><span><i className="high" /> Élevée : correspondance directe</span><span><i className="medium" /> Moyenne : interprétation à vérifier</span><span><i className="low" /> Faible : contexte incomplet</span></div>
-      {activeDocuments.length === 0 && <small className="muted">Importez d’abord un document pour lancer l’analyse.</small>}
-      {autoAnalysis?.state === "ready" && <button type="button" className="link-button dr-reanalyse" data-dr-analyse disabled={busy} onClick={() => { setAnalysedSignature(""); setAutoAnalysis(null); }}>{busy ? "Analyse…" : "Relancer l’analyse"}</button>}
-      {autoAnalysis && <div className={`dr-auto-analysis is-${autoAnalysis.state}`} role="status" aria-live="polite" data-dr-auto-analysis>
-        <div className="dr-auto-spinner" aria-hidden="true">{autoAnalysis.state === "ready" ? "✓" : autoAnalysis.state === "error" ? "!" : ""}</div>
-        <div><b>{autoAnalysis.label}</b>{autoAnalysis.state !== "ready" && autoAnalysis.state !== "error" && <small>Calepin traite le document sans modifier vos données.</small>}{autoAnalysis.state === "ready" && <small>{Object.entries(liveByModule).filter(([, value]) => value).map(([key, value]) => `${value} en ${MODULES.find((item) => item.id === key)?.label}`).join(" · ") || "Aucune réponse suffisamment explicite à proposer"}</small>}</div>
-        <div className="dr-auto-progress"><span style={{ width: `${Math.round((autoAnalysis.done / 3) * 100)}%` }} /></div>
-        {autoAnalysis.state === "ready" && autoAnalysis.summary?.regulatory?.count > 0 && <div className="dr-regulatory-results" data-dr-regulatory-results><b>Références réglementaires à vérifier ({autoAnalysis.summary.regulatory.count})</b>{autoAnalysis.summary.regulatory.references.slice(0, 5).map((reference) => <span key={reference.sourceKey}><strong>{reference.title}</strong><small>{reference.summary} · <a href={reference.sourceUrl} target="_blank" rel="noreferrer">Source officielle</a>{reference.articleRef ? ` · ${reference.articleRef}` : ""}</small></span>)}</div>}
-        {autoAnalysis.state === "ready" && autoAnalysis.summary?.metrics && <small className="dr-analysis-metrics" data-dr-analysis-metrics>Contrôles effectués : {autoAnalysis.summary.metrics.documents} document{autoAnalysis.summary.metrics.documents > 1 ? "s" : ""} · {autoAnalysis.summary.metrics.pages} page{autoAnalysis.summary.metrics.pages > 1 ? "s" : ""} · {autoAnalysis.summary.metrics.characters.toLocaleString("fr-FR")} caractères · {autoAnalysis.summary.metrics.regulatoryRulesChecked} règles réglementaires consultées · {autoAnalysis.summary.metrics.durationMs} ms</small>}
-        {autoAnalysis.state === "ready" && candidates && <div className="dr-auto-results" data-dr-auto-results>{MODULES.map((item) => { const rows = candidates.filter((candidate) => candidate.module === item.id && ["PROPOSED", "CONFLICT"].includes(candidate.factStatus)); const sources = [...new Set(rows.flatMap((candidate) => (candidate.evidence || []).map((evidence) => names[evidence.document_id]).filter(Boolean)))]; return <span key={item.id} className={rows.length ? "has-results" : ""}><b>{item.label}</b> {rows.length ? `${rows.length} à vérifier` : "aucune proposition"}{sources.length ? <small className="dr-result-source">Source : {sources.join(", ")}</small> : null}</span>; })}</div>}
-      </div>}
-    </header>
+      {liveTotal > 0 && !running
+        ? <button className="dr-deep-button" type="button" onClick={() => setReviewOpen(!reviewOpen)}>{reviewOpen ? "Masquer" : "Vérifier les propositions"}</button>
+        : <button className="dr-deep-button" type="button" disabled={busy || running || !activeDocuments.length} onClick={deepAnalyse}>{busy ? "Analyse en cours…" : "Analyser le document"}</button>}
+    </div>
     {error && <div className="err" role="alert" data-dr-error>{error}</div>}
     {message && <div className="price-message" role="status" data-dr-message>{message}</div>}
+    {stale.length > 0 && <div className="dr-stale" role="status" data-dr-stale>Un document a changé depuis l’analyse : {stale.length} réponse{stale.length > 1 ? "s sont" : " est"} périmée{stale.length > 1 ? "s" : ""}. Relancez l’analyse.</div>}
+    {reviewOpen && <div className="dr-body">
+    <div className="dr-modules" role="tablist" aria-label="Destination des informations">
+      {MODULES.map((item) => <button key={item.id} type="button" role="tab" aria-selected={module === item.id} className={module === item.id ? "active" : ""} data-dr-module={item.id} onClick={async () => { if (item.id === "CCTP") { const ready = (candidates || []).filter((c) => c.module === "CCTP" && c.factStatus === "PROPOSED" && ["FOUND_EXACT", "FOUND_DERIVED"].includes(c.status) && c.band?.prefill); try { if (ready.length) await apiFetch(`${base}/candidates/review`, { method: "POST", body: JSON.stringify({ items: ready.map((c) => ({ id: c.id, action: "confirm" })) }) }); } catch { /* le questionnaire s'ouvre quand même */ } onOpenCctpQuestionnaire(); return; } setModule(item.id); setSelected(new Set()); setMessage(""); }}>
+        <b>{item.label}</b><span>{liveByModule[item.id] || ""}</span>
+      </button>)}
+    </div>
+    <details className="dr-more" data-dr-more>
+      <summary>Filtrer et voir les détails de l’analyse</summary>
+      <div className="dr-review-filters" role="toolbar" aria-label="Filtrer les propositions"><span>Afficher :</span>{[["all", "Toutes"], ["conflict", "Conflits"], ["review", "À vérifier"], ["low", "Faible confiance"]].map(([id, label]) => <button key={id} type="button" className={reviewFilter === id ? "active" : ""} onClick={() => setReviewFilter(id)}>{label}{id === "conflict" && live.filter((c) => c.status === "CONFLICT").length ? ` (${live.filter((c) => c.status === "CONFLICT").length})` : ""}</button>)}</div>
+      <label className="dr-review-search"><span>Rechercher une proposition</span><input value={reviewSearch} onChange={(event) => setReviewSearch(event.target.value)} placeholder="Question ou valeur…" /></label>
+      <div className="dr-confidence-legend" aria-label="Légende des niveaux de confiance"><span><i className="high" /> Élevée : correspondance directe</span><span><i className="medium" /> Moyenne : à vérifier</span><span><i className="low" /> Faible : contexte incomplet</span></div>
+      <button type="button" className="link-button dr-reanalyse" data-dr-analyse disabled={busy || running} onClick={() => { setAnalysedSignature(""); setAutoAnalysis(null); }}>Relancer l’analyse automatique</button>
+      {autoAnalysis?.state === "ready" && autoAnalysis.summary?.questionnaire_coverage && <div className="dr-questionnaire-coverage" data-dr-questionnaire-coverage>{Object.entries(autoAnalysis.summary.questionnaire_coverage.counts).map(([key, value]) => <span key={key} className={`coverage-${key.toLowerCase()}`}><b>{value}</b> {({ AUTO_FILLED: "remplies automatiquement", TO_REVIEW: "à vérifier", CONFLICT: "conflits", NOT_FOUND: "sans information" })[key] || key}</span>)}</div>}
+      {autoAnalysis?.state === "ready" && autoAnalysis.summary?.regulatory?.count > 0 && <div className="dr-regulatory-results" data-dr-regulatory-results><b>Références réglementaires à vérifier ({autoAnalysis.summary.regulatory.count})</b>{autoAnalysis.summary.regulatory.references.slice(0, 5).map((reference) => <span key={reference.sourceKey}><strong>{reference.title}</strong><small>{reference.summary} · <a href={reference.sourceUrl} target="_blank" rel="noreferrer">Source officielle</a>{reference.articleRef ? ` · ${reference.articleRef}` : ""}</small></span>)}</div>}
+      {autoAnalysis?.state === "ready" && autoAnalysis.summary?.metrics && <small className="dr-analysis-metrics" data-dr-analysis-metrics>Contrôles effectués : {autoAnalysis.summary.metrics.documents} document{autoAnalysis.summary.metrics.documents > 1 ? "s" : ""} · {autoAnalysis.summary.metrics.pages} page{autoAnalysis.summary.metrics.pages > 1 ? "s" : ""} · {autoAnalysis.summary.metrics.characters.toLocaleString("fr-FR")} caractères · {autoAnalysis.summary.metrics.factsStored || 0} Facts · {autoAnalysis.summary.metrics.durationMs} ms</small>}
+      {autoAnalysis?.state === "ready" && autoAnalysis.summary?.warnings?.length > 0 && <small className="dr-analysis-warning" data-dr-analysis-warning>Le service IA a rencontré {autoAnalysis.summary.warnings.length} difficulté{autoAnalysis.summary.warnings.length > 1 ? "s" : ""}. Les résultats conservés restent consultables ; relancez l’analyse pour compléter.</small>}
+      {candidates && <div className="dr-auto-results" data-dr-auto-results>{MODULES.map((item) => { const rows = candidates.filter((candidate) => candidate.module === item.id && ["PROPOSED", "CONFLICT"].includes(candidate.factStatus)); const sources = [...new Set(rows.flatMap((candidate) => (candidate.evidence || []).map((evidence) => names[evidence.document_id]).filter(Boolean)))]; return <span key={item.id} className={rows.length ? "has-results" : ""}><b>{item.label}</b> {rows.length ? `${rows.length} à vérifier` : "aucune proposition"}{sources.length ? <small className="dr-result-source">Source : {sources.join(", ")}</small> : null}</span>; })}</div>}
+      {facts?.length > 0 && <section className="dr-facts" data-dr-facts><h3>Facts extraits du document <span className="dr-count">{facts.length}</span></h3><ul>{facts.slice(0, 30).map((fact) => <li key={fact.id}><b>{fact.type}</b><span>{typeof fact.value === "object" ? JSON.stringify(fact.value) : String(fact.value)}</span><small>Page {fact.page || "—"} · {fact.excerpt}</small></li>)}</ul></section>}
+    </details>
     {module === "DPGF" && dpgfPreview?.count > 0 && <section className="dr-excel" data-dr-excel-preview>
       <div className="dr-excel-head"><div><h3>Bordereau Excel détecté</h3><p>{dpgfPreview.count} poste{dpgfPreview.count > 1 ? "s" : ""} identifié{dpgfPreview.count > 1 ? "s" : ""}. Les quantités et prix vides ne sont pas inventés.</p></div>
         <button type="button" className="primary" disabled={busy || dpgfSelected.size === 0} onClick={importDpgf}>Importer la sélection dans le DPGF ({dpgfSelected.size})</button></div>
@@ -260,16 +302,17 @@ export function DocumentReview({ project, documents = [] }) {
       </label>; })}</div>
     </section>}
     {job?.summary?.unsupported_modules?.length > 0 && <small className="muted" data-dr-unsupported>Cette destination n’est pas encore exploitable automatiquement.</small>}
-    {stale.length > 0 && <div className="dr-stale" role="status" data-dr-stale>Un document a changé depuis l’analyse : {stale.length} réponse{stale.length > 1 ? "s sont" : " est"} périmée{stale.length > 1 ? "s" : ""}. Relancez l’analyse.</div>}
     {selectable.length > 0 && <div className="dr-batch" data-dr-batch>
       <button type="button" className="link-button" data-dr-select-confident onClick={() => setSelected(new Set(selectable.filter((c) => c.band.prefill).map((c) => c.id)))}>Sélectionner les réponses fiables</button>
       <button type="button" className="primary" data-dr-confirm-selected disabled={busy || selected.size === 0} onClick={() => review([...selected].map((id) => ({ id, action: "confirm" })), (n) => `${n} réponse${n > 1 ? "s" : ""} confirmée${n > 1 ? "s" : ""}`)}>Confirmer la sélection ({selected.size})</button>
       <button type="button" className="secondary" data-dr-reject-selected disabled={busy || selected.size === 0} onClick={() => review([...selected].map((id) => ({ id, action: "reject" })), (n) => `${n} réponse${n > 1 ? "s" : ""} rejetée${n > 1 ? "s" : ""}`)}>Rejeter la sélection</button></div>}
-    {GROUPS.map(([id, title, help]) => grouped[id].length > 0 && <section key={id} className="dr-group" data-dr-group={id}><h3>{title} <span className="dr-count">{grouped[id].length}</span></h3><p className="muted">{help}</p>
-      <ul className="dr-list">{grouped[id].map((c) => <Card key={c.id} c={c} />)}</ul></section>)}
+    {GROUPS.map(([id, title, help], groupIndex) => grouped[id].length > 0 && <details key={id} className="dr-group" data-dr-group={id} open={groupIndex === GROUPS.findIndex(([gid]) => grouped[gid].length > 0) || undefined}><summary><h3>{title} <span className="dr-count">{grouped[id].length}</span></h3></summary><p className="muted">{help}</p>
+      <ul className="dr-list">{grouped[id].slice(0, expandedGroups[id] ? undefined : 4).map((c) => <Card key={c.id} c={c} />)}</ul>
+      {grouped[id].length > 4 && !expandedGroups[id] && <button type="button" className="link-button dr-show-more" onClick={() => setExpandedGroups((current) => ({ ...current, [id]: true }))}>Afficher les {grouped[id].length - 4} autres</button>}</details>)}
     {live.length === 0 && visible.length > 0 && <p className="muted" data-dr-nothing>Aucune proposition en attente de revue pour ce module.</p>}
     {done.length > 0 && <details open={showDone} onToggle={(e) => setShowDone(e.currentTarget.open)} data-dr-done><summary>Déjà traitées ({done.length})</summary>
       <ul className="dr-list">{done.map((c) => <li key={c.id} className="dr-card done" data-dr-done-item={c.factStatus}><b>{c.label}</b> — {c.displayValue ?? "—"} <span className="dr-badge">{c.factStatus === "REJECTED" ? "Rejetée" : c.commitStatus === "COMMITTED" ? `Confirmée et reportée dans ${MODULES.find((item) => item.id === c.module)?.label || "le projet"}` : "Confirmée (à reporter à la main)"}</span></li>)}</ul></details>}
+    </div>}
     {detailCandidate && <div className="dr-detail-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setDetailCandidate(null); }}><section className="dr-detail" role="dialog" aria-modal="true" aria-labelledby="dr-detail-title" data-dr-detail>
       <button type="button" className="dr-detail-close" aria-label="Fermer" onClick={() => setDetailCandidate(null)}>×</button>
       <span className="eyebrow">DÉCISION À PRENDRE</span><h3 id="dr-detail-title">{detailCandidate.label}</h3>

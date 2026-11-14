@@ -1,4 +1,4 @@
-const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:8001/api';
+const API_URL = import.meta.env.VITE_API_URL || (import.meta.env.DEV ? 'http://localhost:8001/api' : '/api');
 
 // Desktop build only (Tauri or Electron): the app talks to a remotely-hosted API from
 // its own origin (a custom webview scheme, or file:// for Electron), where the httpOnly
@@ -129,8 +129,9 @@ export async function getDpgfStructure(q=''){return apiFetch(`/economics/dpgf-st
 export async function setPlanningDurationReference(payload){return apiFetch('/planning-v1/duration-references',{method:'PUT',body:JSON.stringify(payload)})}
 export async function deletePlanningDurationReference(canonicalId){return apiFetch(`/planning-v1/duration-references/${encodeURIComponent(canonicalId)}`,{method:'DELETE'})}
 export async function getWritingBlocks({q='',section='',origin='',activation=''}={}){const query=[q?`q=${encodeURIComponent(q)}`:'',section?`section=${encodeURIComponent(section)}`:'',origin?`origin=${encodeURIComponent(origin)}`:'',activation?`activation=${encodeURIComponent(activation)}`:''].filter(Boolean).join('&');return apiFetch(`/writing-blocks${query?`?${query}`:''}`)}
-export async function saveWritingBlockOverride(id,text,mode='REPLACE'){return apiFetch(`/writing-blocks/${encodeURIComponent(id)}/override`,{method:'PUT',body:JSON.stringify({text,mode})})}
+export async function saveWritingBlockOverride(id,text,mode='REPLACE',condition=null,scope=null){return apiFetch(`/writing-blocks/${encodeURIComponent(id)}/override`,{method:'PUT',body:JSON.stringify({text,mode,condition,scope})})}
 export async function publishWritingBlockOverride(id){return apiFetch(`/writing-blocks/${encodeURIComponent(id)}/override/publish`,{method:'POST',body:JSON.stringify({})})}
+export async function setProjectWritingBlock(projectId,id,mode,text=''){return apiFetch(`/cctps/${encodeURIComponent(projectId)}/writing-blocks/${encodeURIComponent(id)}/override`,{method:'PUT',body:JSON.stringify({mode,text})})}
 export async function restoreWritingBlock(id){return apiFetch(`/writing-blocks/${encodeURIComponent(id)}/override`,{method:'DELETE'})}
 export async function setDpgfRuleOverride(cctpId,ruleKey,skip){return apiFetch(`/cctps/${cctpId}/dpgf/devis/rule-overrides`,{method:'POST',body:JSON.stringify({rule_key:ruleKey,skip})})}
 export async function getDpgfCatalog(){return apiFetch('/dpgf-catalog')}

@@ -20,7 +20,7 @@ export function OfferReview({ lot, id, run, reload, onImport, canAward }) {
     <div className="offer-review" data-offer-review={lot.lotId}>
       <h4>Suivi des offres <button type="button" data-offer-import-open onClick={() => onImport(null)}>Importer une offre reçue</button></h4>
       <p className="consult-hint">La recommandation est un avis du maître d’œuvre : elle n’attribue pas le lot et n’est jamais déduite du prix.</p>
-      <div className="table-scroll"><table className="consult-table compact"><thead><tr><th>Entreprise</th><th>Origine</th><th>Montant de base</th><th>Montant analysé</th><th>Statut d’analyse</th><th>Recommandation</th></tr></thead><tbody>
+      <div className="table-scroll"><table className="consult-table compact"><thead><tr><th>Entreprise</th><th>Origine</th><th>Montant de base</th><th>Montant analysé</th><th>Statut d’analyse</th><th>Choix du MOE</th></tr></thead><tbody>
         {lot.companies.map((c) => {
           const source = c.sources?.length ? SOURCE[c.sources[c.sources.length - 1].sourceType] : SOURCE.COMPANY_PORTAL;
           return (
@@ -31,8 +31,8 @@ export function OfferReview({ lot, id, run, reload, onImport, canAward }) {
               <td data-offer-analyzed>{c.analyzedAmount != null ? money.format(c.analyzedAmount) : "—"}{c.completeness != null && <small data-offer-completeness> · analyse complète à {c.completeness} % ({c.pricedLines}/{c.dceLines} lignes)</small>}
                 {c.unconfirmedLines > 0 && <small className="portal-warn" data-offer-unconfirmed> · {c.unconfirmedLines} ligne(s) à confirmer</small>}</td>
               <td><select value={c.analysisStatus} data-offer-analysis-select onChange={(e) => setStatus(c, e.target.value)}>{Object.entries(ANALYSIS_STATUS).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></td>
-              <td>{c.recommended && <span className="ok-text" data-offer-recommended>★ Recommandée par le MOE{c.recommendationNote ? ` — ${c.recommendationNote}` : ""} </span>}
-                <button type="button" data-offer-recommend disabled={c.analysisStatus === "DISCARDED" && !c.recommended} onClick={() => recommend(c)}>{c.recommended ? "Retirer la recommandation" : "Recommander"}</button>
+              <td>{c.recommended && <span className="ok-text" data-offer-recommended>★ Choix du MOE{c.recommendationNote ? ` — ${c.recommendationNote}` : ""} </span>}
+                <button type="button" data-offer-recommend disabled={c.analysisStatus === "DISCARDED" && !c.recommended} onClick={() => recommend(c)}>{c.recommended ? "Retirer ce choix" : "Retenir cette entreprise"}</button>
                 <button type="button" data-offer-import-company onClick={() => onImport(c.companyId)}>Importer une version</button></td>
             </tr>
           );

@@ -336,7 +336,32 @@ function AuthenticatedApp({ user, onLogout }) {
     if (["feasibility", "planning", "estimate", "cctp"].includes(section)) { try { localStorage.setItem(`calepin.lastModule.${project.id}`, section); } catch { /* stockage indisponible */ } }
     setProjectScope(true);
     if (section === "overview") { setWorkspaceTab("projects"); setView("project-overview"); return; }
-    if (section === "cctp") { setWorkspaceTab("cctp"); setView("draft"); return; }
+    if (section === "cctp") {
+      // Le CCTP ouvre directement le questionnaire du lot actif : les
+      // propositions documentaires y sont visibles dans le même parcours que
+      // la création d'un CCTP, plutôt que dans une page d'analyse séparée.
+      // À ce stade, le questionnaire guidé complet concerne le lot 06
+      // (Plâtrerie). Les autres lots conserveront le même parcours quand leur
+      // manifeste sera disponible.
+      if (!project.selected?.length) {
+        // Sans lot, il n'existe aucun questionnaire à préremplir. Le parcours
+        // commence donc par le choix du lot, pas par une page CCTP vide.
+        setSelectionProjectId(project.id);
+        setView("select");
+        return;
+      }
+      const chapterId = project.selected.find((id) => id === "06") || (project.selected.includes(activeChapterId) ? activeChapterId : project.selected[0]);
+      if (chapterId) {
+        setAnswerFocus({ openQuestionnaire: true, at: Date.now() });
+        setActiveChapterId(chapterId);
+        setWorkspaceTab("cctp");
+        setView("assistant");
+      } else {
+        setWorkspaceTab("cctp");
+        setView("draft");
+      }
+      return;
+    }
     if (section === "estimate") { setQuotesOpen({ cctpId: project.id, nonce: Date.now() }); setWorkspaceTab("quotes"); setView("quotes"); return; }
     if (section === "consultation") { setConsultProjectId(project.id); setWorkspaceTab("consult"); setView("consult"); return; }
     if (section === "documents") { setWorkspaceTab("projects"); setView("project-documents"); }

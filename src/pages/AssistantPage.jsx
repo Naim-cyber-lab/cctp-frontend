@@ -50,6 +50,7 @@ import {
 } from "../api/client";
 import { PlatrerieQuestionnaire, questionnaireStats } from "../components/PlatrerieQuestionnaire";
 import { DocumentPrefill } from "../components/DocumentPrefill";
+import { WritingBlockPencils } from "../components/WritingBlockInline";
 import { AnswerTrace, fillTemplate } from "../components/AnswerTrace";
 import { useChapterTrace } from "../utils/answerTraceState";
 import { keepListOnEnter } from "../utils/listEnter";
@@ -467,7 +468,9 @@ export function AssistantPage({
         // Les informations extraites d'un plan restent des propositions
         // sourcées : l'utilisateur doit les valider avant qu'elles modifient
         // le questionnaire.
-        autoApply: false,
+        // Les réponses sourcées apparaissent directement dans le questionnaire
+        // afin que le MOE les voie et les vérifie dans leur contexte.
+        autoApply: true,
         fromDocuments: true,
       });
       return;
@@ -1437,6 +1440,7 @@ export function AssistantPage({
   };
   useEffect(() => {
     if (!pendingClause) return undefined;
+    if (!previewRef.current) setReviewing(false);   // le CCTP s'ouvre sur le questionnaire : pour insérer la clause, on ouvre d'abord le texte du lot
     let alive = true, tries = 0;
     const timer = setInterval(() => {
       tries += 1;
@@ -1559,7 +1563,9 @@ export function AssistantPage({
     if (!node) return;
     if (stickRef.current) { node.scrollTop = node.scrollHeight; setNewReply(false); }
     else if (chatMessages.length) setNewReply(true);
-  }, [chatMessages.length, retouchMode, loading, proposal]);
+  }, [chatMessages.length, chatMessages[chatMessages.length - 1], retouchMode, loading, proposal]); // eslint-disable-line react-hooks/exhaustive-deps
+  // à l'ouverture du panneau ou au premier chargement des messages : toujours en bas, sur le dernier message
+  useEffect(() => { const node = threadRef.current; if (node && chatMessages.length) { stickRef.current = true; node.scrollTop = node.scrollHeight; } }, [chapter?.id]); // eslint-disable-line react-hooks/exhaustive-deps
   const onThreadScroll = () => {
     const node = threadRef.current;
     if (!node || !node.clientHeight) return; // panneau réduit (display:none) : on garde la dernière position lue
@@ -2184,6 +2190,7 @@ export function AssistantPage({
           />
           <div className="chapter-preview-paper">
             {hasPage ? (
+              <>
               <div
                 ref={previewRef}
                 data-placeholder="Écrivez directement ici, comme dans Word…"
@@ -2211,6 +2218,8 @@ export function AssistantPage({
                   )
                 }
               />
+              {!loading && <WritingBlockPencils rootRef={previewRef} projectId={projectId} signature={chapter?.id} />}
+              </>
             ) : emptyStart ? (
               <div className="chapter-start">
                 <b>Comment souhaitez-vous démarrer ce chapitre ?</b>

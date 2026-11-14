@@ -1,7 +1,19 @@
 import { useCallback, useEffect, useState } from "react";
 import { archiveDpgfRule, detectDpgfRuleCandidates, dismissDpgfRuleCandidate, draftDpgfRuleCandidate, getDpgfRuleImpact, getDpgfStructure, listDpgfRuleCandidates, listDpgfRules, publishDpgfRule, saveDpgfRule } from "../api/client";
 
+import { RuleCard } from "./RuleCard";
+
 const STATUS = { DRAFT: "Brouillon", PUBLISHED: "Publiée", ARCHIVED: "Archivée" };
+// Résultat en français pour chaque effet : jamais le code technique de l'effet.
+const RESULT_OF = {
+  INCLUDE_IN_MAIN: (t) => `${t ? `« ${t} »` : "Cette prestation"} reste comprise dans le poste principal : aucune ligne séparée.`,
+  CREATE_MAIN_LINE: (t) => `Une ligne principale ${t ? `« ${t} » ` : ""}apparaît dans la DPGF.`,
+  CREATE_PLUS_VALUE: (t) => `Une plus-value ${t ? `« ${t} » ` : ""}s'ajoute au poste principal dans la DPGF.`,
+  CREATE_ACCESSORY_LINE: (t) => `Un poste accessoire ${t ? `« ${t} » ` : ""}apparaît dans la DPGF.`,
+  CREATE_OPTION_LINE: (t) => `Une option ${t ? `« ${t} » ` : ""}apparaît dans la DPGF, hors montant de base.`,
+  CREATE_ADMIN_LINE: (t) => `Un poste administratif ${t ? `« ${t} » ` : ""}apparaît dans la DPGF.`,
+  DISABLE_LINE: (t) => `${t ? `« ${t} » ` : "La ligne "}n'est pas créée dans la DPGF.`,
+};
 const NEEDS_TARGET = new Set(["CREATE_MAIN_LINE", "CREATE_PLUS_VALUE", "CREATE_ACCESSORY_LINE", "CREATE_OPTION_LINE", "CREATE_ADMIN_LINE"]);
 const EMPTY = { name: "", effect: "CREATE_PLUS_VALUE", target_catalog_item: "", quantity_policy: "FROM_QUESTIONNAIRE", description: "" };
 
@@ -89,15 +101,16 @@ export function DpgfGenerationRules({ canPublish = true, focusKey = "", onOpenPr
       <small className="pln-muted">{impact.data.inProgressNote}</small>
     </aside>}
     {!data.agency.length && <p className="pln-muted" data-dpgf-rules-empty>Aucune règle d’agence pour l’instant : Calepin applique son Standard.</p>}
-    <ul className="plain-list" data-dpgf-rules-list>{data.agency.map((rule) => <li key={rule.rule_key} data-dpgf-rule={rule.rule_key} data-status={rule.status} data-focused={focusKey === rule.rule_key ? "true" : "false"} style={focusKey === rule.rule_key ? { outline: "2px solid var(--accent, #315f51)", borderRadius: 6 } : undefined} ref={focusKey === rule.rule_key ? (node) => node?.scrollIntoView?.({ block: "center" }) : undefined}>
-      <b>{rule.name}</b> · {rule.effectLabel} · <span data-dpgf-rule-status>{STATUS[rule.status]}</span> · version {rule.version} · Personnalisé par l’agence
-      <span className="pln-inline">
+    <ul className="plain-list" data-dpgf-rules-list style={{ display: "grid", gap: 12 }}>{data.agency.map((rule) => <li key={rule.rule_key} data-dpgf-rule={rule.rule_key} data-status={rule.status} data-focused={focusKey === rule.rule_key ? "true" : "false"} style={focusKey === rule.rule_key ? { outline: "2px solid var(--accent, #315f51)", borderRadius: 12 } : undefined} ref={focusKey === rule.rule_key ? (node) => node?.scrollIntoView?.({ block: "center" }) : undefined}>
+      {(() => { const target = catalog.find((c) => c.code === rule.target_catalog_item)?.label; return <RuleCard name={rule.name} badge={<><span data-dpgf-rule-status>{STATUS[rule.status]}</span> · version {rule.version}</>} origin="Personnalisé par l’agence"
+        trigger={target ? `Exigence ou ouvrage du CCTP concernant « ${target} »` : "Exigence ou ouvrage du CCTP"} when={rule.description || "Lorsque cet ouvrage ou cette exigence existe dans le CCTP du projet."} does={rule.effectLabel}
+        result={RESULT_OF[rule.effect] ? RESULT_OF[rule.effect](target) : ""}>
         {rule.status === "DRAFT" && <button type="button" className="link-button" data-dpgf-rule-edit onClick={() => edit(rule)}>Modifier</button>}
         {rule.status === "PUBLISHED" && <button type="button" className="link-button" data-dpgf-rule-newversion onClick={() => edit(rule)}>Nouvelle version</button>}
         <button type="button" className="link-button" data-dpgf-rule-impact onClick={() => openImpact(rule)}>Voir l’impact</button>
         {rule.target_catalog_item && onOpenPrices && <button type="button" className="link-button" data-dpgf-rule-prices onClick={() => onOpenPrices(rule.target_catalog_item)}>Voir les références de prix associées</button>}
         {rule.status === "DRAFT" && canPublish && <button type="button" className="link-button" data-dpgf-rule-publish disabled={busy} onClick={() => publish(rule)}>Publier</button>}
         {rule.status !== "ARCHIVED" && canPublish && <button type="button" className="link-button" data-dpgf-rule-archive disabled={busy} onClick={() => act(() => archiveDpgfRule(rule.rule_key), "Règle archivée.")}>Archiver</button>}
-      </span></li>)}</ul>
+      </RuleCard>; })()}</li>)}</ul>
   </section>;
 }

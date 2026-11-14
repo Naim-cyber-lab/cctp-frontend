@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { FeasibilityRulesBanner, WhyPoint } from "./FeasibilityRulesLibrary";
+import { InlinePersonalizationTrigger } from "./InlinePersonalization";
 import { actOnFeasibilityConsistency, actOnFeasibilityIssue, getFeasibilityChecklist, patchFeasibilityChecklist, refreshFeasibilityChecklist, uploadAttachment } from "../api/client";
 
 // Points à traiter (FEAS V2.4) : UNE liste pour ce qui s'appelait « Analyse » et « Études & actions ». Un point = une carte (raison, impact, état, responsable, actions) ; jamais deux lignes pour le même sujet.
@@ -71,7 +72,7 @@ export function PointsToTreat({ legacy, state, update }) {
         <ul className="feas-issues">{shown.map((card) => <li key={card.key} className={`feas-issue state-${card.stateKey}`} data-point={card.key} data-point-origin={card.origin} data-point-state={card.stateKey}
           {...(card.origin === "ANALYSIS" ? { "data-issue": card.inv.rule_key, "data-issue-state": card.stateKey } : {})}>
           <div className="feas-issue-main">
-            <div className="feas-issue-head"><b data-point-title>{card.title}</b><span className={`feas-badge st-${card.stateKey}`} data-point-state-label>{card.stateLabel}</span></div>
+            <div className="feas-issue-head"><b data-point-title>{card.title}</b>{card.inv.rule_id && <InlinePersonalizationTrigger onOpen={() => window.dispatchEvent(new CustomEvent("calepin:inline-personalize", { detail: { entityType: "feas_issue", entityId: String(card.inv.rule_id).split("#")[0], projectId: id } }))} />}<span className={`feas-badge st-${card.stateKey}`} data-point-state-label>{card.stateLabel}</span></div>
             {card.reason && <p data-point-reason>{card.reason}</p>}
             {card.inv.rule_id && <WhyPoint id={id} ruleId={card.inv.rule_id} />}
             {card.impact && <p className="muted" data-point-impact><b>Impact :</b> {card.impact}</p>}

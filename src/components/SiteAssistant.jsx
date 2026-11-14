@@ -113,7 +113,12 @@ export function SiteAssistant({ project, view, chapterId = null, onNavigate, onR
   const keyRef = useRef("");
   sceneRef.current = scene;
   keyRef.current = `${view}|${project?.id || ""}|${chapterId || ""}`;
-  const context = useMemo(() => ({ page: view, project_id: project?.id || null, project_name: project?.name || null, selected_lots: project?.selected || [], lot_id: chapterId || null, focus_lot_id: lastLot || chapterId || null }), [view, project?.id, project?.name, project?.selected, chapterId, lastLot]);
+  const [inlineEntity, setInlineEntity] = useState(null);
+  const [activeQuestion, setActiveQuestion] = useState(null), [librarySection, setLibrarySection] = useState(""), [writingBlock, setWritingBlock] = useState(null);
+  useEffect(() => { const handler = (event) => setWritingBlock(event.detail?.id || null); window.addEventListener("calepin:writing-block", handler); return () => window.removeEventListener("calepin:writing-block", handler); }, []);
+  useEffect(() => { const handler = (event) => setLibrarySection(String(event.detail?.section || "")); window.addEventListener("calepin:library-section", handler); return () => window.removeEventListener("calepin:library-section", handler); }, []);
+  useEffect(() => { const handler = (event) => { const detail = event.detail || {}; if (detail.entityType === "question" && detail.entityId) setActiveQuestion(detail.entityId); if (["dpgf_line", "planning_task", "feas_issue"].includes(detail.entityType) && detail.entityId) setInlineEntity(`${detail.entityType}:${detail.entityId}`); }; window.addEventListener("calepin:inline-personalize", handler); return () => window.removeEventListener("calepin:inline-personalize", handler); }, []);
+  const context = useMemo(() => ({ page: view, project_id: project?.id || null, project_name: project?.name || null, selected_lots: project?.selected || [], lot_id: chapterId || null, focus_lot_id: lastLot || chapterId || null, question_id: activeQuestion, library_section: librarySection, writing_block_id: writingBlock, inline_entity: inlineEntity }), [inlineEntity, view, project?.id, project?.name, project?.selected, chapterId, lastLot, activeQuestion, librarySection, writingBlock]);
 
   useEffect(() => {
     if (!open) return undefined;

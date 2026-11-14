@@ -1,0 +1,116 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import { Pencil, X } from "lucide-react";
+import { getOrganization, getQuestionnaireCatalog, setProjectWritingBlock, getWritingBlocks, previewWritingBlockOverride, publishWritingBlockOverride, restoreWritingBlock, saveWritingBlockOverride } from "../api/client";
+import { useWorkspaces } from "../hooks/useWorkspaces";
+import { openLibraryAt } from "./InlinePersonalization";
+
+const norm = (value) => String(value || "").replace(/\s+/g, " ").trim();
+const MODES = [["REPLACE", "Remplacer le texte Standard"], ["COMPLETE", "Ajouter un texte complémentaire"], ["DISABLE", "Ne plus utiliser pour mon agence"]];
+
+/** CCTP-INLINE-WRITING-BLOCK-PERSONALIZATION-V1 : un crayon discret à côté de chaque paragraphe du CCTP qui provient d'un bloc de rédaction traçable.
+ *  Le bloc est retrouvé par correspondance EXACTE du texte avec le catalogue (jamais par similarité) ; les crayons sont dessinés dans une couche à part : ils ne sont jamais écrits dans le HTML du chapitre. */
+export function WritingBlockPencils({ rootRef, projectId, signature }) {
+  const [blocks, setBlocks] = useState([]), [marks, setMarks] = useState([]), [openId, setOpenId] = useState(null);
+  useEffect(() => { let live = true; getWritingBlocks().then((result) => { if (live) setBlocks((result.blocks || []).filter((block) => block.editable && norm(block.standardText || block.text).length >= 30)); }).catch(() => {}); return () => { live = false; }; }, []);
+  const timer = useRef(null);
+  const compute = useCallback(() => {
+    const root = rootRef.current;
+    if (!root || !blocks.length) { setMarks([]); return; }
+    const frame = root.getBoundingClientRect();
+    const found = [], used = new Set();
+    root.querySelectorAll("p, li").forEach((element) => {
+      const text = norm(element.textContent);
+      if (text.length < 30) return;
+      const block = blocks.find((item) => !used.has(item.id) && (norm(item.text) === text || norm(item.standardText) === text));
+      if (!block) return;
+      const rect = element.getBoundingClientRect();
+      if (rect.bottom < frame.top || rect.top > frame.bottom || rect.height === 0) return;
+      used.add(block.id);
+      found.push({ id: block.id, top: rect.top + 2, left: Math.min(rect.right + 6, window.innerWidth - 34) });
+    });
+    setMarks(found);
+  }, [blocks, rootRef]);
+  const schedule = useCallback(() => { window.clearTimeout(timer.current); timer.current = window.setTimeout(compute, 250); }, [compute]);
+  useEffect(() => {
+    schedule();
+    const root = rootRef.current;
+    const observer = root && typeof MutationObserver !== "undefined" ? new MutationObserver(schedule) : null;
+    observer?.observe(root, { childList: true, subtree: true, characterData: true });
+    window.addEventListener("scroll", schedule, true); window.addEventListener("resize", schedule);
+    return () => { observer?.disconnect(); window.removeEventListener("scroll", schedule, true); window.removeEventListener("resize", schedule); window.clearTimeout(timer.current); };
+  }, [schedule, signature, rootRef]);
+  return <>
+    <div className="wb-pencil-layer" data-writing-block-pencils aria-hidden={false}>{marks.map((mark) => <button key={mark.id} type="button" className="inline-pencil wb-pencil" data-writing-block-pencil={mark.id} title="Personnaliser ce texte pour mon agence" aria-label="Personnaliser ce texte pour mon agence" style={{ position: "fixed", top: mark.top, left: mark.left, zIndex: 30 }} onMouseDown={(event) => event.preventDefault()} onClick={() => { setOpenId(mark.id); window.dispatchEvent(new CustomEvent("calepin:writing-block", { detail: { id: mark.id } })); }}><Pencil size={14} /></button>)}</div>
+    {openId && <WritingBlockDrawer blockId={openId} projectId={projectId} onClose={() => setOpenId(null)} />}
+  </>;
+}
+
+function WritingBlockDrawer({ blockId, projectId, onClose }) {
+  const { isAgency } = useWorkspaces();
+  const [block, setBlock] = useState(null), [error, setError] = useState(""), [notice, setNotice] = useState(""), [busy, setBusy] = useState(false);
+  const [mode, setMode] = useState("REPLACE"), [text, setText] = useState(""), [preview, setPreview] = useState(null), [canPublish, setCanPublish] = useState(!isAgency), [readOnly, setReadOnly] = useState(false);
+  const [published, setPublished] = useState(false), [sectionOnly, setSectionOnly] = useState(false);
+  const [questions, setQuestions] = useState([]), [condQ, setCondQ] = useState(""), [condValues, setCondValues] = useState([]), [families, setFamilies] = useState([]);
+  useEffect(() => { getQuestionnaireCatalog().then((catalog) => setQuestions((catalog.questions || []).filter((q) => String(q.options || "").includes(";")))).catch(() => {}); }, []);
+  const load = useCallback(() => getWritingBlocks().then((result) => { const found = (result.blocks || []).find((item) => item.id === blockId); if (!found) { setError("Ce texte n’est pas modifiable depuis le CCTP."); return; } setBlock(found); const saved = found.draft || found.override; setCondQ(saved?.condition?.questionId || ""); setCondValues(saved?.condition?.values || []); setFamilies(saved?.scope?.families || []); setSectionOnly(Boolean(saved?.scope?.sections?.length)); setMode(found.draft?.mode || found.override?.mode || "REPLACE"); setText(found.draft ? found.draft.text : (found.override && found.override.mode !== "REPLACE" ? "" : found.text)); }).catch((reason) => setError(reason?.message || "Texte indisponible")), [blockId]);
+  useEffect(() => { load(); }, [load]);
+  useEffect(() => { if (isAgency) getOrganization().then((team) => { setCanPublish(Boolean(team?.canManageLibrary)); setReadOnly(team?.role === "viewer"); }).catch(() => {}); }, [isAgency]);
+  const act = async (fn, done) => { setBusy(true); setError(""); setNotice(""); try { await fn(); await load(); setNotice(done); } catch (reason) { setError(reason?.detail?.message || reason?.message || "Action impossible."); } finally { setBusy(false); } };
+  const after = mode === "DISABLE" ? "Ce texte ne sera plus écrit pour votre agence." : mode === "COMPLETE" ? `${block?.standardText || ""} ${text}` : text;
+  const FAMILY = { cloison: "Cloisons", doublage: "Doublages", plafond: "Plafonds" };
+  const questionLabel = (id) => questions.find((q) => q.id === id)?.label || id;
+  const saved = block?.draft || block?.override;
+  const prettyVar = (name) => { const s = String(name).replace(/_/g, " ").toLowerCase(); return s.charAt(0).toUpperCase() + s.slice(1); };
+  const missingVars = block?.kind === "template" && mode === "REPLACE" ? (block.variables || []).filter((v) => !text.includes(`{${v}}`)) : [];
+  const diff = block ? [
+    mode !== "DISABLE" && text.trim() !== (saved?.text || block.standardText || "").trim() && "Texte modifié",
+    mode === "DISABLE" && "Ce paragraphe ne sera plus écrit pour votre agence",
+    (condQ ? `${questionLabel(condQ)} = ${condValues.join(" ou ") || "…"}` : "Toujours") !== (saved?.condition?.questionId ? `${questionLabel(saved.condition.questionId)} = ${saved.condition.values.join(" ou ")}` : "Toujours") && `Condition : ${condQ ? `${questionLabel(condQ)} = ${condValues.join(" ou ") || "…"}` : "Toujours"}`,
+    JSON.stringify([...families].sort()) !== JSON.stringify([...(saved?.scope?.families || [])].sort()) && `Périmètre : ${families.length ? families.map((f) => FAMILY[f] || f).join(", ") : "tous les ouvrages"}`,
+  ].filter(Boolean) : [];
+  const valid = block && (!condQ || condValues.length > 0) && (mode === "DISABLE" || (mode === "REPLACE" ? text.trim().length >= 20 && text.trim() !== (block.standardText || "").trim() : text.trim().length >= 5));
+  return <aside className="inline-drawer" role="dialog" aria-label="Personnaliser ce bloc" data-writing-block-drawer style={{ position: "fixed", top: 0, right: 0, bottom: 0, width: "min(480px, 100vw)", background: "var(--paper, #fff)", boxShadow: "-4px 0 24px rgba(0,0,0,.18)", padding: 16, overflowY: "auto", zIndex: 60, display: "grid", gap: 10, alignContent: "start" }}>
+    <header style={{ display: "flex", justifyContent: "space-between", gap: 8 }}><div><small className="eyebrow">{readOnly ? "VOIR LA CONFIGURATION" : "PERSONNALISER CE BLOC"}</small><h3 style={{ margin: "2px 0" }}>{block?.section || "Texte du CCTP"}</h3><small className="muted">Cette modification concerne la Bibliothèque de votre agence : les futurs CCTP. Pour modifier ce CCTP seulement, écrivez directement dans le texte.</small></div>
+      <button type="button" className="secondary" aria-label="Fermer" data-writing-block-drawer-close onClick={onClose}><X size={14} /></button></header>
+    {error && <div className="err" role="alert" data-writing-block-drawer-error>{error}</div>}
+    {notice && <p className="ok" role="status" data-writing-block-drawer-notice>{notice}</p>}
+    {block && <>
+      <section data-writing-block-why><b>Pourquoi ce texte apparaît-il ?</b>
+        <dl style={{ display: "grid", gridTemplateColumns: "auto 1fr", gap: "2px 12px", margin: "4px 0" }}><dt className="muted">Section</dt><dd style={{ margin: 0 }}>{block.section}</dd><dt className="muted">Apparaît</dt><dd style={{ margin: 0 }}>{block.activationLabel}</dd><dt className="muted">Origine</dt><dd style={{ margin: 0 }}>{block.originLabel} · version {block.version}</dd></dl></section>
+      <section><b>Standard Calepin</b><p className="muted" style={{ margin: "4px 0" }} data-writing-block-standard>{block.standardText}</p></section>
+      {block.standardChanged && <p className="err" data-writing-block-standard-changed>Le texte Standard a évolué depuis votre adaptation : relisez-la.</p>}
+      <section><b>Quand ce texte doit-il apparaître ?</b>
+        <fieldset data-writing-block-mode style={{ border: 0, padding: 0, display: "grid", gap: 4 }}>{MODES.map(([value, label]) => <label key={value} className="inline-check"><input type="radio" name="wb-mode" data-writing-block-mode-option={value} checked={mode === value} disabled={readOnly} onChange={() => { setMode(value); setPreview(null); if (value === "REPLACE" && !text) setText(block.text); }} /> {label}</label>)}</fieldset></section>
+      {mode !== "DISABLE" && <label style={{ display: "grid", gap: 4 }}><b>Version de mon agence</b><textarea rows={6} data-writing-block-text readOnly={readOnly} value={text} onChange={(event) => { setText(event.target.value); setPreview(null); }} /></label>}
+      <section data-writing-block-condition style={{ display: "grid", gap: 4 }}><b>Dans quels cas ?</b>
+        <label className="inline-check"><input type="radio" name="wb-cond" data-writing-block-always checked={!condQ} disabled={readOnly} onChange={() => { setCondQ(""); setCondValues([]); }} /> Dans tous les cas</label>
+        <label className="inline-check"><input type="radio" name="wb-cond" data-writing-block-conditional checked={Boolean(condQ)} disabled={readOnly || !questions.length} onChange={() => setCondQ(condQ || questions[0]?.id || "")} /> Seulement selon une réponse du questionnaire</label>
+        {condQ && <><select data-writing-block-condition-question value={condQ} disabled={readOnly} onChange={(event) => { setCondQ(event.target.value); setCondValues([]); }}>{questions.map((q) => <option key={q.id} value={q.id}>{q.label}</option>)}</select>
+          <div data-writing-block-condition-values style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>{String(questions.find((q) => q.id === condQ)?.options || "").split(";").map((o) => o.trim()).filter(Boolean).map((option) => <label key={option} className="inline-check"><input type="checkbox" disabled={readOnly} checked={condValues.includes(option)} onChange={(event) => setCondValues(event.target.checked ? [...condValues, option] : condValues.filter((v) => v !== option))} /> {option}</label>)}</div>
+          {!condValues.length && <small className="err">Cochez au moins une réponse.</small>}</>}
+        <b style={{ marginTop: 6 }}>Pour quels ouvrages ?</b>
+        <div data-writing-block-families style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>{[["cloison", "Cloisons"], ["doublage", "Doublages"], ["plafond", "Plafonds"]].map(([value, label]) => <label key={value} className="inline-check"><input type="checkbox" disabled={readOnly} checked={families.includes(value)} onChange={(event) => setFamilies(event.target.checked ? [...families, value] : families.filter((v) => v !== value))} /> {label}</label>)}</div>
+        <label className="inline-check"><input type="checkbox" data-writing-block-section-only disabled={readOnly} checked={sectionOnly} onChange={(event) => setSectionOnly(event.target.checked)} /> Uniquement dans la section « {block.section} »</label>
+        <small className="muted">{families.length ? "Uniquement si le projet comporte ces ouvrages." : "Aucune case cochée : tous les ouvrages du projet."}</small></section>
+      {block.kind === "template" && <p className="muted" data-writing-block-variables style={{ fontSize: 13, margin: 0 }}>Informations du projet insérées automatiquement : {(block.variables || []).map((v) => <b key={v} style={{ marginRight: 6 }}>{prettyVar(v)}</b>)}. Changez la formulation, gardez ces informations.{missingVars.length > 0 && <span className="err" data-writing-block-variables-missing> Attention : « {missingVars.map(prettyVar).join(", ")} » n’apparaît plus dans votre texte ; l’enregistrement sera refusé tant que vous ne la remettez pas.</span>}</p>}
+      <section data-writing-block-rules style={{ fontSize: 13 }}><b>Règles associées</b>
+        <ul style={{ margin: "4px 0", paddingLeft: 18 }}>
+          <li>{saved?.condition?.questionId ? <>{questionLabel(saved.condition.questionId)} = {saved.condition.values.join(" ou ")} → afficher ce texte</> : "Aucune condition : ce texte est proposé dans tous les cas où le Standard l’est."}</li>
+          <li>{saved?.scope?.families?.length ? <>Ouvrages : {saved.scope.families.map((f) => FAMILY[f] || f).join(", ")}</> : "Tous les ouvrages du lot Plâtrerie."}</li></ul>
+        {!readOnly && <button type="button" className="link-button" data-writing-block-edit-rule onClick={() => document.querySelector("[data-writing-block-condition]")?.scrollIntoView({ block: "center" })}>Personnaliser la règle</button>}</section>
+      {diff.length > 0 && <section data-writing-block-changes style={{ fontSize: 13 }}><b>Ce qui change par rapport à la version enregistrée</b><ul style={{ margin: "4px 0", paddingLeft: 18 }}>{diff.map((line) => <li key={line}>{line}</li>)}</ul></section>}
+      <section data-writing-block-diff style={{ fontSize: 13, display: "grid", gap: 4 }}><div><b>AVANT</b><p style={{ margin: 0 }} className="muted">{block.text}</p></div><div><b>APRÈS</b><p style={{ margin: 0 }}>{after || "…"}</p></div></section>
+      {projectId && <div><button type="button" className="secondary" data-writing-block-project-preview disabled={busy || !valid} onClick={() => act(async () => { setPreview(await previewWritingBlockOverride(block.id, { project_id: projectId, mode, text })); }, "Aperçu calculé : rien n’est enregistré.")}>Prévisualiser sur ce projet</button>
+        {preview && <p className="muted" data-writing-block-project-preview-result style={{ fontSize: 13 }}>{preview.message} {preview.changed ? <>Avant : {(preview.before || []).join(" / ") || "—"} · Après : {(preview.after || []).join(" / ") || "—"}</> : null} {preview.impact?.text}</p>}</div>}
+      <p className="muted" style={{ fontSize: 12, margin: 0 }}>S’applique aux chapitres que vous (re)générez ; les CCTP déjà rédigés et les projets gelés ne changent pas.</p>
+      {block.draft && <p data-writing-block-draft><b>Brouillon en cours</b> (version {block.draft.version}) : pas encore appliqué.</p>}
+      <p className="muted" data-writing-block-scope-note style={{ fontSize: 12, margin: 0 }}><b>Modifier ce texte sur ce projet</b> : écrivez directement dans le CCTP. <b>Ce crayon</b> : personnalise le bloc pour les futurs CCTP de votre agence.</p>
+      <footer style={{ display: "flex", gap: 8, flexWrap: "wrap", position: "sticky", bottom: 0, background: "var(--paper, #fff)", padding: "8px 0" }}>
+        <button type="button" className="link-button" data-writing-block-library onClick={() => { onClose(); openLibraryAt(projectId, { section: "clauses", focus: block.id }); }}>Voir dans la Bibliothèque</button>
+        {!readOnly && <button type="button" className="primary" data-writing-block-save disabled={busy || !valid} onClick={() => act(() => saveWritingBlockOverride(block.id, mode === "DISABLE" ? "" : text, mode, condQ ? { questionId: condQ, values: condValues } : null, families.length || sectionOnly ? { ...(families.length ? { families } : {}), ...(sectionOnly ? { sections: [block.sectionKey] } : {}) } : null), "Brouillon enregistré. Relisez-le puis publiez-le pour votre agence.")}>Enregistrer en brouillon</button>}
+        {!readOnly && block.draft && canPublish && <button type="button" className="secondary" data-writing-block-publish disabled={busy} onClick={() => act(async () => { await publishWritingBlockOverride(block.id); setPublished(true); }, "Publié pour votre agence. Les CCTP déjà rédigés ne sont pas modifiés.")}>Publier</button>}
+        {published && projectId && <button type="button" className="secondary" data-writing-block-apply-project disabled={busy} onClick={() => { if (window.confirm("Appliquer aussi cette version à ce projet ? Elle sera utilisée à la prochaine rédaction du chapitre ; le texte déjà rédigé ne change pas.")) act(() => setProjectWritingBlock(projectId, block.id, mode, mode === "DISABLE" ? "" : text), "Appliqué à ce projet, à la prochaine rédaction du chapitre."); }}>Appliquer aussi à ce projet</button>}
+        {block.origin === "AGENCY" && canPublish && <button type="button" className="link-button" data-writing-block-restore disabled={busy} onClick={() => act(() => restoreWritingBlock(block.id), "Standard Calepin rétabli pour ce texte.")}>Restaurer le Standard Calepin</button>}</footer>
+    </>}
+  </aside>;
+}

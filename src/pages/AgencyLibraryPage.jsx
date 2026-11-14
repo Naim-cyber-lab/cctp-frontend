@@ -20,14 +20,29 @@ import "../team.css";
 
 // Bibliothèque agence transverse : 4 catégories (Questionnaires, Ouvrages & rédaction, Économie, Planning) au lieu d'une organisation par module CCTP / DPGF.
 // Les clés de section historiques (questions, clauses, types, references, history, pricing) sont conservées pour les liens existants.
+// LIBRARY-NAV-RESTRUCTURE-01 : la Bibliothèque suit le parcours métier (Faisabilité · CCTP · DPGF · Planning) et non les objets techniques internes.
 const CATEGORIES = [
-  ["questionnaires", "Questionnaires", [["questions", "Questions & règles"], ["feasrules", "Règles de faisabilité"]], true],
-  ["ouvrages", "Ouvrages & rédaction", [["clauses", "Clauses"], ["types", "Modèles d’ouvrages"], ["templates", "Modèles CCTP"], ["writingblocks", "Blocs de rédaction"]], true],
-  ["dpgf", "DPGF", [["structure", "Postes & structure"], ["generation", "Règles de génération"], ["consultationrules", "Règles de consultation"], ["dpgfrules", "Règles de chiffrage"]], false],
-  ["economy", "Économie", [["prices", "Références de prix DPGF"], ["references", "Ajouter un prix"], ["history", "Historique des prix"]], false],
+  ["faisabilite", "Faisabilité", [["feasrules", "Règles de faisabilité"]], true],
+  ["cctp", "CCTP", [["questions", "Questions du CCTP"], ["clauses", "Textes & clauses"], ["templates", "Mise en page"], ["types", "Solutions types — avancé"]], true],
+  ["dpgf", "DPGF", [["structure", "Lignes DPGF"], ["generation", "CCTP → DPGF"], ["consultationrules", "DPGF envoyée aux entreprises"], ["dpgfrules", "Ce qui est chiffré séparément"], ["prices", "Prix"]], false],
   ["planning", "Planning", [["tasks", "Tâches & séquences"]], false],
 ];
-const CATEGORY_OF = Object.fromEntries(CATEGORIES.flatMap(([id, , sections]) => sections.map(([key]) => [key, id])));
+const SECTION_INTRO = {
+  feasrules: "Les règles qui signalent un point à traiter ou une réserve selon le cadrage du projet.",
+  questions: "Les questions posées pour rédiger le CCTP, leurs réponses et les règles qui en découlent.",
+  clauses: "Les textes qui composent ou complètent le CCTP : toujours inclus, ajoutés selon le projet, ou disponibles manuellement.",
+  templates: "Personnalisez la présentation du document sans modifier les prescriptions techniques.",
+  types: "Section avancée : une solution type mémorise des réponses du questionnaire et une composition habituelle pour préremplir un futur ouvrage. Elle ne remplace ni les questions, ni les règles, ni les clauses.",
+  structure: "Les lignes que Calepin crée dans la DPGF, et d’où elles viennent.",
+  generation: "Définissez comment les ouvrages et exigences du CCTP deviennent des lignes économiques.",
+  consultationrules: "Que voient et que doivent remplir les entreprises ?",
+  dpgfrules: "Ce qui est compris dans le poste principal et ce qui devient une ligne séparée (plus-value, accessoire, option).",
+  prices: "Toutes vos références de prix au même endroit : agence, historique et Standard Calepin.",
+  tasks: "Les tâches que Calepin crée dans le planning, leur source et leur place dans la séquence.",
+};
+// Sections qui restent atteignables (liens existants, assistant) mais ne sont plus des entrées de navigation : fusionnées dans « Textes & clauses » et « Prix ».
+const HIDDEN_SECTIONS = { writingblocks: "cctp", references: "dpgf", history: "dpgf", pricing: "dpgf" };
+const CATEGORY_OF = { ...Object.fromEntries(CATEGORIES.flatMap(([id, , sections]) => sections.map(([key]) => [key, id]))), ...HIDDEN_SECTIONS };
 const ORIGINS = [["all", "Tout"], ["agency", "Personnalisé par l’agence"], ["standard", "Standard Calepin"]];
 const STATUS = { proposed: "À valider", validated: "Validée", rejected: "Refusée" };
 
@@ -47,26 +62,31 @@ export function AgencyLibraryPage({ user, onOpenSettings, kind = "cctp", insertC
   const canPublish = Boolean(team?.canManageLibrary);
   const canPropose = ["admin", "member"].includes(role);
   const canWriteEstimation = !isAgency || (role ? role !== "viewer" : true);
-  const cctpSection = ["questions", "templates", "clauses", "types"].includes(section);
+  const cctpSection = ["questions", "templates", "clauses", "types", "writingblocks"].includes(section);
   const category = CATEGORY_OF[section];
   const currentSections = categories.find(([id]) => id === category)?.[2] || [];
+  useEffect(() => { window.dispatchEvent(new CustomEvent("calepin:library-section", { detail: { section } })); return () => window.dispatchEvent(new CustomEvent("calepin:library-section", { detail: { section: "" } })); }, [section]);
+  const activeKey = { writingblocks: "clauses", references: "prices", history: "prices", pricing: "dpgfrules" }[section] || section;   // la section fusionnée reste visuellement active
   return <main className="agency-library layout-settings" data-agency-library data-agency-id={active?.id || ""} data-library-kind={kind === "estimation" ? "estimation" : undefined}>
     {onBack && <button type="button" className="secondary library-back" data-library-back onClick={onBack}><ArrowLeft size={15} /> {backLabel}</button>}
     <header className="agency-library-head"><h1><BookOpenCheck size={24} style={{ verticalAlign: "-4px" }} /> Bibliothèque {isAgency ? (active?.name || "agence") : "personnelle"}</h1><p data-library-intro>Retrouvez ici les méthodes et personnalisations utilisées par {isAgency ? "votre agence" : "vous"} dans Calepin : questions, textes, règles, prix et tâches. La plupart des éléments peuvent aussi être personnalisés directement depuis un projet avec le bouton ✏️.</p></header>
     {isAgency && team && !canPublish && cctpSection && <p className="library-note" data-library-readonly title="Un administrateur ou un membre autorisé valide les modifications proposées."><Info size={13} /> {role === "viewer" ? "Lecture seule : votre rôle de lecteur ne permet pas de modifier la bibliothèque." : "Les modifications sont soumises à validation."}</p>}
     <nav className="library-sections library-categories" aria-label="Catégories de la bibliothèque">{categories.map(([id, label, sections]) => <button key={id} type="button" className={category === id ? "active" : ""} data-library-category={id} aria-pressed={category === id} onClick={() => { setSection(sections[0][0]); setQuery(""); }}>{label}</button>)}</nav>
-    {currentSections.length > 0 && <nav className="library-sections library-groups" aria-label="Sections">{currentSections.map(([key, name]) => <button key={key} type="button" className={section === key ? "active" : ""} data-library-section={key} onClick={() => { setSection(key); setQuery(""); }}>{name}</button>)}</nav>}
+    {currentSections.length > 0 && <nav className="library-sections library-groups" aria-label="Sections">{currentSections.map(([key, name]) => <button key={key} type="button" className={activeKey === key ? "active" : ""} data-library-section={key} onClick={() => { setSection(key); setQuery(""); }}>{name}</button>)}</nav>}
+    {activeKey === "prices" && <nav className="library-price-views" data-library-price-views aria-label="Vues des prix" style={{ display: "flex", gap: 8, flexWrap: "wrap", margin: "6px 0" }}>{[["prices", "Références"], ["references", "Ajouter une référence"], ["history", "Historique"]].map(([key, name]) => <button key={key} type="button" className={section === key ? "active" : "secondary"} {...(key === "prices" ? { "data-library-price-view": key } : { "data-library-section": key })} aria-pressed={section === key} onClick={() => { setSection(key); setQuery(""); }}>{name}</button>)}</nav>}
+    {SECTION_INTRO[activeKey] &&<p className="library-section-intro muted" data-library-section-intro>{SECTION_INTRO[activeKey]}</p>}
+    {category && <p className="library-existing-note muted" data-library-existing-note style={{ fontSize: ".85rem", margin: "4px 0" }}>Une modification s’applique aux nouveaux projets utilisant cette version de votre Bibliothèque. Les projets déjà gelés ne sont pas modifiés automatiquement.</p>}
     {(cctpSection || section === "prices" || section === "tasks" || section === "structure" || section === "writingblocks") && <label className="library-search"><Search size={15} /><input type="search" data-library-search value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Filtrer cette catégorie…" aria-label="Filtrer cette catégorie" /></label>}
     {section === "tasks" && <><nav className="library-filters" data-library-origin-filters aria-label="Origine" style={{ display: "flex", gap: 8, flexWrap: "wrap", margin: "8px 0" }}>{ORIGINS.map(([id, label]) => <button key={id} type="button" className={origin === id ? "active" : "secondary"} data-library-origin={id} aria-pressed={origin === id} onClick={() => setOrigin(id)}>{label}</button>)}</nav><PlanningLibrary focusKey={focusRule} query={query} origin={origin} /></>}
     {section === "prices" && <EconomySheets onNavigateSection={(key) => { setSection(key); setQuery(""); }} onOpenRule={(ruleKey) => { setFocusRule(ruleKey); setSection("generation"); setQuery(""); }} canWrite={canWriteEstimation} query={query} origin={origin} onOriginChange={setOrigin} onOpenOperations={() => { setSection("history"); setQuery(""); }} />}
     {section === "questions" && team && <div className="team-grid team-grid-single"><TeamQuestionnaireEditor canPropose={canPropose} canPublish={canPublish} refreshKey={team} externalQuery={query} /></div>}
     {section === "templates" && team && <DocumentTemplateStudio canPublish={canPublish} />}
-    {section === "clauses" && team && <AgencyClauses canPropose={canPropose} canPublish={canPublish} userEmail={user?.email} query={query} insertContext={insertContext} onUseInCctp={onUseInCctp} />}
+    {(section === "clauses" || section === "writingblocks") && team && <><AgencyClauses canPropose={canPropose} canPublish={canPublish} userEmail={user?.email} query={query} insertContext={insertContext} onUseInCctp={onUseInCctp} />
+      <section className="library-text-blocks" data-library-text-blocks style={{ marginTop: 16 }}><h3>Textes ajoutés selon le projet</h3><WritingBlocksLibrary focusKey={focusRule} query={query} canPublish={!isAgency || canPublish} /></section></>}
     {section === "feasrules" && <FeasibilityRulesLibrary canPublish={!isAgency || canPublish} agencyName={active?.name || ""} />}
     {section === "types" && <WorkTemplates externalQuery={query} />}
     {section === "references" && <PriceReferences canWrite={canWriteEstimation} onOpenObservations={() => { setSection("history"); setQuery(""); }} />}
     {section === "history" && <DpgfHistory canWrite={canWriteEstimation} />}
-    {section === "writingblocks" && <WritingBlocksLibrary focusKey={focusRule} query={query} canPublish={!isAgency || canPublish} />}
     {section === "structure" && <DpgfStructure query={query} canEdit={!isAgency || canPublish} />}
     {section === "generation" && <DpgfGenerationRules canPublish={!isAgency || canPublish} focusKey={focusRule} onOpenPrices={(itemKey) => { setSection("prices"); setQuery(itemKey); }} />}
     {section === "consultationrules" && <DpgfConsultationPolicy canPublish={!isAgency || canPublish} />}

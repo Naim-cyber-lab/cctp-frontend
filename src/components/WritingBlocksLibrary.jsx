@@ -27,10 +27,10 @@ export function WritingBlocksLibrary({ query = "", canPublish = true, focusKey =
     <p className="pln-muted">Les textes que Calepin utilise pour rédiger le CCTP Plâtrerie. Le Standard Calepin n’est jamais modifié : vous pouvez adapter un paragraphe complet pour votre agence. Votre texte s’applique aux chapitres que vous (re)générez ; <b>les CCTP déjà rédigés ne changent pas</b>.</p>
     {error && <div className="err" role="alert" data-writing-blocks-error>{error}</div>}
     {message && <p className="ok" role="status" data-writing-blocks-message>{message}</p>}
-    <div data-writing-blocks-filters style={{ display: "flex", gap: 8, flexWrap: "wrap", margin: "8px 0" }}>
+    <div data-writing-blocks-filters style={{ display: "flex", gap: 8, flexWrap: "wrap", margin: "8px 0", alignItems: "center" }}><small className="muted">Mode d’utilisation :</small>
       {[["", "Tous"], ["CALEPIN_STANDARD", "Standard Calepin"], ["AGENCY", "Personnalisés par l’agence"]].map(([id, label]) => <button key={id || "all"} type="button" className={origin === id ? "primary" : "secondary"} data-writing-blocks-origin={id || "all"} onClick={() => setOrigin(id)}>{label}</button>)}
       <span className="muted" style={{ alignSelf: "center" }}>·</span>
-      {[["", "Toute activation"], ["ALWAYS", "Toujours"], ["CONDITIONAL", "Conditionnels"]].map(([id, label]) => <button key={id || "any"} type="button" className={activation === id ? "primary" : "secondary"} data-writing-blocks-activation={id || "any"} onClick={() => setActivation(id)}>{label}</button>)}
+      {[["", "Tous les modes"], ["ALWAYS", "Toujours inclus"], ["CONDITIONAL", "Ajoutés selon le projet"]].map(([id, label]) => <button key={id || "any"} type="button" className={activation === id ? "primary" : "secondary"} data-writing-blocks-activation={id || "any"} onClick={() => setActivation(id)}>{label}</button>)}
     </div>
     <label>Section <select data-writing-blocks-section value={section} onChange={(e) => setSection(e.target.value)}><option value="">Toutes les sections ({data.count})</option>{(data.sections || []).map((s) => <option key={s.key} value={s.key}>{s.label}</option>)}</select></label>
     {!data.blocks.length && <p className="pln-muted" data-writing-blocks-empty>Aucun bloc ne correspond à cette recherche.</p>}
@@ -49,6 +49,7 @@ export function WritingBlocksLibrary({ query = "", canPublish = true, focusKey =
           {block.text.length > 220 && <> <button type="button" className="link-button" data-writing-block-toggle onClick={() => setOpen({ ...open, [block.id]: !open[block.id] })}>{open[block.id] ? "Réduire" : "Voir tout"}</button></>}</p>
         <small className="muted" data-writing-block-meta>{block.originLabel} · version {block.version} · {block.status}</small>
         <small className="muted" data-writing-block-activation style={{ display: "block" }}>{block.activationLabel}</small>
+        <small className="muted" data-writing-block-trace style={{ display: "block" }}>Utilisé dans : {title} · Quand ? {block.activationLabel} · Origine : {block.originLabel}</small>
         {block.draft && <small data-writing-block-draft style={{ display: "block" }}><b>Brouillon en cours</b> (version {block.draft.version}) : pas encore appliqué.</small>}
         {block.standardChanged && <small className="err" data-writing-block-standard-changed style={{ display: "block" }}>Le texte Standard a évolué depuis votre adaptation : relisez-la.</small>}
         {editing?.id === block.id
