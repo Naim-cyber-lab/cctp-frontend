@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import { StandardEmptyState } from "./StandardEmptyState";
 import { archiveDpgfRule, detectDpgfRuleCandidates, dismissDpgfRuleCandidate, draftDpgfRuleCandidate, getDpgfRuleImpact, getDpgfStructure, listDpgfRuleCandidates, listDpgfRules, publishDpgfRule, saveDpgfRule } from "../api/client";
 
 import { RuleCard } from "./RuleCard";
@@ -100,7 +101,7 @@ export function DpgfGenerationRules({ canPublish = true, focusKey = "", onOpenPr
         <li>{impact.data.adoptionSummary.frozen} projet{impact.data.adoptionSummary.frozen > 1 ? "s" : ""} déjà envoyé{impact.data.adoptionSummary.frozen > 1 ? "s" : ""} en consultation : non modifié{impact.data.adoptionSummary.frozen > 1 ? "s" : ""}.</li></ul>}
       <small className="pln-muted">{impact.data.inProgressNote}</small>
     </aside>}
-    {!data.agency.length && <p className="pln-muted" data-dpgf-rules-empty>Aucune règle d’agence pour l’instant : Calepin applique son Standard.</p>}
+    {!data.agency.length && <StandardEmptyState data-dpgf-rules-empty subject="règle de génération DPGF" standardSelector="[data-dpgf-rules-priority]" createSelector="[data-dpgf-rule-new]" />}
     <ul className="plain-list" data-dpgf-rules-list style={{ display: "grid", gap: 12 }}>{data.agency.map((rule) => <li key={rule.rule_key} data-dpgf-rule={rule.rule_key} data-status={rule.status} data-focused={focusKey === rule.rule_key ? "true" : "false"} style={focusKey === rule.rule_key ? { outline: "2px solid var(--accent, #315f51)", borderRadius: 12 } : undefined} ref={focusKey === rule.rule_key ? (node) => node?.scrollIntoView?.({ block: "center" }) : undefined}>
       {(() => { const target = catalog.find((c) => c.code === rule.target_catalog_item)?.label; return <RuleCard name={rule.name} badge={<><span data-dpgf-rule-status>{STATUS[rule.status]}</span> · version {rule.version}</>} origin="Personnalisé par l’agence"
         trigger={target ? `Exigence ou ouvrage du CCTP concernant « ${target} »` : "Exigence ou ouvrage du CCTP"} when={rule.description || "Lorsque cet ouvrage ou cette exigence existe dans le CCTP du projet."} does={rule.effectLabel}

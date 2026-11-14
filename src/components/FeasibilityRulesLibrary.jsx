@@ -1,4 +1,5 @@
 import { RuleCard } from "./RuleCard";
+import { StandardEmptyState } from "./StandardEmptyState";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { apiFetch } from "../api/client";
 import "../feasibility-rules.css";
@@ -114,7 +115,7 @@ export function FeasibilityRulesLibrary({ canPublish = false, agencyName = "" })
     {!draft && <button type="button" className="primary" data-feasibility-rule-new onClick={() => edit(emptyRule())}>Nouvelle règle d’agence</button>}
 
     <h3>Règles de votre agence</h3>
-    {data.agency.length === 0 ? <p className="muted" data-feasibility-agency-empty>Aucune règle d’agence : le Standard Calepin s’applique.</p> : <ul className="frl-agency" data-feasibility-agency-list style={{ display: "grid", gap: 12 }}>{data.agency.map((r) => <li key={r.rule_key} data-feasibility-agency-rule={r.status}>
+    {data.agency.length === 0 ? <StandardEmptyState data-feasibility-agency-empty subject="règle de faisabilité" standardSelector="[data-feasibility-standard-list]" createSelector="[data-feasibility-rule-new]" /> : <ul className="frl-agency" data-feasibility-agency-list style={{ display: "grid", gap: 12 }}>{data.agency.map((r) => <li key={r.rule_key} data-feasibility-agency-rule={r.status}>
       <RuleCard name={r.name} badge={<><span className="frl-badge">{STATUS_LABEL[r.status]}</span> · v{r.version}</>} origin="Personnalisé par l’agence"
         trigger="Le cadrage du projet (Faisabilité)" when={r.description || "Lorsque la condition de la règle est remplie dans le cadrage."}
         does={r.mode === "REPLACE" ? "Remplace une règle du Standard Calepin" : r.mode === "DISABLE" ? "Désactive une règle du Standard Calepin" : "Ajoute une règle au Standard Calepin"}
