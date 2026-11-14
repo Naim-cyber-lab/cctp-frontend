@@ -572,3 +572,4 @@ tr.line-highlight td { outline: 2px solid #f59e0b; background: #fef3c7 !importan
 .ops-primary-tabs{position:relative;z-index:90}.ops-secondary-tabs{position:relative;z-index:1}
 
 .ops-primary-tabs{overflow:visible!important}
+.new-entry .new-entry-card.selected,.new-entry .new-entry-card[aria-checked="true"]{border:2px solid #1f5a46!important;background:#eef6f1!important;box-shadow:0 0 0 3px rgba(31,90,70,.12)!important}

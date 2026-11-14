@@ -240,6 +240,37 @@ export function SiteAssistant({ project, view, chapterId = null, onNavigate, onR
   };
   const navigate = runAction;
 
+  // AI-CHAT-AUTO-SCROLL-BOTTOM-01 : l'Assistant s'ouvre toujours sur le dernier échange ; on suit la conversation tant que l'utilisateur est en bas,
+  // et on ne le force pas à redescendre s'il relit l'historique (bouton « Revenir au dernier message »).
+  const threadRef = useRef(null);
+  const stickRef = useRef(true);
+  const [showJump, setShowJump] = useState(false);
+  const scrollToBottom = (smooth = false) => {
+    const el = threadRef.current;
+    if (!el) return;
+    el.scrollTo({ top: el.scrollHeight, behavior: smooth ? "smooth" : "auto" });
+    stickRef.current = true;
+    setShowJump(false);
+  };
+  useEffect(() => {
+    if (!open) return undefined;
+    stickRef.current = true;   // la position de lecture n'est jamais restaurée : réouverture = dernier message
+    const frame = requestAnimationFrame(() => scrollToBottom());
+    const timers = [setTimeout(() => stickRef.current && scrollToBottom(), 120), setTimeout(() => stickRef.current && scrollToBottom(), 450)];   // historique chargé / rendu en différé
+    return () => { cancelAnimationFrame(frame); timers.forEach(clearTimeout); };
+  }, [open, placement]);
+  useEffect(() => {
+    if (!open || !messages.length) return;
+    if (stickRef.current || messages[messages.length - 1]?.role === "user") requestAnimationFrame(() => scrollToBottom());
+    else setShowJump(true);
+  }, [messages, busy]);
+  const onThreadScroll = (event) => {
+    const el = event.currentTarget;
+    const nearBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+    stickRef.current = nearBottom;
+    if (nearBottom) setShowJump(false);
+  };
+
   return <div className={`site-assistant ${open ? "open" : ""} placement-${open ? placement : "right"}`} data-site-assistant data-assistant-placement={placement} style={open && placement === "floating" && floatPos ? { left: floatPos.left, top: floatPos.top, right: "auto", bottom: "auto" } : undefined}>
     {!open && <button type="button" className="site-assistant-launch" onClick={() => setOpen(true)} aria-label="Ouvrir l’assistant Calepin"><Sparkles size={19}/><span>Assistant Calepin</span></button>}
     {open && <section className="site-assistant-panel" aria-label="Assistant Calepin">
@@ -254,7 +285,7 @@ export function SiteAssistant({ project, view, chapterId = null, onNavigate, onR
           {scene.lot && <span data-ctx-lot>Lot {String(scene.lot).replace("LOT-", "")} ouvert</span>}
         </span>
       </div>
-      <div className="site-assistant-thread">
+      <div className="site-assistant-thread" ref={threadRef} onScroll={onThreadScroll} data-assistant-thread>
         {!messages.length && <div className="site-assistant-empty"><span><Sparkles size={21}/></span><h3>Que souhaitez-vous accomplir ?</h3><p>Je peux expliquer une page, retrouver un projet, préparer un CCTP et proposer des actions. Rien n’est modifié sans votre confirmation.</p><div>{(skill?.starters || STARTERS_BY_VIEW[view] || STARTERS).map((item) => <button type="button" key={item} onClick={() => send(item)}>{item}</button>)}</div>{skill?.capabilities?.length ? <ul className="site-assistant-capabilities" data-site-assistant-capabilities aria-label="Ce que je sais faire sur cette page">{skill.capabilities.filter((item) => item.id !== "where" && item.id !== "help").map((item) => <li key={item.id}><button type="button" onClick={() => send(item.example)} title={`Exemple : ${item.example}`}>{item.label}</button></li>)}</ul> : null}</div>}
         {messages.map((item, messageIndex) => {
           const before = messages.slice(0, messageIndex).reverse().find((entry) => entry.scene)?.scene;
@@ -274,6 +305,7 @@ export function SiteAssistant({ project, view, chapterId = null, onNavigate, onR
         })}
         {busy && <div className="site-assistant-thinking"><i/><i/><i/> {slow ? "Analyse approfondie en cours…" : "Calepin prépare la réponse…"}</div>}
       </div>
+      {showJump && <button type="button" className="site-assistant-jump" data-assistant-jump onClick={() => scrollToBottom(true)} style={{ alignSelf: "center", margin: "-34px auto 6px", position: "relative", zIndex: 2, borderRadius: 999, border: "1px solid #cdd8cf", background: "#fff", color: "#285c48", padding: "4px 12px", fontSize: 12, boxShadow: "0 2px 8px rgba(0,0,0,.12)", cursor: "pointer" }}>↓ Revenir au dernier message</button>}
       {error && <div className="site-assistant-error" role="alert">{error}</div>}
       <form onSubmit={(event) => { event.preventDefault(); send(); }}><textarea value={draft} onChange={(event) => setDraft(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); send(); } }} rows={2} placeholder="Demandez une aide ou une action…"/><button type="submit" disabled={!draft.trim() || busy} aria-label="Envoyer"><Send size={17}/></button></form>
       <footer>Les modifications demandent toujours votre confirmation.</footer>
