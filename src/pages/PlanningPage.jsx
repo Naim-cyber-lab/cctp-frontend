@@ -726,9 +726,9 @@ function HistoryPanel({ history, activities, onChanged }) {
         <h4>{o.canonical_id}</h4>
         <div className="pln-recommend">{days != null ? <><strong data-planning-model-label>{days} jours recommandés</strong>{o.kind === "PROPOSAL" && <small data-planning-model-source>Basé sur {mine.length || "vos"} référence{mine.length > 1 ? "s" : ""} comparable{mine.length > 1 ? "s" : ""}</small>}</> : <strong data-planning-model-label>Durée à renseigner</strong>}
           <details className="pln-help"><summary aria-label="Détails du calcul">ⓘ</summary><small>{o.composition}</small>{o.source_text && <small>{o.source_text}</small>}{o.constrained_insight && <small data-planning-constrained-insight>Durée contrainte : {o.constrained_insight.message}</small>}</details></div>
-        <div className="pln-agency">{o.agency_reference ? <span className="pln-inline" data-planning-agency-reference><b>{o.agency_reference.text}</b>
+        <div className="pln-agency">{o.agency_reference ? <span className="pln-inline" data-planning-agency-reference><b>Référence agence : {o.agency_reference.duration_days ?? o.agency_reference.text} jours</b>
           <button type="button" className="link-button" data-planning-agency-reference-remove disabled={busy} onClick={() => act(() => deletePlanningDurationReference(o.canonical_id))}>Retirer</button></span>
-          : <small className="pln-muted" data-planning-no-agency-reference>Aucune référence agence définie</small>}
+          : <small className="pln-muted" data-planning-no-agency-reference><b>Référence agence : aucune</b></small>}
           {o.kind === "PROPOSAL" && o.baseline_days != null && Number(o.agency_reference?.duration_days) !== Number(o.baseline_days) && <button type="button" className="secondary" data-planning-agency-reference-set disabled={busy}
             onClick={() => act(() => setPlanningDurationReference({ canonical_id: o.canonical_id, duration_days: o.baseline_days, label: o.canonical_id }))}>Définir {o.baseline_days} jours comme référence agence</button>}</div>
         {good.length > 0 && <ul className="pln-obs-list">{good.map(entryRow)}</ul>}
