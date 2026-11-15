@@ -409,7 +409,7 @@ export function PlanningPage({ project, onNavigate }) {
                 onPointerDown={(e) => { e.preventDefault(); const x0 = e.clientX, w0 = widthOf("task"); const mv = (ev) => setColW((current) => ({ ...current, task: Math.max(COLS[1][3], Math.min(900, Math.round(w0 + ev.clientX - x0))) })); const up = (ev) => { window.removeEventListener("pointermove", mv); window.removeEventListener("pointerup", up); resizeCol("task", w0 + ev.clientX - x0); }; window.addEventListener("pointermove", mv); window.addEventListener("pointerup", up); }}
                 onKeyDown={(e) => { if (e.key === "ArrowLeft") resizeCol("task", widthOf("task") - 20); if (e.key === "ArrowRight") resizeCol("task", widthOf("task") + 20); }} /></div>
             {dated && origin && (() => { const today = cal.index(origin, new Date().toISOString().slice(0, 10)); return today >= 0 && today < horizon ? <i className="pln-today" data-planning-today-line style={{ left: GRID_W + today * DAY_WIDTH }} /> : null; })()}
-            <div className="pln-axis-days">{axis.map((d, i) => <span key={i} style={{ width: DAY_WIDTH }} className={`${d && cal.utc(d).getUTCDay() === 1 ? "week" : ""} ${d && !cal.isWork(cal.utc(d)) ? "off" : ""}`} title={d && !cal.isWork(cal.utc(d)) ? "Jour non ouvré" : undefined}>{d ? (zoom === "day" ? (i === 0 || cal.utc(d).getUTCDay() === 1 ? fmt(d) : d.slice(8)) : zoom === "week" ? (i === 0 || cal.utc(d).getUTCDay() === 1 ? fmt(d) : "") : (i === 0 || d.slice(8) === "01" ? new Date(`${d}T12:00:00Z`).toLocaleDateString("fr-FR", { month: "short", year: "2-digit", timeZone: "UTC" }) : "")) : (i % (zoom === "day" ? 5 : zoom === "week" ? 7 : 30) === 0 ? `J+${i}` : "")}</span>)}</div>
+            <AxisHeader axis={axis} cal={cal} zoom={zoom} dayWidth={DAY_WIDTH} />
           </div>
           {shownRows.map((row) => row.row_type === "GROUP"
             ? <div key={row.row_id} className="pln-row group" data-planning-group={row.row_id} style={{ width: GRID_W + horizon * DAY_WIDTH, gridTemplateColumns: `${GRID_W}px 1fr` }}><div className="pln-label"><b>{row.label}</b></div>
@@ -472,6 +472,41 @@ function Cell({ value, onCommit, type = "text", disabled, label, placeholder, wi
   return <input className="pln-cell" type={type} value={draft} disabled={disabled} aria-label={label} placeholder={placeholder} style={{ width }} onClick={(e) => e.stopPropagation()}
     onChange={(e) => setDraft(e.target.value)} onBlur={commit}
     onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); commit(); e.currentTarget.blur(); } if (e.key === "Escape") { cancelled.current = true; setDraft(original.current); e.currentTarget.blur(); } }} {...rest} />;
+}
+
+/** PLN-UX-005 : en-tête temporel du Gantt à deux niveaux distincts (jamais semaine et jour sur la même ligne), sans texte qui déborde : chaque libellé tient dans sa cellule ou disparaît.
+ *  Jour : semaines (« 1–7 mars ») puis jours (« Lun 1 ») · Semaine : mois puis semaines · Mois : mois puis numéros de semaine (« S10 »). */
+const DAY_ABBR = ["Dim", "Lun", "Mar", "Mer", "Jeu", "Ven", "Sam"];
+const MONTHS = ["janv.", "févr.", "mars", "avr.", "mai", "juin", "juil.", "août", "sept.", "oct.", "nov.", "déc."];
+function isoWeek(date) { const d = new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate())); const day = d.getUTCDay() || 7; d.setUTCDate(d.getUTCDate() + 4 - day); const yearStart = new Date(Date.UTC(d.getUTCFullYear(), 0, 1)); return Math.ceil(((d - yearStart) / 86400000 + 1) / 7); }
+function segments(axis, cal, keyOf) {
+  const out = [];
+  axis.forEach((d, index) => {
+    const key = d ? keyOf(cal.utc(d)) : "after";
+    const last = out[out.length - 1];
+    if (last && last.key === key) { last.len += 1; last.end = d; } else out.push({ key, len: 1, from: d, end: d, index });
+  });
+  return out;
+}
+function AxisHeader({ axis, cal, zoom, dayWidth }) {
+  const weekKey = (date) => { const monday = new Date(date); monday.setUTCDate(monday.getUTCDate() - ((monday.getUTCDay() + 6) % 7)); return monday.toISOString().slice(0, 10); };
+  const monthKey = (date) => date.toISOString().slice(0, 7);
+  const monthLabel = (seg) => { const date = cal.utc(seg.from); const name = MONTHS[date.getUTCMonth()].replace(/^./, (c) => c.toUpperCase()); const width = seg.len * dayWidth; return width < 22 ? "" : width < 46 ? name.replace(".", "").slice(0, 3) : `${name} ${date.getUTCFullYear()}`; };
+  const rangeLabel = (seg) => { const a = cal.utc(seg.from), b = cal.utc(seg.end); const same = a.getUTCMonth() === b.getUTCMonth(); const compact = `${a.getUTCDate()}–${b.getUTCDate()}`; if (seg.len * dayWidth < 34) return ""; return seg.len * dayWidth < 70 ? compact : same ? `${compact} ${MONTHS[b.getUTCMonth()]}` : `${a.getUTCDate()} ${MONTHS[a.getUTCMonth()]}–${b.getUTCDate()} ${MONTHS[b.getUTCMonth()]}`; };
+  const cell = (key, width, label, className = "", title) => <span key={key} className={`pln-axis-cell ${className}`} style={{ width, minWidth: width, maxWidth: width }} title={title}>{label}</span>;
+  let top, bottom;
+  if (zoom === "day") {
+    top = segments(axis, cal, weekKey).map((seg) => seg.from ? cell(`w${seg.index}`, seg.len * dayWidth, rangeLabel(seg), "period", "Semaine du " + seg.from) : cell(`w${seg.index}`, seg.len * dayWidth, "", "period"));
+    const step = Math.max(1, Math.ceil(26 / dayWidth));   // moins de libellés quand la largeur manque
+    bottom = axis.map((d, i) => { const date = d ? cal.utc(d) : null; const off = d && !cal.isWork(date); const label = !d ? (i % 5 === 0 ? `J+${i}` : "") : (i % step !== 0 && date.getUTCDay() !== 1) ? "" : dayWidth >= 40 ? `${DAY_ABBR[date.getUTCDay()]} ${date.getUTCDate()}` : String(date.getUTCDate()); return cell(`d${i}`, dayWidth, label, `day ${off ? "off" : ""} ${date && date.getUTCDay() === 1 ? "week" : ""}`, off ? "Jour non ouvré" : d || undefined); });
+  } else if (zoom === "week") {
+    top = segments(axis, cal, monthKey).map((seg) => cell(`m${seg.index}`, seg.len * dayWidth, seg.from ? monthLabel(seg) : "", "period"));
+    bottom = segments(axis, cal, weekKey).map((seg) => cell(`s${seg.index}`, seg.len * dayWidth, seg.from ? rangeLabel(seg) : "", "day week", seg.from ? "Semaine du " + seg.from : undefined));
+  } else {
+    top = segments(axis, cal, monthKey).map((seg) => cell(`m${seg.index}`, seg.len * dayWidth, seg.from ? monthLabel(seg) : "", "period"));
+    bottom = segments(axis, cal, weekKey).map((seg) => cell(`s${seg.index}`, seg.len * dayWidth, seg.from && seg.len * dayWidth >= 18 ? `S${isoWeek(cal.utc(seg.from))}` : "", "day week", seg.from ? "Semaine du " + seg.from : undefined));
+  }
+  return <div className="pln-axis-days pln-axis-2" data-planning-axis data-planning-axis-zoom={zoom}><div className="pln-axis-row" data-planning-axis-top>{top}</div><div className="pln-axis-row" data-planning-axis-bottom>{bottom}</div></div>;
 }
 
 function GanttRow({ onDelete = () => {}, onSaveTemplate, row, number, gridWidth, template, showCols, flash, dropMark, onDragStart, onReorder, dayWidth, dated, cal, predecessors, onPredecessors, onDuration, onStart, onOpenDetails, start, finish, horizon, offDays, workdaysTo, selected, onSelect, onResize, onMove, busy }) {
