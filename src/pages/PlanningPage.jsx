@@ -155,9 +155,14 @@ export function PlanningPage({ project, onNavigate }) {
   }, [project.id, apply, syncNow]);
   useEffect(() => { setPlan(null); setSync(""); load(); }, [load]);
 
-  const run = async (action, { success } = {}) => {
+  const run = async (action, { success, noCommit } = {}) => {
     setBusy(true); setError(""); setNotice("");
-    try { const result = await action(); const planning = result?.planning || result; if (planning?.rows || planning?.exists === false) apply(planning); setEvents((await listPlanningEvents(project.id)).events || []); if (success) setNotice(success); return result; }
+    try {
+      const result = await action(); const planning = result?.planning || result; if (planning?.rows || planning?.exists === false) apply(planning);
+      let list = (await listPlanningEvents(project.id)).events || [];
+      // PLANNING-AUTOSAVE-01 : toute modification valide est enregistrée aussitôt (plus de bouton « Enregistrer »)
+      if (!noCommit && list.some((e) => !e.commit_id && !e.revert_of)) { try { await commitPlanning(project.id); const fresh = await getPlanning(project.id); apply(fresh); list = (await listPlanningEvents(project.id)).events || []; } catch { /* l'enregistrement sera retenté à la prochaine modification */ } }
+      setEvents(list); if (success) setNotice(success ? `${success} Enregistré automatiquement.` : success); return result; }
     catch (e) { setError(errorText(e)); return null; } finally { setBusy(false); }
   };
   const decideTemplate = (update, action) => run(async () => { const result = await decidePlanningTemplateUpdate(project.id, update.task_id, { action, expected_revision: plan.revision }); getPlanningTemplateUpdates(project.id).then((r) => setTemplateUpdates(r.updates || [])).catch(() => {}); return result; },
@@ -181,7 +186,7 @@ export function PlanningPage({ project, onNavigate }) {
   };
   const addTask = (payload) => run(() => createPlanningTask(project.id, { ...payload, expected_revision: plan.revision }), { success: `Tâche « ${payload.label} » ajoutée au planning.` }).then((result) => { if (result) setTaskPanel(null); });
   const commit = async () => {
-    const result = await run(() => commitPlanning(project.id));
+    const result = await run(() => commitPlanning(project.id), { noCommit: true });
     if (result) { setNotice(result.events ? `✓ ${result.events} modification${result.events > 1 ? "s" : ""} enregistrée${result.events > 1 ? "s" : ""}${result.trained ? ` — ${result.trained} ajoutée${result.trained > 1 ? "s" : ""} à votre historique des durées` : ""}.` : "Aucune modification à enregistrer."); setShowPending(false); await load(); }
   };
 
@@ -227,7 +232,7 @@ export function PlanningPage({ project, onNavigate }) {
     };
     window.addEventListener("pointermove", mv); window.addEventListener("pointerup", up);
   };
-  const DAY_WIDTH = box ? Math.max(BASE_DAY, Math.floor((box - GRID_W - 4) / horizon)) : BASE_DAY; // la timeline occupe toute la largeur restante
+  const DAY_WIDTH = zoom === "day" && box ? Math.max(BASE_DAY, Math.floor((box - GRID_W - 4) / horizon)) : BASE_DAY; // Jour : la timeline occupe la largeur ; Semaine/Mois : échelle réellement plus compacte // la timeline occupe toute la largeur restante
   const axis = useMemo(() => Array.from({ length: horizon }, (_, i) => (dated && origin ? cal.dateAt(origin, i) : null)), [horizon, dated, origin, cal]);
   const offDays = useMemo(() => axis.map((d, i) => (d && !cal.isWork(cal.utc(d)) ? i : -1)).filter((i) => i >= 0), [axis, cal]);
 
@@ -318,7 +323,7 @@ export function PlanningPage({ project, onNavigate }) {
         <button type="button" className="link-button" data-planning-msp-close onClick={() => setMsp(null)}>Fermer</button></div>
     </section>}
     {taskPanel && <section className="pln-card" data-planning-task-panel={taskPanel}>
-      <div className="pln-head"><div><b>{taskPanel === "library" ? "Bibliothèque de tâches" : "Créer une tâche libre"}</b><p className="pln-muted">La durée peut rester vide : Calepin affiche « Durée à renseigner » au lieu d’inventer une valeur.</p></div><button type="button" className="secondary" onClick={() => setTaskPanel(null)}>Fermer</button></div>
+      <div className="pln-head"><div><b>{taskPanel === "library" ? "Bibliothèque de tâches" : "Créer une tâche libre"}</b>{taskPanel !== "library" && <p className="pln-muted">La durée peut rester vide : Calepin affiche « Durée à renseigner » au lieu d’inventer une valeur.</p>}</div><button type="button" className="secondary" onClick={() => setTaskPanel(null)}>Fermer</button></div>
       {taskPanel === "manual" && <div className="pln-inline"><input aria-label="Libellé de la tâche" placeholder="Ex. Réception des supports" value={taskDraft.label} onChange={(e) => setTaskDraft({ ...taskDraft, label: e.target.value })} /><input aria-label="Durée en jours ouvrés" type="number" min="1" placeholder="Durée (facultative)" value={taskDraft.duration_working_days} onChange={(e) => setTaskDraft({ ...taskDraft, duration_working_days: e.target.value })} /><button type="button" className="primary" disabled={!taskDraft.label.trim() || busy} onClick={() => addTask({ label: taskDraft.label.trim(), duration_working_days: taskDraft.duration_working_days ? Number(taskDraft.duration_working_days) : null, source: "MANUAL" })}>Ajouter</button></div>}
       {taskPanel === "library" && <div className="pln-task-choices">{taskItems.map((item) => <button type="button" className="secondary" key={item.template_id} onClick={() => addTask({ label: item.label, template_id: item.template_id, unit: item.default_unit, duration_working_days: item.default_duration_working_days, source: "TASK_LIBRARY" })}><b>{item.label}</b><small>{item.family} · {item.default_unit || "sans unité"} · Durée à renseigner</small></button>)}</div>}
       {taskPanel === "dpgf" && <div className="pln-task-choices">{!taskItems.length && <p>Aucune ligne DPGF à proposer.</p>}{taskItems.map((item) => <button type="button" className="secondary" key={item.proposal_id} onClick={() => addTask({ label: item.template?.label || item.designation || "Tâche DPGF", template_id: item.template?.template_id, quantity: item.quantity, unit: item.unit, linked_dpgf_line_ids: [item.dpgf_line_id], source: "DPGF_PROPOSAL" })}><b>{item.template?.label || item.designation}</b><small>{item.quantity ?? "—"} {item.unit || ""} · {item.mapping_status === "EXACT" ? "correspondance exacte" : "à rapprocher"} · Durée à renseigner</small></button>)}</div>}
@@ -358,15 +363,6 @@ export function PlanningPage({ project, onNavigate }) {
 
     <ConsistencyPanel projectId={project.id} version={plan.revision} />
     {inlineTask && <InlinePersonalizationDrawer target={{ entityType: "planning_task", entityId: inlineTask, projectId: project.id }} onClose={() => setInlineTask(null)} />}
-    <div className="pln-toolbar" data-planning-toolbar>
-      <div className="pln-pending-text">
-        <b data-planning-draft-count>{draftCount ? `${draftCount} modification${draftCount > 1 ? "s" : ""} en attente d’enregistrement` : "Aucune modification en attente"}</b>
-        {draftCount > 0 && <small data-planning-pending-help>Elles sont visibles dans le planning mais ne seront ajoutées à l’historique qu’après enregistrement.</small>}
-      </div>
-      {draftCount > 0 && <button type="button" className="link-button" data-planning-pending-open aria-expanded={showPending} onClick={() => { setShowJournal(false); setShowHistory(false); setShowPending(!showPending); }}>Voir {draftCount > 1 ? `les ${draftCount} modifications` : "la modification"}</button>}
-      <button type="button" className="secondary" data-planning-undo disabled={!lastDraft || busy} onClick={() => run(() => revertPlanningEvent(project.id, lastDraft.event_id, plan.revision))}><Undo2 size={14} /> Annuler la dernière modification</button>
-      <button type="button" className="primary" data-planning-commit disabled={!draftCount || busy} onClick={commit}>Enregistrer les modifications</button>
-    </div>
 
     <details className="pln-dates" data-planning-dates><summary>Dates et échéance du planning</summary>
     <ScheduleConstraint constraint={plan.schedule_constraint} dated={dated} busy={busy} onSave={(body) => run(() => setPlanningScheduleConstraint(project.id, { ...body, expected_revision: plan.revision }), { success: body.targetFinishDate ? "Date cible enregistrée : Calepin l’évalue, il ne comprime aucune durée." : "Date cible retirée." })} />
@@ -402,7 +398,7 @@ export function PlanningPage({ project, onNavigate }) {
                 onPointerDown={(e) => { e.preventDefault(); const x0 = e.clientX, w0 = widthOf("task"); const mv = (ev) => setColW((current) => ({ ...current, task: Math.max(COLS[1][3], Math.min(900, Math.round(w0 + ev.clientX - x0))) })); const up = (ev) => { window.removeEventListener("pointermove", mv); window.removeEventListener("pointerup", up); resizeCol("task", w0 + ev.clientX - x0); }; window.addEventListener("pointermove", mv); window.addEventListener("pointerup", up); }}
                 onKeyDown={(e) => { if (e.key === "ArrowLeft") resizeCol("task", widthOf("task") - 20); if (e.key === "ArrowRight") resizeCol("task", widthOf("task") + 20); }} /></div>
             {dated && origin && (() => { const today = cal.index(origin, new Date().toISOString().slice(0, 10)); return today >= 0 && today < horizon ? <i className="pln-today" data-planning-today-line style={{ left: GRID_W + today * DAY_WIDTH }} /> : null; })()}
-            <div className="pln-axis-days">{axis.map((d, i) => <span key={i} style={{ width: DAY_WIDTH }} className={`${d && cal.utc(d).getUTCDay() === 1 ? "week" : ""} ${d && !cal.isWork(cal.utc(d)) ? "off" : ""}`} title={d && !cal.isWork(cal.utc(d)) ? "Jour non ouvré" : undefined}>{d ? (i === 0 || cal.utc(d).getUTCDay() === 1 ? fmt(d) : "") : (i % 5 === 0 ? `J+${i}` : "")}</span>)}</div>
+            <div className="pln-axis-days">{axis.map((d, i) => <span key={i} style={{ width: DAY_WIDTH }} className={`${d && cal.utc(d).getUTCDay() === 1 ? "week" : ""} ${d && !cal.isWork(cal.utc(d)) ? "off" : ""}`} title={d && !cal.isWork(cal.utc(d)) ? "Jour non ouvré" : undefined}>{d ? (zoom === "month" ? (i === 0 || cal.utc(d).getUTCDate() === 1 ? cal.utc(d).toLocaleDateString("fr-FR", { month: "short", year: "2-digit", timeZone: "UTC" }) : "") : zoom === "day" ? fmt(d) : (i === 0 || cal.utc(d).getUTCDay() === 1 ? fmt(d) : "")) : (i % (zoom === "month" ? 20 : zoom === "week" ? 5 : 1) === 0 ? `J+${i}` : "")}</span>)}</div>
           </div>
           {shownRows.map((row) => row.row_type === "GROUP"
             ? <div key={row.row_id} className="pln-row group" data-planning-group={row.row_id} style={{ width: GRID_W + horizon * DAY_WIDTH, gridTemplateColumns: `${GRID_W}px 1fr` }}><div className="pln-label"><b>{row.label}</b></div>
@@ -411,7 +407,8 @@ export function PlanningPage({ project, onNavigate }) {
                 onDuration={(days) => sendEvent({ event_type: "TASK_RESIZE", target_id: row.task_id, payload: { days } }, `Durée de « ${row.label} » modifiée (prévu, pas réalisé).`)}
                 onStart={(date) => (date ? sendEvent({ event_type: "PIN_START", target_id: row.task_id, payload: { date } }, "Début épinglé : contrainte du projet.") : sendEvent({ event_type: "UNPIN_START", target_id: row.task_id, payload: {} }))}
                 onOpenDetails={() => { setSelected(row.task_id); setDetailsOpen(true); window.setTimeout(() => document.querySelector("[data-planning-detail]")?.scrollIntoView({ behavior: "smooth", block: "start" }), 80); }}
-                flash={flash && flash.id === row.task_id ? flash.cell : null} dropMark={drag && drag.overId === row.task_id ? drag.pos : null} onDragStart={(e) => startDrag(row, e)} onReorder={(where) => moveTask(row.task_id, where)} onSaveTemplate={() => openTemplateDraft(row)}
+                flash={flash && flash.id === row.task_id ? flash.cell : null} dropMark={drag && drag.overId === row.task_id ? drag.pos : null} onDragStart={(e) => startDrag(row, e)} onReorder={(where) => moveTask(row.task_id, where)} onSaveTemplate={() => openTemplateDraft(row)} onDelete={() => { if (window.confirm(`Supprimer cette tâche du planning ?
+Cette action supprimera uniquement la tâche du planning.`)) sendEvent({ event_type: "TASK_REMOVE", target_id: row.task_id, payload: {} }, `Tâche « ${row.label} » supprimée du planning.`); }}
                 start={startOffset(row)} finish={finishOffset(row)} horizon={horizon} offDays={offDays} workdaysTo={dated && origin ? (finishIdx) => cal.workdays(row.start, cal.dateAt(origin, finishIdx)) : null} selected={selected === row.task_id} onSelect={() => setSelected(row.task_id)} busy={busy}
                 onResize={(days) => sendEvent({ event_type: "TASK_RESIZE", target_id: row.task_id, payload: { days } }, `Durée de « ${row.label} » modifiée (prévu, pas réalisé).`)}
                 onMove={(offset) => dated && origin && sendEvent({ event_type: "TASK_MOVE", target_id: row.task_id, payload: { date: cal.dateAt(origin, offset) } })} />)}
@@ -466,7 +463,7 @@ function Cell({ value, onCommit, type = "text", disabled, label, placeholder, wi
     onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); commit(); e.currentTarget.blur(); } if (e.key === "Escape") { cancelled.current = true; setDraft(original.current); e.currentTarget.blur(); } }} {...rest} />;
 }
 
-function GanttRow({ onSaveTemplate, row, number, gridWidth, template, showCols, flash, dropMark, onDragStart, onReorder, dayWidth, dated, cal, predecessors, onPredecessors, onDuration, onStart, onOpenDetails, start, finish, horizon, offDays, workdaysTo, selected, onSelect, onResize, onMove, busy }) {
+function GanttRow({ onDelete, onSaveTemplate, row, number, gridWidth, template, showCols, flash, dropMark, onDragStart, onReorder, dayWidth, dated, cal, predecessors, onPredecessors, onDuration, onStart, onOpenDetails, start, finish, horizon, offDays, workdaysTo, selected, onSelect, onResize, onMove, busy }) {
   const DAY_WIDTH = dayWidth;
   const [drag, setDrag] = useState(null);
   const ref = useRef(null);
@@ -499,7 +496,7 @@ function GanttRow({ onSaveTemplate, row, number, gridWidth, template, showCols, 
       <span className="pln-c-num" data-planning-number>{number}</span>
       <span className="pln-c-name"><span className="pln-name-line"><span className="pln-drag" data-planning-drag-handle role="button" tabIndex={0} aria-label={`Déplacer ${row.label}`} title="Glisser pour réordonner (Alt + ↑ / ↓ au clavier)" onClick={(e) => e.stopPropagation()} onPointerDown={onDragStart}
           onKeyDown={(e) => { if (e.altKey && e.key === "ArrowUp") { e.preventDefault(); onReorder("up"); } if (e.altKey && e.key === "ArrowDown") { e.preventDefault(); onReorder("down"); } }}>⋮⋮</span><b title={row.label}>{row.label}</b>
-          <button type="button" className="link-button pln-details-btn" data-planning-details-open aria-label={`Détails de ${row.label}`} onPointerDown={(e) => e.stopPropagation()} onClick={(e) => { e.stopPropagation(); onOpenDetails(); }}>Détails</button><InlinePersonalizationTrigger onOpen={() => window.dispatchEvent(new CustomEvent("calepin:inline-personalize", { detail: { entityType: "planning_task", entityId: row.task_id } }))} /></span>
+          <button type="button" className="link-button pln-details-btn" data-planning-details-open aria-label={`Détails de ${row.label}`} onPointerDown={(e) => e.stopPropagation()} onClick={(e) => { e.stopPropagation(); onOpenDetails(); }}>Détails</button><InlinePersonalizationTrigger onOpen={() => window.dispatchEvent(new CustomEvent("calepin:inline-personalize", { detail: { entityType: "planning_task", entityId: row.task_id } }))} />{onDelete && <button type="button" className="link-button pln-delete-btn" data-planning-task-delete aria-label={`Supprimer ${row.label}`} title="Supprimer cette tâche du planning" onPointerDown={(e) => e.stopPropagation()} onClick={(e) => { e.stopPropagation(); onDelete(); }}>🗑️</button>}</span>
         {row.to_reconsider && <small data-planning-reconsider>à reconsidérer (ligne source retirée)</small>}
         {row.source_quantity !== null && row.source_quantity !== undefined && row.source_type === "DPGF" && <small data-planning-source-line={row.source_type}>{row.source_quantity} {row.source_unit || ""}</small>}</span>
       {showCols.has("source") && <span className="pln-c-source"><Badge tone="info" data-planning-source-badge={row.source_type || "CCTP"}>{SOURCE_BADGE[sourceKey] || sourceKey}</Badge></span>}
@@ -612,7 +609,7 @@ function DurationBlock({ task, busy, onAcceptBaseline, onMode }) {
     <b>Durée</b>
     {proposal?.kind === "PROPOSAL" && <div data-planning-baseline data-label-mode={proposal.label_mode}>
       <p className="pln-baseline-label"><strong data-planning-baseline-label>{proposal.label}</strong></p>
-      <p className="pln-muted" data-planning-composition>{proposal.composition}</p>
+      <details className="pln-muted pln-fiability" data-planning-composition-details><summary>ⓘ Sur quoi repose cette durée ?</summary><p data-planning-composition>{proposal.composition}</p></details>
     </div>}
     {proposal && proposal.kind !== "PROPOSAL" && <div data-planning-baseline data-label-mode="NO_HISTORY">
       <p className="pln-baseline-label"><strong data-planning-baseline-label>{proposal.label}</strong></p>
@@ -674,7 +671,7 @@ function HistoryPanel({ history, activities, onChanged }) {
       {o.kind === "PROPOSAL" ? <><span data-planning-model-label>{o.label}</span><small data-planning-model-source>{o.source_text}</small></>
         : o.reference_only ? <><span data-planning-model-label data-planning-reference-only>{o.reference_only.label} : {o.reference_only.days} jours</span></>
         : <span data-planning-model-label>Durée à renseigner</span>}
-      <small>{o.composition}</small>
+      <details className="pln-fiability"><summary>ⓘ Sur quoi repose cette durée ?</summary><small>{o.composition}</small></details>
       {o.constrained_insight && <small data-planning-constrained-insight>Durée contrainte (hors référence habituelle) : {o.constrained_insight.message}</small>}
       {o.agency_reference ? <span className="pln-inline" data-planning-agency-reference><b>{o.agency_reference.text}</b>
         <button type="button" className="link-button" data-planning-agency-reference-remove disabled={busy} onClick={() => act(() => deletePlanningDurationReference(o.canonical_id))}>Retirer la référence agence</button></span>

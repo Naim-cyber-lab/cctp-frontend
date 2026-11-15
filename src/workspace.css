@@ -519,3 +519,23 @@ tr.line-highlight td { outline: 2px solid #f59e0b; background: #fef3c7 !importan
 .audit-message{display:block;max-width:260px;color:#55736a;font-size:12px;line-height:1.35}
 .doc-analysis-status{align-self:center;padding:7px 10px;border-radius:999px;font-size:11px;font-weight:700;white-space:nowrap}.doc-analysis-ok{background:#e5f6eb;color:#23704b}.doc-analysis-partial{background:#fff4d8;color:#8b6510}.doc-analysis-failed{background:#ffe8e8;color:#a33838}.doc-analysis-pending{background:#edf1ef;color:#6c7b75}
 .documents-analysis-progress{display:flex;align-items:center;gap:9px;margin:12px 0;padding:12px 15px;border:1px solid #cfe5d8;border-radius:12px;background:#edf8f1;color:#245d48;font-size:13px;font-weight:700}.documents-progress-dot{width:9px;height:9px;border-radius:50%;background:#2d8b63;box-shadow:0 0 0 5px rgba(45,139,99,.14);animation:documents-pulse 1.2s ease-in-out infinite}@keyframes documents-pulse{50%{opacity:.35;transform:scale(.75)}}
+
+/* UX-STICKY-NAV : la navigation globale reste nettement séparée du contenu et du panneau assistant */
+.topbar{background:#fff;border-bottom:1px solid #e5e7e5;box-shadow:0 2px 8px rgba(0,0,0,.08);z-index:40}
+/* CONSULTATION-MORE-MENU-LAYOUT-01 : « Plus » est un menu flottant ancré au bouton, jamais dans le flux de la page */
+.ops-primary-tabs{overflow:visible}
+.ops-primary-tabs .ops-more{position:relative}
+.ops-primary-tabs .ops-more .ops-more-menu{position:absolute;right:0;left:auto;top:calc(100% + 6px);width:220px;z-index:80}
+
+/* PROJECT-CREATION-UI-01 : cartes de choix avec états défaut / survol / sélection / focus / désactivé, bouton principal vert Calepin */
+.new-entry-card{transition:border-color .15s ease,background .15s ease,box-shadow .15s ease,transform .15s ease}
+.new-entry-card:hover:not(:disabled):not(.selected){border-color:#7aa592 !important;background:#f6faf7 !important;box-shadow:0 4px 14px rgba(31,90,70,.10);transform:translateY(-1px)}
+.new-entry-card.selected{box-shadow:0 0 0 3px rgba(31,90,70,.14)}
+.new-entry-card:focus-visible{outline:3px solid rgba(31,90,70,.35);outline-offset:2px}
+.new-entry-card:disabled{opacity:.55;cursor:not-allowed !important}
+.new-entry-card svg{color:#1f5a46}
+.new-entry-card small{color:#5d6b64;line-height:1.4}
+.new-entry h2,.new-entry-start h2{color:#173f33;letter-spacing:-.01em}
+.new-entry [data-new-entry-create]{background:#1f5a46;border-color:#1f5a46;color:#fff;font-weight:600;padding:10px 20px;border-radius:10px}
+.new-entry [data-new-entry-create]:hover:not(:disabled){background:#17483a}
+.new-entry [data-new-entry-create]:disabled{background:#e6ece8;border-color:#d4ddd7;color:#8a978f;cursor:not-allowed}

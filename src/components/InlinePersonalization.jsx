@@ -5,7 +5,7 @@ import { apiFetch } from "../api/client";
 /** Pattern transversal de personnalisation contextuelle (INLINE-PERSONALIZATION-CORE-01) : le crayon ✏️ signifie TOUJOURS « Personnaliser cet élément pour mon agence ».
  *  Modifier la valeur affichée agit sur ce projet ; le crayon change le comportement proposé sur les futurs projets (brouillon agence → impact → publication, dans la Bibliothèque). */
 export function InlinePersonalizationTrigger({ onOpen, label = "Personnaliser pour mon agence" }) {
-  return <button type="button" className="inline-pencil" data-inline-personalize title={label} aria-label={label} onClick={(event) => { event.stopPropagation?.(); onOpen(event); }} onPointerDown={(event) => event.stopPropagation?.()}><Pencil size={14} /></button>;
+  return <button type="button" className="inline-pencil" data-inline-personalize data-control-id="GLOBAL.INLINE.PENCIL" title={label} aria-label={label} onClick={(event) => { event.stopPropagation?.(); onOpen(event); }} onPointerDown={(event) => event.stopPropagation?.()}><Pencil size={14} /></button>;
 }
 
 export const openLibraryAt = (projectId, target) => window.dispatchEvent(new CustomEvent("calepin:open-library", { detail: { projectId, target } }));

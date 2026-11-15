@@ -1,3 +1,4 @@
+import { installControlIds } from "../utils/controlIds";
 import { Bot, Check, ChevronDown, ExternalLink, MapPin, Maximize2, Minus, PanelLeft, PanelRight, RotateCcw, Send, Sparkles, Trash2, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { apiFetch, downloadCctp, downloadDpgf, downloadPlanning } from "../api/client";
@@ -113,7 +114,33 @@ export function SiteAssistant({ project, view, chapterId = null, onNavigate, onR
   const keyRef = useRef("");
   sceneRef.current = scene;
   keyRef.current = `${view}|${project?.id || ""}|${chapterId || ""}`;
-  const context = useMemo(() => ({ page: view, project_id: project?.id || null, project_name: project?.name || null, selected_lots: project?.selected || [], lot_id: chapterId || null, focus_lot_id: lastLot || chapterId || null }), [view, project?.id, project?.name, project?.selected, chapterId, lastLot]);
+  // dernier contrôle de l'application touché (survol/focus/clic) : identité stable data-control-id, sinon libellé visible (jamais l'identité seule)
+  const [selectedControl, setSelectedControl] = useState(null);
+  useEffect(() => installControlIds(), []);
+  // AI-CHAT-AUTO-SCROLL-BOTTOM-01 : à l'ouverture, après restauration de l'historique et à chaque message, on se place en bas de la conversation
+  const threadRef = useRef(null);
+  useEffect(() => {
+    if (!open) return undefined;
+    const down = () => { const el = threadRef.current; if (el) el.scrollTop = el.scrollHeight; };
+    down();
+    const frame = requestAnimationFrame(down);
+    const timer = setTimeout(down, 120);
+    return () => { cancelAnimationFrame(frame); clearTimeout(timer); };
+  }, [open, messages.length, busy, placement]);
+  useEffect(() => {
+    const remember = (event) => {
+      const el = event.target?.closest?.("button,[role=tab],[role=menuitem],a,select,input,[data-control-id]");
+      if (!el || el.closest?.(".site-assistant,[data-assistant-panel]")) return;
+      const label = (el.getAttribute("aria-label") || el.getAttribute("title") || el.textContent || "").replace(/\s+/g, " ").trim().slice(0, 120);
+      const controlId = el.closest("[data-control-id]")?.getAttribute("data-control-id") || "";
+      if (!label && !controlId) return;
+      setSelectedControl((old) => (old && old.controlId === controlId && old.visibleLabel === label ? old : { controlId, visibleLabel: label, controlKind: el.getAttribute("role") || el.tagName.toLowerCase(), disabled: !!el.disabled }));
+    };
+    document.addEventListener("pointerdown", remember, true);
+    document.addEventListener("focusin", remember, true);
+    return () => { document.removeEventListener("pointerdown", remember, true); document.removeEventListener("focusin", remember, true); };
+  }, []);
+  const context = useMemo(() => ({ page: view, project_id: project?.id || null, project_name: project?.name || null, selected_lots: project?.selected || [], lot_id: chapterId || null, focus_lot_id: lastLot || chapterId || null, selected_control: selectedControl }), [view, project?.id, project?.name, project?.selected, chapterId, lastLot, selectedControl]);
 
   useEffect(() => {
     if (!open) return undefined;
@@ -249,7 +276,7 @@ export function SiteAssistant({ project, view, chapterId = null, onNavigate, onR
           {scene.lot && <span data-ctx-lot>Lot {String(scene.lot).replace("LOT-", "")} ouvert</span>}
         </span>
       </div>
-      <div className="site-assistant-thread">
+      <div className="site-assistant-thread" ref={threadRef}>
         {!messages.length && <div className="site-assistant-empty"><span><Sparkles size={21}/></span><h3>Que souhaitez-vous accomplir ?</h3><p>Je peux expliquer une page, retrouver un projet, préparer un CCTP et proposer des actions. Rien n’est modifié sans votre confirmation.</p><div>{(skill?.starters || STARTERS_BY_VIEW[view] || STARTERS).map((item) => <button type="button" key={item} onClick={() => send(item)}>{item}</button>)}</div>{skill?.capabilities?.length ? <ul className="site-assistant-capabilities" data-site-assistant-capabilities aria-label="Ce que je sais faire sur cette page">{skill.capabilities.filter((item) => item.id !== "where" && item.id !== "help").map((item) => <li key={item.id}><button type="button" onClick={() => send(item.example)} title={`Exemple : ${item.example}`}>{item.label}</button></li>)}</ul> : null}</div>}
         {messages.map((item, messageIndex) => {
           const before = messages.slice(0, messageIndex).reverse().find((entry) => entry.scene)?.scene;

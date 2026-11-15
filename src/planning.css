@@ -200,3 +200,6 @@
 .pln-detail-actions { scrollbar-width: none; -ms-overflow-style: none; }   /* pas de barre de défilement : elle ajouterait ~15 px de hauteur */
 .pln-detail-actions::-webkit-scrollbar { display: none; }
 .pln-detail-actions > button { white-space: nowrap; flex: none; }
+
+/* PLN-UX-004 : le détail de fiabilité est secondaire (replié) */
+.pln-fiability summary{cursor:pointer;font-size:12px;color:#5d6b64;list-style:none}.pln-fiability[open] summary{margin-bottom:4px}
