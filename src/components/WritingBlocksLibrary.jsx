@@ -13,7 +13,7 @@ export function WritingBlocksLibrary({ query = "", canPublish = true, focusKey =
   const [busy, setBusy] = useState(false);
   const [origin, setOrigin] = useState("");
   const [activation, setActivation] = useState("");
-  const [documentKind, setDocumentKind] = useState("cctp");   // NOTICE-LIB-001 : « Blocs CCTP » | « Blocs Notice travaux » (même bibliothèque, mêmes objets)
+  const [documentKind, setDocumentKind] = useState(String(focusKey || "").startsWith("NOTICE.") ? "notice" : "cctp");   // NOTICE-LIB-001 : « Blocs CCTP » | « Blocs Notice travaux » (même bibliothèque, mêmes objets)
   const [projects, setProjects] = useState([]);
   const [test, setTest] = useState(null);       // { id, projectId, result } : « Tester sur un projet » (aperçu avant / après, rien n'est enregistré)
   const [review, setReview] = useState(null);   // { id } : revue d'impact avant publication

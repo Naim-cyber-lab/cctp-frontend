@@ -2218,7 +2218,7 @@ export function AssistantPage({
                   )
                 }
               />
-              {!loading && <WritingBlockPencils rootRef={previewRef} projectId={projectId} signature={chapter?.id} />}
+              {!loading && <WritingBlockPencils rootRef={previewRef} projectId={projectId} signature={`${chapter?.id}:${contentMode}`} document={contentMode === "notice" ? "notice" : "cctp"} />}
               </>
             ) : emptyStart ? (
               <div className="chapter-start">
