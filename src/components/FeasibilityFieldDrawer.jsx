@@ -1,0 +1,65 @@
+import { useEffect, useMemo, useState } from "react";
+import { X } from "lucide-react";
+import { apiFetch } from "../api/client";
+import { InlinePersonalizationTrigger, openLibraryAt } from "./InlinePersonalization";
+
+/** FEAS-CADRAGE-001/003/005/006/007 : le crayon d'un champ du cadrage ouvre le même drawer à onglets que le questionnaire CCTP (Question · Réponses · Règles · Impact).
+ *  Les règles affichées sont celles de la Bibliothèque Faisabilité (mêmes objets, aucun second moteur) : le champ montre ce que chaque réponse déclenche et mène à leur édition.
+ *  Limite actuelle : le libellé et la liste des réponses d'un champ ne sont pas encore personnalisables par l'agence. */
+const TYPE_LABEL = { select: "choix unique", multi: "choix multiples", text: "texte", number: "nombre" };
+
+const refersTo = (item, key) => {
+  const when = String(item.when || ""), fieldsIn = (conditions) => ((conditions && conditions.children) || []).map((child) => child.field);
+  return fieldsIn(item.structured).includes(key) || fieldsIn(item.conditions).includes(key) || new RegExp(`(^|[.\\s(])${key}($|[\\s)\\]'])`).test(when);
+};
+
+export function FeasibilityFieldDrawer({ fieldKey, definition, options = [], projectId, onClose }) {
+  const [tab, setTab] = useState("question");
+  const [data, setData] = useState(null), [error, setError] = useState("");
+  useEffect(() => { document.body.classList.add("inline-drawer-open"); return () => document.body.classList.remove("inline-drawer-open"); }, []);
+  useEffect(() => { apiFetch("/feasibility-rules").then(setData).catch((reason) => setError(reason?.detail?.message || reason?.message || "Règles indisponibles.")); }, []);
+  const rules = useMemo(() => {
+    if (!data) return { standard: [], agency: [], points: 0, components: 0, notice: 0 };
+    const standard = (data.standard || []).filter((item) => refersTo(item, fieldKey));
+    const agency = (data.agency || []).filter((rule) => refersTo(rule, fieldKey) && rule.status !== "ARCHIVED");
+    const points = standard.filter((item) => item.kind === "STUDY").length + agency.reduce((n, rule) => n + (rule.actions || []).filter((a) => a.type !== "ADD_COMPONENT").length, 0);
+    const components = standard.filter((item) => item.kind === "COMPONENT").length + agency.reduce((n, rule) => n + (rule.actions || []).filter((a) => a.type === "ADD_COMPONENT").length, 0);
+    const notice = standard.filter((item) => (item.modules || []).includes("Notice")).length + agency.filter((rule) => (rule.notice_wording || "").trim()).length;
+    return { standard, agency, points, components, notice };
+  }, [data, fieldKey]);
+  const plural = (n, one, many) => `${n} ${n > 1 ? many : one}`;
+  const tabButton = (id, name) => <button key={id} type="button" role="tab" aria-selected={tab === id} className={tab === id ? "primary" : "secondary"} data-feas-field-tab={id} onClick={() => setTab(id)} style={{ padding: "5px 10px" }}>{name}</button>;
+  const library = () => { onClose(); openLibraryAt(projectId, { category: "faisabilite", section: "feasrules", label: "Bibliothèque › Faisabilité › Règles de faisabilité" }); };
+  return <aside className="inline-drawer" role="dialog" aria-label="Personnaliser le champ" data-feas-field-drawer data-feas-field-key={fieldKey} style={{ position: "fixed", top: 0, right: 0, bottom: 0, width: "min(460px, 100vw)", background: "var(--paper, #fff)", boxShadow: "-4px 0 24px rgba(0,0,0,.18)", padding: 16, zIndex: 60, display: "grid", gap: 8, gridTemplateRows: "auto auto auto 1fr auto", alignContent: "start" }}>
+    <header style={{ display: "flex", justifyContent: "space-between", alignItems: "start", gap: 8 }}><div><small className="eyebrow">Personnaliser le champ</small><h3 style={{ margin: "2px 0" }} data-feas-field-title>{definition.label}</h3></div>
+      <button type="button" className="secondary" aria-label="Fermer" data-feas-field-close onClick={onClose}><X size={14} /></button></header>
+    <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}><span className="canon-badge" data-feas-field-origin style={{ fontSize: 11 }}>Standard Calepin</span><small className="muted">Les règles se modifient dans la Bibliothèque : ce sont les mêmes objets.</small></div>
+    <div role="tablist" className="inline-tabs" style={{ display: "flex", gap: 4 }}>{[["question", "Question"], ["answers", "Réponses"], ["rules", "Règles"], ["impact", "Impact"]].map(([id, name]) => tabButton(id, name))}</div>
+    <div data-feas-field-body style={{ minHeight: 0, overflowY: "auto", display: "grid", gap: 8, alignContent: "start" }}>
+      {error && <div className="err" role="alert" data-feas-field-error>{error}</div>}
+      {tab === "question" && <dl data-feas-field-question style={{ margin: 0, display: "grid", gridTemplateColumns: "auto 1fr", gap: "4px 14px" }}><dt className="muted">Libellé</dt><dd style={{ margin: 0 }}>{definition.label}</dd><dt className="muted">Type de réponse</dt><dd style={{ margin: 0 }}>{TYPE_LABEL[definition.type] || definition.type}</dd><dt className="muted">« Non connu à ce stade »</dt><dd style={{ margin: 0 }}>Toujours proposé</dd></dl>}
+      {tab === "answers" && (options.length ? <ul data-feas-field-answers style={{ margin: 0, paddingLeft: 18 }}>{options.map((option) => <li key={option}>{option}</li>)}</ul> : <p className="muted">Ce champ n’a pas de liste de réponses : la saisie est libre.</p>)}
+      {tab === "rules" && <div data-feas-field-rules style={{ display: "grid", gap: 6 }}>
+        {!data ? <p className="muted">Chargement des règles…</p> : <>
+          <p style={{ margin: 0 }}><b>Cette réponse déclenche :</b> {plural(rules.points, "point à traiter", "points à traiter")} · {plural(rules.components, "poste d’estimation", "postes d’estimation")} · {plural(rules.notice, "bloc de Notice", "blocs de Notice")}</p>
+          {rules.standard.length + rules.agency.length === 0 && <p className="muted" data-feas-field-no-rule>Aucune règle ne dépend de ce champ.</p>}
+          <ul style={{ margin: 0, paddingLeft: 18 }}>{rules.standard.map((item) => <li key={item.rule_id} data-feas-field-rule="standard">{item.name} <small className="muted">· {item.behaviour}</small></li>)}{rules.agency.map((rule) => <li key={rule.rule_key} data-feas-field-rule="agency">{rule.name} <small className="muted">· règle de votre agence</small></li>)}</ul>
+          <button type="button" className="secondary" data-feas-field-open-rules onClick={library}>Voir / modifier les règles</button></>}</div>}
+      {tab === "impact" && <div data-feas-field-impact><b>Impact de la modification</b>
+        <ul style={{ margin: "4px 0", paddingLeft: 18 }}><li>{plural(rules.points, "point à traiter concerné", "points à traiter concernés")}</li><li>{plural(rules.components, "poste d’estimation concerné", "postes d’estimation concernés")}</li><li>{plural(rules.notice, "bloc de Notice concerné", "blocs de Notice concernés")}</li><li>projets existants : inchangés</li></ul></div>}
+    </div>
+    <footer style={{ display: "flex", gap: 8, justifyContent: "flex-end", borderTop: "1px solid #eef0ec", paddingTop: 8 }}><button type="button" className="link-button" data-feas-field-cancel onClick={onClose}>Fermer</button></footer>
+  </aside>;
+}
+
+/** Crayon à placer à côté du libellé d'un champ du cadrage : ouvre le drawer du champ (événement, le crayon ne connaît pas le drawer). */
+export function FeasFieldPencil({ fieldKey, label, type = "select", options = [], projectId }) {
+  return <InlinePersonalizationTrigger label="Personnaliser ce champ" onOpen={() => window.dispatchEvent(new CustomEvent("calepin:feas-field", { detail: { fieldKey, label, type, options, projectId } }))} />;
+}
+
+/** Hôte unique du drawer de champ (monté une fois dans le cadrage). */
+export function FeasFieldHost() {
+  const [target, setTarget] = useState(null);
+  useEffect(() => { const handler = (event) => setTarget(event.detail || null); window.addEventListener("calepin:feas-field", handler); return () => window.removeEventListener("calepin:feas-field", handler); }, []);
+  return target ? <FeasibilityFieldDrawer key={target.fieldKey} fieldKey={target.fieldKey} definition={{ label: target.label, type: target.type }} options={target.options} projectId={target.projectId} onClose={() => setTarget(null)} /> : null;
+}

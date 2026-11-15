@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { apiFetch, downloadCanonicalNotice } from "../api/client";
 import { PointsToTreat } from "./FeasibilityPoints";
 import { InlinePersonalizationTrigger } from "./InlinePersonalization";
+import { FeasFieldHost, FeasFieldPencil } from "./FeasibilityFieldDrawer";
 
 const getCanonical = (id) => apiFetch(`/cctps/${id}/feasibility/canonical`);
 const saveCanonical = (id, state) => apiFetch(`/cctps/${id}/feasibility/canonical`, { method: "PUT", body: JSON.stringify({ state }) });
@@ -96,18 +97,18 @@ export function FeasibilityCanonical({ id, editable, view, goTab, legacy, extraE
       <span className="canon-summary" data-canon-summary>{data.summary?.blockers ? `${data.summary.blockers} point(s) bloquant(s) pour l’export validé · ` : ""}{data.summary?.investigations_to_obtain || 0} investigation(s) à obtenir{data.summary?.retained_scenario ? ` · retenu : ${data.summary.retained_scenario.label}` : ""}</span></header>
     {error && <div className="err" role="alert" data-canon-error>{error}</div>}
     <Issues issues={issues} step={view} goTab={goTab} labels={labels} />
-    {view === "cadrage" && <><CanonProject {...common} /><CanonDrivers {...common} /><CanonSites {...common} /><CanonRegulatory {...common} /><CanonFramework {...common} />{legacy?.renderExtras?.({ nature: state.project.project_nature, occupied: state.project.occupied_site, asbestos: state.project.cadrage_drivers?.asbestos_status })}</>}
+    {view === "cadrage" && <><FeasFieldHost /><CanonProject {...common} /><CanonDrivers {...common} /><CanonSites {...common} /><CanonRegulatory {...common} /><CanonFramework {...common} />{legacy?.renderExtras?.({ nature: state.project.project_nature, occupied: state.project.occupied_site, asbestos: state.project.cadrage_drivers?.asbestos_status })}</>}
     {view === "estimation" && <CanonEstimation {...common} extra={<details className="canon-card" data-canon-scenarios-details><summary>Scénarios et options</summary><CanonScenarios {...common} /></details>} />}
     {view === "points" && legacy && <PointsToTreat legacy={legacy} state={state} update={update} />}
     {view === "notice" && <NoticeScreen {...common} legacy={legacy} />}
   </div>;
 }
 
-function CanonProject({ state, update, editable, enums, labels }) {
+function CanonProject({ state, update, editable, enums, labels, id }) {
   const p = state.project;
   return <section className="canon-card" data-canon-project><h3>Projet et programme</h3>
-    <label>Nature du projet<select data-canon-field="project.project_nature" disabled={!editable} value={p.project_nature} onChange={(e) => update((s) => { s.project.project_nature = e.target.value; })}>{enums.projectNature.map((v) => <option key={v} value={v}>{v === "UNKNOWN" ? "Inconnue" : labels[v]}</option>)}</select></label>
-    <label>Site occupé<TriState value={p.occupied_site} disabled={!editable} label="Site occupé" data-canon-field="project.occupied_site" onChange={(v) => update((s) => { s.project.occupied_site = v; })} /></label>
+    <label>Nature du projet<FeasFieldPencil fieldKey="project_nature" label="Nature du projet" options={enums.projectNature.map((v) => (v === "UNKNOWN" ? "Inconnue" : labels[v]))} projectId={id} /><select data-canon-field="project.project_nature" disabled={!editable} value={p.project_nature} onChange={(e) => update((s) => { s.project.project_nature = e.target.value; })}>{enums.projectNature.map((v) => <option key={v} value={v}>{v === "UNKNOWN" ? "Inconnue" : labels[v]}</option>)}</select></label>
+    <label>Site occupé<FeasFieldPencil fieldKey="occupied_site" label="Site occupé" options={["Oui", "Non", "Inconnu"]} projectId={id} /><TriState value={p.occupied_site} disabled={!editable} label="Site occupé" data-canon-field="project.occupied_site" onChange={(v) => update((s) => { s.project.occupied_site = v; })} /></label>
     <label>Destination du bâtiment<select data-canon-driver="building_type" disabled={!editable} value={p.cadrage_drivers?.building_type || "UNKNOWN"} onChange={(e) => update((s) => { (s.project.cadrage_drivers ||= newDrivers()).building_type = e.target.value; })}>{Object.entries(BUILDING_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></label>
     <label>Échéance souhaitée de livraison (facultative)<input type="date" disabled={!editable} value={p.target_date || ""} onChange={(e) => update((s) => { s.project.target_date = e.target.value || null; })} /></label>
     <label>Programme / besoin principal<textarea rows={3} disabled={!editable} value={p.programme_summary || ""} onChange={(e) => update((s) => { s.project.programme_summary = e.target.value || null; })} /></label>
@@ -127,17 +128,17 @@ const ASBESTOS_LABEL = { NONE: "Aucun", TO_DIAGNOSE: "À diagnostiquer", DIAGNOS
 const newDrivers = () => ({ building_type: "UNKNOWN", areas: {}, levels: null, existing_lift: "UNKNOWN", interventions: Object.fromEntries(INTERVENTIONS.map(([k]) => [k, "UNKNOWN"])), asbestos_status: "UNKNOWN", structural_knowledge: "UNKNOWN", soil_knowledge: "UNKNOWN" });
 
 /** Cadrage V2.3.1 : réponses structurantes → composants de coût et études & actions. Le recalcul est idempotent, préserve les exclusions et n'inclut jamais une réponse « Inconnu ». */
-function CanonDrivers({ state, update, editable }) {
+function CanonDrivers({ state, update, editable, id }) {
   const d = state.project.cadrage_drivers || newDrivers();
   const set = (key, value) => update((s) => { (s.project.cadrage_drivers ||= newDrivers())[key] = value; });
   return <section className="canon-card" data-canon-drivers><h3>Existant, surfaces et travaux envisagés</h3>
     <p className="muted">Chaque réponse « Oui » alimente l’estimation et les points à traiter ; « Inconnu » n’ajoute jamais un poste certain. Aucune surface n’est inventée.</p>
     <div className="canon-row">
       <label>Niveaux<input type="number" min="1" disabled={!editable} data-canon-driver="levels" value={asInput(d.levels)} onChange={(e) => set("levels", toNum(e.target.value))} /></label>
-      <label>Ascenseur existant<TriState value={d.existing_lift} disabled={!editable} label="Ascenseur existant" onChange={(v) => set("existing_lift", v)} /></label>
-      <label>Connaissance du sol<select data-canon-driver="soil_knowledge" disabled={!editable} value={d.soil_knowledge || "UNKNOWN"} onChange={(e) => set("soil_knowledge", e.target.value)}>{Object.entries(KNOWLEDGE_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></label>
-      <label>Connaissance de la structure<select data-canon-driver="structural_knowledge" disabled={!editable} value={d.structural_knowledge || "UNKNOWN"} onChange={(e) => set("structural_knowledge", e.target.value)}>{Object.entries(KNOWLEDGE_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></label>
-      <label>Amiante<select data-canon-driver="asbestos_status" disabled={!editable} value={d.asbestos_status || "UNKNOWN"} onChange={(e) => set("asbestos_status", e.target.value)}>{Object.entries(ASBESTOS_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></label></div>
+      <label>Ascenseur existant<FeasFieldPencil fieldKey="existing_lift" label="Ascenseur existant" options={["Oui", "Non", "Inconnu"]} projectId={id} /><TriState value={d.existing_lift} disabled={!editable} label="Ascenseur existant" onChange={(v) => set("existing_lift", v)} /></label>
+      <label>Connaissance du sol<FeasFieldPencil fieldKey="soil_knowledge" label="Connaissance du sol" options={Object.values(KNOWLEDGE_LABEL)} projectId={id} /><select data-canon-driver="soil_knowledge" disabled={!editable} value={d.soil_knowledge || "UNKNOWN"} onChange={(e) => set("soil_knowledge", e.target.value)}>{Object.entries(KNOWLEDGE_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></label>
+      <label>Connaissance de la structure<FeasFieldPencil fieldKey="structural_knowledge" label="Connaissance de la structure" options={Object.values(KNOWLEDGE_LABEL)} projectId={id} /><select data-canon-driver="structural_knowledge" disabled={!editable} value={d.structural_knowledge || "UNKNOWN"} onChange={(e) => set("structural_knowledge", e.target.value)}>{Object.entries(KNOWLEDGE_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></label>
+      <label>Amiante<FeasFieldPencil fieldKey="asbestos_status" label="Amiante" options={Object.values(ASBESTOS_LABEL)} projectId={id} /><select data-canon-driver="asbestos_status" disabled={!editable} value={d.asbestos_status || "UNKNOWN"} onChange={(e) => set("asbestos_status", e.target.value)}>{Object.entries(ASBESTOS_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></label></div>
     <fieldset data-canon-areas><legend>Surfaces <small>(laissez vide si inconnu)</small></legend><div className="canon-row">{AREAS.map(([k, label]) => <label key={k}>{label}<input type="number" min="0" disabled={!editable} data-canon-area={k} value={asInput((d.areas || {})[k])} onChange={(e) => update((s) => { (s.project.cadrage_drivers ||= newDrivers()).areas[k] = toNum(e.target.value); })} /></label>)}</div></fieldset>
     <fieldset data-canon-interventions><legend>Interventions prévues</legend><div className="canon-grid">{INTERVENTIONS.map(([k, label]) => <label key={k}>{label}<TriState value={(d.interventions || {})[k]} disabled={!editable} label={label} data-canon-intervention={k} onChange={(v) => update((s) => { (s.project.cadrage_drivers ||= newDrivers()).interventions[k] = v; })} /></label>)}</div></fieldset>
   </section>;
