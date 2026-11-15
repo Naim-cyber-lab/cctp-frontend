@@ -13,11 +13,12 @@ export const openLibraryAt = (projectId, target) => window.dispatchEvent(new Cus
 const optionsOf = (value) => String(value || "").split(";").map((item) => item.trim()).filter(Boolean);
 
 /** Édition complète d'une question depuis le questionnaire (libellé, réponses, obligatoire) : même moteur que la Bibliothèque (modification de l'agence), avec avertissement avant de retirer une réponse. */
-function QuestionEditor({ questionId, info }) {
+function QuestionEditor({ questionId, info, onClose }) {
   const [tab, setTab] = useState("question");
   const [question, setQuestion] = useState(null), [standardQ, setStandardQ] = useState(null);
   const [label, setLabel] = useState(""), [answers, setAnswers] = useState([]), [required, setRequired] = useState(false), [scope, setScope] = useState("agency");
   const [busy, setBusy] = useState(false), [error, setError] = useState(""), [notice, setNotice] = useState("");
+  const [compare, setCompare] = useState(false), [tested, setTested] = useState(false);
   useEffect(() => {
     apiFetch("/catalog/questionnaires/platrerie-06?standard=true").then((std) => setStandardQ((std.questions || []).find((item) => item.id === questionId) || null)).catch(() => {});
     Promise.all([getQuestionnaireCatalog(), listQuestionChanges().catch(() => [])]).then(([catalog, changes]) => {
@@ -55,36 +56,60 @@ function QuestionEditor({ questionId, info }) {
       window.dispatchEvent(new CustomEvent("calepin:question-changed")); setQuestion((current) => ({ ...current, label: label.trim() || current.label, options: optionsChanged ? optionsText : current.options, required, customised: true })); setNotice("Enregistré pour le standard de votre agence : les futurs projets utiliseront cette version, les projets existants restent inchangés.");
     } catch (reason) { setError(reason?.detail?.message || reason?.message || "Enregistrement impossible."); } finally { setBusy(false); }
   };
-  return <section data-question-editor style={{ display: "grid", gap: 10 }}>
-    <fieldset className="inline-scope" data-question-scope style={{ border: "1px solid #e2e6dd", borderRadius: 10, padding: 8 }}><legend>Portée de la modification</legend>
-      <label className="inline-check" style={{ display: "block" }}><input type="radio" name="question-scope" checked={scope === "project"} onChange={() => setScope("project")} /> Ce projet uniquement</label>
-      <label className="inline-check" style={{ display: "block" }}><input type="radio" name="question-scope" checked={scope === "agency"} onChange={() => setScope("agency")} /> Standard de mon agence</label>
-      {scope === "project" && <small className="muted">Pour ce projet, choisissez simplement la réponse dans le questionnaire : rien ne change pour les autres projets.</small>}</fieldset>
-    <div role="tablist" className="inline-tabs" style={{ display: "flex", gap: 6 }}>{[["question", "Question"], ["answers", "Réponses"], ["rules", "Règles"], ["impact", "Impact"]].map(([id, name]) => <button key={id} type="button" role="tab" aria-selected={tab === id} className={tab === id ? "primary" : "secondary"} data-question-tab={id} onClick={() => setTab(id)}>{name}</button>)}</div>
-    {tab === "question" && <div style={{ display: "grid", gap: 8 }}><label>Libellé<input data-question-label value={label} onChange={(event) => setLabel(event.target.value)} /></label>
-      <label className="inline-check"><input type="checkbox" checked={required} onChange={(event) => setRequired(event.target.checked)} /> Réponse obligatoire</label>
-      <small className="muted">Type de réponse : {({ single: "choix unique", multi: "choix multiples", multi_text: "choix multiples + texte", text: "texte court", textarea: "texte long", number: "nombre", boolean: "oui / non" })[question.answer_type] || question.answer_type}</small></div>}
-    {tab === "answers" && (choices ? <div style={{ display: "grid", gap: 6 }} data-question-answers>
-      <small className="muted" data-question-canonical-note>Les réponses existantes gardent leur valeur : seules les nouvelles réponses sont modifiables, pour ne casser aucune règle qui s’appuie sur elles.</small>
-      {answers.map((answer, index) => <div key={index} style={{ display: "flex", gap: 4 }}><input aria-label={`Réponse ${index + 1}`} readOnly={original.includes(answer)} value={answer} onChange={(event) => setAnswers((list) => list.map((item, i) => (i === index ? event.target.value : item)))} />
-        <button type="button" className="secondary" aria-label="Monter" disabled={index === 0} onClick={() => move(index, -1)}>↑</button><button type="button" className="secondary" aria-label="Descendre" disabled={index === answers.length - 1} onClick={() => move(index, 1)}>↓</button>
-        <button type="button" className="secondary" aria-label="Retirer" onClick={() => remove(index)}>🗑</button></div>)}
-      <button type="button" className="secondary" data-question-add-answer onClick={() => setAnswers((list) => [...list, ""])}>+ Ajouter une réponse</button></div> : <p className="muted">Cette question n’a pas de liste de réponses : la saisie est libre.</p>)}
-    {tab === "rules" && <div>{question.display_rule && <p style={{ margin: "4px 0" }} data-question-display-rule><b>Affichée si :</b> {typeof question.display_rule === "string" ? question.display_rule : JSON.stringify(question.display_rule)}</p>}{question.consequence && <p style={{ margin: "4px 0" }} data-question-consequence><b>Conséquence :</b> {typeof question.consequence === "string" ? question.consequence : JSON.stringify(question.consequence)}</p>}<p style={{ margin: "4px 0" }}>{info?.why?.text}</p>{info?.why?.rule && <small className="muted">Règle de génération : {info.why.rule}</small>}<p className="muted">{info?.standard?.text}</p></div>}
-    {tab === "impact" && <div><dl style={{ margin: 0, display: "grid", gridTemplateColumns: "auto 1fr", gap: "2px 12px" }}>{(info?.current || []).map((row) => <Fragment key={row.label}><dt className="muted">{row.label}</dt><dd style={{ margin: 0 }}>{row.value}</dd></Fragment>)}</dl>
-      <p style={{ margin: "6px 0" }} data-question-versions><b>Version Standard</b> : {(standardQ || question).label}{optionsOf((standardQ || question).options).length ? ` (${optionsOf((standardQ || question).options).join(" / ")})` : ""}<br /><b>Version agence</b> : {question.customised ? <>{question.label}{original.length ? ` (${original.join(" / ")})` : ""}</> : "aucune, le Standard s’applique"}</p>
-      {question.customised && standardQ &&<button type="button" className="secondary" data-question-restore-standard disabled={busy} onClick={restoreStandard}>Restaurer le Standard Calepin</button>}
-      <small className="muted">Les projets existants ne sont jamais modifiés.</small></div>}
-    {scope === "agency" && (labelChangedNow || added.length > 0 || removed.length > 0 || required !== Boolean(question.required)) && <section className="inline-preview" data-question-preview style={{ border: "1px solid #e2e6dd", borderRadius: 10, padding: 8 }}><b>Aperçu avant enregistrement</b>
-      {labelChangedNow && <p style={{ margin: "4px 0" }}><small className="muted">AVANT</small> {question.label}<br /><small className="muted">APRÈS</small> {label}</p>}
-      {added.length > 0 && <p style={{ margin: "4px 0" }}>Réponses ajoutées : {added.join(", ")}</p>}
-      {removed.length > 0 && <p style={{ margin: "4px 0" }}>Réponses retirées : {removed.join(", ")}</p>}
-      <small className="muted">Les réponses existantes gardent leur valeur : les règles actuelles continuent de fonctionner. Les projets existants ne sont pas modifiés ; seuls les futurs projets utiliseront cette version.</small></section>}
-    {error && <div className="err" role="alert" data-question-editor-error>{error}</div>}{notice && <p className="ok" role="status" data-question-editor-saved>{notice}</p>}
-    {scope === "agency" && <button type="button" className="primary" data-question-save disabled={busy} onClick={save}>Enregistrer pour mon agence</button>}
+  const typeLabel = ({ single: "choix unique", multi: "choix multiples", multi_text: "choix multiples + texte", text: "texte court", textarea: "texte long", number: "nombre", boolean: "oui / non" })[question.answer_type] || question.answer_type;
+  const changed = labelChangedNow || added.length > 0 || removed.length > 0 || required !== Boolean(question.required);
+  const tab_ = (id, name) => <button key={id} type="button" role="tab" aria-selected={tab === id} className={tab === id ? "primary" : "secondary"} data-question-tab={id} onClick={() => setTab(id)} style={{ padding: "5px 10px" }}>{name}</button>;
+  return <section data-question-editor style={{ display: "grid", gap: 8, gridTemplateRows: "auto auto 1fr auto", minHeight: 0 }}>
+    {/* CCTP-QEDIT-013/014 : badge + portée compacts ; les onglets sont visibles sans scroll */}
+    <div data-question-head style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+      <span className={`canon-badge ${question.customised ? "agency" : ""}`} data-question-origin style={{ fontSize: 11 }}>{question.customised ? "Personnalisé agence" : "Standard Calepin"}</span>
+      <span role="radiogroup" aria-label="Portée de la modification" className="inline-scope" data-question-scope style={{ display: "inline-flex", gap: 4 }}>
+        <label className={`secondary ${scope === "project" ? "primary" : ""}`} style={{ cursor: "pointer", padding: "3px 10px", borderRadius: 8, border: "1px solid #cfd9d4" }}><input type="radio" name="question-scope" checked={scope === "project"} onChange={() => setScope("project")} style={{ display: "none" }} />Ce projet</label>
+        <label className={`secondary ${scope === "agency" ? "primary" : ""}`} style={{ cursor: "pointer", padding: "3px 10px", borderRadius: 8, border: "1px solid #cfd9d4" }}><input type="radio" name="question-scope" checked={scope === "agency"} onChange={() => setScope("agency")} style={{ display: "none" }} />Mon agence</label></span></div>
+    <div role="tablist" className="inline-tabs" style={{ display: "flex", gap: 4 }}>{[["question", "Question"], ["answers", "Réponses"], ["rules", "Règles"], ["impact", "Impact"]].map(([id, name]) => tab_(id, name))}</div>
+    <div data-question-body style={{ minHeight: 0, overflowY: "auto", display: "grid", gap: 8, alignContent: "start" }}>
+      {scope === "project" && <small className="muted" data-question-project-note>Pour ce projet, répondez directement dans le questionnaire : rien ne change pour les autres projets.</small>}
+      {tab === "question" && <div style={{ display: "grid", gap: 8 }}><label>Libellé<input data-question-label value={label} onChange={(event) => setLabel(event.target.value)} /></label>
+        <label className="inline-check"><input type="checkbox" checked={required} onChange={(event) => setRequired(event.target.checked)} /> Réponse obligatoire</label>
+        <small className="muted">Type de réponse : {typeLabel}</small></div>}
+      {tab === "answers" && (choices ? <div style={{ display: "grid", gap: 4 }} data-question-answers>
+        <small className="muted" data-question-canonical-note title="Les réponses existantes gardent leur valeur : seules les nouvelles réponses sont modifiables, pour ne casser aucune règle qui s’appuie sur elles.">Les réponses existantes gardent leur valeur. <span aria-hidden="true">ⓘ</span></small>
+        {answers.map((answer, index) => <div key={index} data-question-answer-row style={{ display: "flex", gap: 4, alignItems: "center" }}><input aria-label={`Réponse ${index + 1}`} readOnly={original.includes(answer)} value={answer} onChange={(event) => setAnswers((list) => list.map((item, i) => (i === index ? event.target.value : item)))} style={{ flex: 1 }} />
+          <details className="row-menu" data-question-answer-menu style={{ position: "relative" }}><summary aria-label={`Actions sur la réponse ${index + 1}`} style={{ cursor: "pointer", listStyle: "none", padding: "2px 8px" }}>⋮</summary>
+            <div role="menu" style={{ position: "absolute", right: 0, zIndex: 5, background: "#fff", border: "1px solid #cfd9d4", borderRadius: 8, padding: 4, display: "grid", minWidth: 130 }}>
+              <button type="button" role="menuitem" className="link-button" disabled={index === 0} onClick={() => move(index, -1)}>Monter</button>
+              <button type="button" role="menuitem" className="link-button" disabled={index === answers.length - 1} onClick={() => move(index, 1)}>Descendre</button>
+              <button type="button" role="menuitem" className="link-button" onClick={() => remove(index)}>Supprimer</button></div></details></div>)}
+        <button type="button" className="secondary" data-question-add-answer onClick={() => setAnswers((list) => [...list, ""])}>+ Ajouter une réponse</button></div> : <p className="muted">Cette question n’a pas de liste de réponses : la saisie est libre.</p>)}
+      {tab === "rules" && <dl data-question-rules style={{ margin: 0, display: "grid", gridTemplateColumns: "auto 1fr", gap: "4px 14px" }}>
+        <dt className="muted">Affichage</dt><dd style={{ margin: 0 }} data-question-display-rule>{question.display_rule ? (typeof question.display_rule === "string" ? question.display_rule : JSON.stringify(question.display_rule)) : "Toujours"}</dd>
+        <dt className="muted">Dépendances</dt><dd style={{ margin: 0 }}>{info?.why?.rule || "Aucune"}</dd>
+        <dt className="muted">Conséquences</dt><dd style={{ margin: 0 }} data-question-consequence>{question.consequence ? (typeof question.consequence === "string" ? question.consequence : JSON.stringify(question.consequence)) : "Aucune"}</dd></dl>}
+      {tab === "impact" && <div data-question-impact><b>Impact de la modification</b>
+        <ul style={{ margin: "4px 0", paddingLeft: 18 }}><li>{question.consequence || question.display_rule ? "Des règles s’appuient sur cette question" : "0 règle affectée"}</li><li>1 projet courant</li><li>futurs projets agence : {scope === "agency" ? "oui" : "non (ce projet seulement)"}</li><li>projets existants : inchangés</li></ul>
+        {question.customised && standardQ && <button type="button" className="secondary" data-question-restore-standard disabled={busy} onClick={restoreStandard}>Restaurer le Standard Calepin</button>}</div>}
+      <details data-question-compare open={compare} onToggle={(event) => setCompare(event.currentTarget.open)}><summary>Comparer avec le standard</summary>
+        <p style={{ margin: "6px 0" }} data-question-versions><b>Standard</b> : {(standardQ || question).label}{optionsOf((standardQ || question).options).length ? ` (${optionsOf((standardQ || question).options).join(" / ")})` : ""}<br /><b>Agence</b> : {question.customised ? <>{question.label}{original.length ? ` (${original.join(" / ")})` : ""}</> : "identique au standard"}</p></details>
+      {(tested || false) && scope === "agency" && changed && <section className="inline-preview" data-question-preview style={{ border: "1px solid #e2e6dd", borderRadius: 10, padding: 8 }}><b>Aperçu avant enregistrement</b>
+        {labelChangedNow && <p style={{ margin: "4px 0" }}><small className="muted">AVANT</small> {question.label}<br /><small className="muted">APRÈS</small> {label}</p>}
+        {added.length > 0 && <p style={{ margin: "4px 0" }}>Réponses ajoutées : {added.join(", ")}</p>}
+        {removed.length > 0 && <p style={{ margin: "4px 0" }}>Réponses retirées : {removed.join(", ")}</p>}
+        {!labelChangedNow && added.length === 0 && removed.length === 0 && <p style={{ margin: "4px 0" }}>Caractère obligatoire : {required ? "oui" : "non"}</p>}
+        <small className="muted">Les projets existants ne sont pas modifiés ; seuls les futurs projets utiliseront cette version.</small></section>}
+      {error && <div className="err" role="alert" data-question-editor-error>{error}</div>}{notice && <p className="ok" role="status" data-question-editor-saved>{notice}</p>}
+    </div>
+    {/* CCTP-QEDIT-020 : un seul pied de page fixe, toujours visible */}
+    <footer data-question-footer style={{ display: "flex", gap: 8, justifyContent: "flex-end", position: "sticky", bottom: 0, background: "var(--paper, #fff)", padding: "8px 0", borderTop: "1px solid #eef0ec" }}>
+      <button type="button" className="link-button" data-question-cancel onClick={() => onClose?.()}>Annuler</button>
+      <button type="button" className="secondary" data-question-test disabled={!changed || scope !== "agency"} onClick={() => setTested(true)}>Tester</button>
+      <button type="button" className="primary" data-question-save disabled={busy || scope !== "agency"} onClick={save}>Enregistrer</button></footer>
   </section>;
 }
 /** Drawer commun : élément actuel · pourquoi · Standard · version de l'agence · options · impact (avant/après sur ce projet) · brouillon · lien exact vers la Bibliothèque. */
+/** Pour une question : la documentation (élément actuel, pourquoi, standard, agence, liens) reste disponible mais repliée — l'éditeur passe en premier (CCTP-QEDIT-013/022). */
+function DocsWrap({ compact, children }) {
+  return compact ? <details data-inline-details className="inline-details"><summary>Voir les détails</summary><div style={{ display: "grid", gap: 8, marginTop: 6 }}>{children}</div></details> : <>{children}</>;
+}
 export function InlinePersonalizationDrawer({ target, onClose, onViewCctp }) {
   const [info, setInfo] = useState(null);
   const [error, setError] = useState("");
@@ -101,13 +126,16 @@ export function InlinePersonalizationDrawer({ target, onClose, onViewCctp }) {
   const needsText = info?.textInput?.modes?.includes(choice);
   const change = { projectId: target.projectId, entityId, choice, lineKey: entityId, treatment: choice, text: needsText ? text : "" };
   const canEdit = info?.permissions?.canEdit;
+  const isQuestion = target.entityType === "question";
+  useEffect(() => { document.body.classList.add("inline-drawer-open"); return () => document.body.classList.remove("inline-drawer-open"); }, []);   // CCTP-QEDIT-021 : l'Assistant ne recouvre plus le drawer
   return <aside className="inline-drawer" role="dialog" aria-label="Personnalisation" data-inline-drawer style={{ position: "fixed", top: 0, right: 0, bottom: 0, width: "min(460px, 100vw)", background: "var(--paper, #fff)", boxShadow: "-4px 0 24px rgba(0,0,0,.18)", padding: 16, overflowY: "auto", zIndex: 60, display: "grid", gap: 10, alignContent: "start" }}>
     <header style={{ display: "flex", justifyContent: "space-between", alignItems: "start", gap: 8 }}>
       <div><small className="eyebrow" data-inline-heading>{canEdit === false ? "CONFIGURATION APPLIQUÉE" : info?.heading || "PERSONNALISER POUR MON AGENCE"}</small><h3 style={{ margin: "2px 0" }} data-inline-title>{info?.title || "…"}</h3></div>
       <button type="button" className="secondary" aria-label="Fermer" data-inline-close onClick={onClose}><X size={14} /></button></header>
-    {target.entityType === "question" && <p className="muted" data-inline-question-subtitle style={{ margin: 0 }}>Personnaliser cette question — cette modification concerne le questionnaire de votre agence. Pour répondre à la question dans ce projet, utilisez directement le champ de réponse.</p>}
+    {false && <p className="muted" data-inline-question-subtitle style={{ margin: 0 }}>Personnaliser cette question — cette modification concerne le questionnaire de votre agence. Pour répondre à la question dans ce projet, utilisez directement le champ de réponse.</p>}
     {error && <div className="err" role="alert" data-inline-error>{error}</div>}
     {info && <>
+      <DocsWrap compact={isQuestion}>
       <section data-inline-current><b>Élément actuel</b><dl style={{ margin: "4px 0", display: "grid", gridTemplateColumns: "auto 1fr", gap: "2px 12px" }}>{info.current.map((row) => <Fragment key={row.label}><dt className="muted">{row.label}</dt><dd style={{ margin: 0 }}>{row.value}</dd></Fragment>)}</dl></section>
       <section data-inline-why><b>Pourquoi Calepin fait cela ?</b><p style={{ margin: "4px 0" }}>{info.why.text}</p>
         {info.why.rule && <small className="muted">Règle de génération : {info.why.rule}</small>}
@@ -116,7 +144,10 @@ export function InlinePersonalizationDrawer({ target, onClose, onViewCctp }) {
       <section data-inline-agency><b>VERSION DE MON AGENCE</b>
         {info.agency ? <p style={{ margin: "4px 0" }}>{info.agency.name} — {info.agency.effectLabel} · {info.agency.status === "PUBLISHED" ? "publiée" : "brouillon"} (version {info.agency.version})</p> : <p className="muted" style={{ margin: "4px 0" }}>Aucune personnalisation : le Standard s’applique.</p>}</section>
       {info.links && <section data-inline-links><b>Que voulez-vous personnaliser ?</b><ul style={{ margin: "4px 0", paddingLeft: 0, listStyle: "none", display: "grid", gap: 6 }}>{info.links.map((link) => <li key={link.label}><button type="button" className="secondary" data-inline-link={link.label} onClick={() => openLibraryAt(target.projectId, { ...link.target, label: link.label })}>{link.label}</button> <small className="muted">{link.hint}</small></li>)}</ul></section>}
-      {canEdit && target.entityType === "question" && <QuestionEditor questionId={target.entityId} info={info} />}
+      {isQuestion && <p className="muted" data-inline-scope style={{ margin: 0 }}>{info.scopeNote}</p>}
+      {isQuestion && <button type="button" className="link-button" data-inline-library onClick={() => openLibraryAt(target.projectId, info.libraryTarget)}>Voir dans la Bibliothèque</button>}
+      </DocsWrap>
+      {canEdit && target.entityType === "question" && <QuestionEditor questionId={target.entityId} info={info} onClose={onClose} />}
       {canEdit && target.entityType !== "question" && <section data-inline-options><b>{info.choiceLabel || "Que doit faire Calepin pour cet élément ?"}</b>
         {info.options.map((o) => <label key={o.value} className="inline-check" style={{ display: "block" }}><input type="radio" name="inline-treatment" data-inline-option={o.value} checked={choice === o.value} onChange={() => { setChoice(o.value); setPreview(null); setSaved(null); }} /> {o.label}{o.current ? " (actuel)" : ""}</label>)}</section>}
       {canEdit && target.entityType !== "question" && info.textInput && needsText && <label data-inline-text style={{ display: "grid", gap: 4 }}>{info.textInput.label}<textarea rows={6} value={text} onChange={(e) => { setText(e.target.value); setPreview(null); setSaved(null); }} data-inline-text-input /></label>}
@@ -124,14 +155,14 @@ export function InlinePersonalizationDrawer({ target, onClose, onViewCctp }) {
         <p style={{ margin: "4px 0" }}><b>AVANT</b> : {preview.before.join(" · ") || "—"}</p><p style={{ margin: "4px 0" }}><b>APRÈS</b> : {preview.after.join(" · ") || "—"}</p>
         <small className="muted">{preview.changed ? "Cette personnalisation changerait ce projet si vous l’appliquiez." : "Aucun changement sur ce projet."} {preview.note}</small></section>}
       {saved && <p className="ok" role="status" data-inline-saved>{saved.note}</p>}
-      <p className="muted" data-inline-scope style={{ margin: 0 }}>{info.scopeNote}</p>
+      {!isQuestion && <><p className="muted" data-inline-scope style={{ margin: 0 }}>{info.scopeNote}</p>
       <p className="muted" data-inline-price style={{ margin: 0 }}>{info.price?.note}</p>
-      {info.note && <p className="muted" data-inline-note style={{ margin: 0 }}>{info.note}</p>}
-      <footer style={{ display: "flex", gap: 8, flexWrap: "wrap", position: "sticky", bottom: 0, background: "var(--paper, #fff)", padding: "8px 0" }}>
+      {info.note && <p className="muted" data-inline-note style={{ margin: 0 }}>{info.note}</p>}</>}
+      {!isQuestion && <footer style={{ display: "flex", gap: 8, flexWrap: "wrap", position: "sticky", bottom: 0, background: "var(--paper, #fff)", padding: "8px 0" }}>
         {canEdit && info.actions && target.entityType !== "question" && <button type="button" className="secondary" data-inline-preview disabled={busy || !choice || (needsText && !text.trim())} onClick={() => run(async () => setPreview(await apiFetch(info.actions.preview, { method: "POST", body: JSON.stringify(change) })))}>Tester sur ce projet</button>}
         {canEdit && info.actions && target.entityType !== "question" && <button type="button" className="primary" data-inline-draft disabled={busy || !choice || (needsText && !text.trim())} onClick={() => run(async () => { const result = await apiFetch(info.actions.draft, { method: "POST", body: JSON.stringify(change) }); setSaved(result); setInfo({ ...info, libraryTarget: result.libraryTarget, agency: { name: result.rule.name, effectLabel: result.rule.effectLabel, status: "DRAFT", version: result.rule.version } }); })}>Enregistrer en brouillon</button>}
-        <button type="button" className="link-button" data-inline-library onClick={() => openLibraryAt(target.projectId, info.libraryTarget)}>Voir dans la Bibliothèque</button></footer>
-      <small className="muted">Brouillon agence → impact → validation → publication : la règle se publie dans {info.libraryTarget.label}.</small>
+        <button type="button" className="link-button" data-inline-library onClick={() => openLibraryAt(target.projectId, info.libraryTarget)}>Voir dans la Bibliothèque</button></footer>}
+      {!isQuestion && <small className="muted">Brouillon agence → impact → validation → publication : la règle se publie dans {info.libraryTarget.label}.</small>}
     </>}
   </aside>;
 }
