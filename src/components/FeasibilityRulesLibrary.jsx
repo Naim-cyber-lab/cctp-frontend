@@ -47,6 +47,12 @@ export function FeasibilityRulesLibrary({ canPublish = false, agencyName = "" })
   const [error, setError] = useState("");
   const load = useCallback(async () => { try { setData(await apiFetch("/feasibility-rules")); } catch (e) { setError(errorText(e)); } }, []);
   useEffect(() => { load(); }, [load]);
+  // FEAS-CADRAGE-005/006 : « Ajouter une règle sur ce champ » depuis le cadrage ouvre l'éditeur de la Bibliothèque, condition préremplie (mêmes objets, aucun second moteur)
+  useEffect(() => {
+    if (!data) return;
+    let preset = null; try { preset = JSON.parse(sessionStorage.getItem("calepin.feasRulePreset") || "null"); sessionStorage.removeItem("calepin.feasRulePreset"); } catch { preset = null; }
+    if (preset?.field) edit({ ...emptyRule(), name: `Nouvelle règle : ${preset.label}`, conditions: { operator: "AND", children: [{ field: preset.field, operator: "EQ", value: preset.code ? [preset.code] : [] }] } });
+  }, [Boolean(data)]); // eslint-disable-line react-hooks/exhaustive-deps
   const standardById = useMemo(() => Object.fromEntries((data?.standard || []).map((s) => [s.rule_id, s])), [data]);
   if (!data) return <section className="price-library" data-feasibility-rules>{error ? <div className="err" role="alert">{error}</div> : <p>Chargement…</p>}</section>;
   const fields = Object.fromEntries(data.vocabulary.fields.map((f) => [f.key, f]));

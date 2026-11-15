@@ -13,7 +13,19 @@ const refersTo = (item, key) => {
   return fieldsIn(item.structured).includes(key) || fieldsIn(item.conditions).includes(key) || new RegExp(`(^|[.\\s(])${key}($|[\\s)\\]'])`).test(when);
 };
 
-export function FeasibilityFieldDrawer({ fieldKey, definition, options = [], projectId, onClose }) {
+const codeLabel = (code) => ({ TRUE: "Oui", FALSE: "Non", UNKNOWN: "Inconnu" })[code] || code;
+/** La règle s'applique-t-elle à ce projet pour la valeur actuelle du champ ? « partial » : elle dépend aussi d'autres champs. */
+function appliesTo(item, key, code) {
+  const children = (item.structured || item).conditions ? (item.conditions.children || []) : ((item.structured && item.structured.children) || []);
+  const mine = children.filter((child) => child.field === key);
+  if (!mine.length || !code) return "unknown";
+  const ok = mine.every((child) => { const values = [].concat(child.value || []); return child.operator === "EQ" || child.operator === "IN" ? values.includes(code) : !values.includes(code); });
+  if (!ok) return "no";
+  return children.length > mine.length ? "partial" : "yes";
+}
+
+export function FeasibilityFieldDrawer({ fieldKey, definition, code = "", options = [], projectId, onClose }) {
+  const [tested, setTested] = useState(false);
   const [tab, setTab] = useState("question");
   const [data, setData] = useState(null), [error, setError] = useState("");
   useEffect(() => { document.body.classList.add("inline-drawer-open"); return () => document.body.classList.remove("inline-drawer-open"); }, []);
@@ -29,6 +41,7 @@ export function FeasibilityFieldDrawer({ fieldKey, definition, options = [], pro
   }, [data, fieldKey]);
   const plural = (n, one, many) => `${n} ${n > 1 ? many : one}`;
   const tabButton = (id, name) => <button key={id} type="button" role="tab" aria-selected={tab === id} className={tab === id ? "primary" : "secondary"} data-feas-field-tab={id} onClick={() => setTab(id)} style={{ padding: "5px 10px" }}>{name}</button>;
+  const newRule = () => { try { sessionStorage.setItem("calepin.feasRulePreset", JSON.stringify({ field: fieldKey, code, label: definition.label })); } catch { /* stockage indisponible */ } library(); };
   const library = () => { onClose(); openLibraryAt(projectId, { category: "faisabilite", section: "feasrules", label: "Bibliothèque › Faisabilité › Règles de faisabilité" }); };
   return <aside className="inline-drawer" role="dialog" aria-label="Personnaliser le champ" data-feas-field-drawer data-feas-field-key={fieldKey} style={{ position: "fixed", top: 0, right: 0, bottom: 0, width: "min(460px, 100vw)", background: "var(--paper, #fff)", boxShadow: "-4px 0 24px rgba(0,0,0,.18)", padding: 16, zIndex: 60, display: "grid", gap: 8, gridTemplateRows: "auto auto auto 1fr auto", alignContent: "start" }}>
     <header style={{ display: "flex", justifyContent: "space-between", alignItems: "start", gap: 8 }}><div><small className="eyebrow">Personnaliser le champ</small><h3 style={{ margin: "2px 0" }} data-feas-field-title>{definition.label}</h3></div>
@@ -44,7 +57,10 @@ export function FeasibilityFieldDrawer({ fieldKey, definition, options = [], pro
           <p style={{ margin: 0 }}><b>Cette réponse déclenche :</b> {plural(rules.points, "point à traiter", "points à traiter")} · {plural(rules.components, "poste d’estimation", "postes d’estimation")} · {plural(rules.notice, "bloc de Notice", "blocs de Notice")}</p>
           {rules.standard.length + rules.agency.length === 0 && <p className="muted" data-feas-field-no-rule>Aucune règle ne dépend de ce champ.</p>}
           <ul style={{ margin: 0, paddingLeft: 18 }}>{rules.standard.map((item) => <li key={item.rule_id} data-feas-field-rule="standard">{item.name} <small className="muted">· {item.behaviour}</small></li>)}{rules.agency.map((rule) => <li key={rule.rule_key} data-feas-field-rule="agency">{rule.name} <small className="muted">· règle de votre agence</small></li>)}</ul>
-          <button type="button" className="secondary" data-feas-field-open-rules onClick={library}>Voir / modifier les règles</button></>}</div>}
+          <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}><button type="button" className="secondary" data-feas-field-open-rules onClick={library}>Voir / modifier les règles</button>
+            <button type="button" className="secondary" data-feas-field-new-rule onClick={newRule}>Ajouter une règle sur ce champ</button>
+            <button type="button" className="secondary" data-feas-field-test disabled={!code} title={code ? undefined : "La valeur de ce champ n’est pas renseignée"} onClick={() => setTested(true)}>Tester sur ce projet</button></div>
+          {tested && <section data-feas-field-test-result style={{ border: "1px solid #e2e6dd", borderRadius: 10, padding: 8 }}><b>Avec la valeur actuelle « {codeLabel(code)} »</b><ul style={{ margin: "4px 0", paddingLeft: 18 }}>{[...rules.standard, ...rules.agency].map((item) => { const state = appliesTo(item, fieldKey, code); return <li key={item.rule_id || item.rule_key} data-feas-field-test-row={state}>{item.name} — {state === "yes" ? "s’applique à ce projet" : state === "partial" ? "dépend aussi d’autres champs" : state === "no" ? "ne s’applique pas" : "à vérifier"}</li>; })}</ul><small className="muted">Rien n’est enregistré : c’est une lecture des règles actuelles sur ce projet.</small></section>}</>}</div>}
       {tab === "impact" && <div data-feas-field-impact><b>Impact de la modification</b>
         <ul style={{ margin: "4px 0", paddingLeft: 18 }}><li>{plural(rules.points, "point à traiter concerné", "points à traiter concernés")}</li><li>{plural(rules.components, "poste d’estimation concerné", "postes d’estimation concernés")}</li><li>{plural(rules.notice, "bloc de Notice concerné", "blocs de Notice concernés")}</li><li>projets existants : inchangés</li></ul></div>}
     </div>
@@ -53,13 +69,13 @@ export function FeasibilityFieldDrawer({ fieldKey, definition, options = [], pro
 }
 
 /** Crayon à placer à côté du libellé d'un champ du cadrage : ouvre le drawer du champ (événement, le crayon ne connaît pas le drawer). */
-export function FeasFieldPencil({ fieldKey, label, type = "select", options = [], projectId }) {
-  return <InlinePersonalizationTrigger label="Personnaliser ce champ" onOpen={() => window.dispatchEvent(new CustomEvent("calepin:feas-field", { detail: { fieldKey, label, type, options, projectId } }))} />;
+export function FeasFieldPencil({ fieldKey, code = "", label, type = "select", options = [], projectId }) {
+  return <InlinePersonalizationTrigger label="Personnaliser ce champ" onOpen={() => window.dispatchEvent(new CustomEvent("calepin:feas-field", { detail: { fieldKey, code, label, type, options, projectId } }))} />;
 }
 
 /** Hôte unique du drawer de champ (monté une fois dans le cadrage). */
 export function FeasFieldHost() {
   const [target, setTarget] = useState(null);
   useEffect(() => { const handler = (event) => setTarget(event.detail || null); window.addEventListener("calepin:feas-field", handler); return () => window.removeEventListener("calepin:feas-field", handler); }, []);
-  return target ? <FeasibilityFieldDrawer key={target.fieldKey} fieldKey={target.fieldKey} definition={{ label: target.label, type: target.type }} options={target.options} projectId={target.projectId} onClose={() => setTarget(null)} /> : null;
+  return target ? <FeasibilityFieldDrawer key={target.fieldKey} fieldKey={target.fieldKey} definition={{ label: target.label, type: target.type }} code={target.code} options={target.options} projectId={target.projectId} onClose={() => setTarget(null)} /> : null;
 }
