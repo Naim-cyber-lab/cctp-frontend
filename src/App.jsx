@@ -367,7 +367,10 @@ function AuthenticatedApp({ user, onLogout }) {
       }
       const chapterId = project.selected.find((id) => id === "06") || (project.selected.includes(activeChapterId) ? activeChapterId : project.selected[0]);
       if (chapterId) {
-        setAnswerFocus({ openQuestionnaire: true, at: Date.now() });
+        // CCTP-NAV-001 : un CCTP déjà généré s'ouvre directement (jamais de passage par le questionnaire) ; le questionnaire reste une action explicite
+        const chapterSection = project.sections?.[chapterId] || {};
+        const generated = Boolean(String(chapterSection.content || "").trim() || String(chapterSection.html || "").replace(/<[^>]*>/g, "").trim());
+        setAnswerFocus(generated ? null : { openQuestionnaire: true, at: Date.now() });
         setActiveChapterId(chapterId);
         setWorkspaceTab("cctp");
         setView("assistant");

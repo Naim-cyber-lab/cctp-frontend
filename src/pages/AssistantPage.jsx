@@ -1999,7 +1999,7 @@ export function AssistantPage({
               )}
               {!emptyStart && (
                 <div className="editor-actions" data-editor-actions>
-                  <button type="button" className="secondary" data-editor-questionnaire data-analyze-documents={files.length ? "" : undefined} onClick={openQuestionnaire} disabled={loading} title={files.length ? "Analyser les pièces et ouvrir le questionnaire" : "Ouvrir le questionnaire métier du chapitre"}>Questionnaire</button>
+                  <button type="button" className="secondary" data-editor-questionnaire data-analyze-documents={files.length ? "" : undefined} onClick={openQuestionnaire} disabled={loading} title={files.length ? "Analyser les pièces et ouvrir le questionnaire" : "Ouvrir le questionnaire métier du chapitre"}>Modifier les réponses</button>
                   <button type="button" className="preview-compare-button" data-editor-compare onClick={() => setComparisonOpen(true)} title={generated ? "Récupérer une partie d’un lot similaire, importé ou déjà créé" : "Commencer ce chapitre à partir d’un lot déjà importé ou rédigé"}>
                     <Files size={14} /> Comparer
                   </button>
