@@ -51,6 +51,8 @@ import {
 import { PlatrerieQuestionnaire, questionnaireStats } from "../components/PlatrerieQuestionnaire";
 import { DocumentPrefill } from "../components/DocumentPrefill";
 import { WritingBlockPencils } from "../components/WritingBlockInline";
+import { mergeRegeneration, plain as plainHtml, toText as htmlToText } from "../utils/regenerationMerge";
+import { RegenerationPanel } from "../components/RegenerationPanel";
 import { AnswerTrace, fillTemplate } from "../components/AnswerTrace";
 import { useChapterTrace } from "../utils/answerTraceState";
 import { keepListOnEnter } from "../utils/listEnter";
@@ -228,6 +230,9 @@ export function AssistantPage({
     existing?.questionnaire?.candidates || [],
   );
   const [docMode, setDocMode] = useState(existing?.questionnaire?.docMode || "cctp");
+  // NOTICE-DOC-006/007 : la version générée la dernière fois (par mode) sert de base pour ne jamais écraser un texte modifié à la main quand on régénère
+  const [baselines, setBaselines] = useState(() => existing?.questionnaire?.baselines || {});
+  const [regenReport, setRegenReport] = useState(null);
   // Un même lot peut exister en deux versions (notice descriptive et CCTP détaillé) issues des
   // mêmes réponses : générer l'une ne supprime jamais l'autre. La version affichée est celle de
   // `docMode` ; l'autre est conservée telle quelle dans `variants`.
@@ -1028,12 +1033,21 @@ export function AssistantPage({
             );
         },
       );
-      const finalContent = renumberChapterText(
+      let finalContent = renumberChapterText(
         result?.content || "",
         chapterNumber,
       );
       if (!finalContent) throw new Error("L’IA n’a retourné aucun contenu.");
-      const finalHtml = textToHtml(finalContent);
+      const generatedHtml = textToHtml(finalContent);   // version générée « pure » : nouvelle base de comparaison
+      let finalHtml = generatedHtml;
+      let regen = null;
+      if (baselines[mode] && snapshotHtml && contentMode === mode && plainHtml(snapshotHtml) !== plainHtml(baselines[mode])) {
+        const merged = mergeRegeneration({ baseHtml: baselines[mode], currentHtml: snapshotHtml, nextHtml: generatedHtml });
+        if (merged.changed) { finalHtml = merged.html; finalContent = htmlToText(merged.html); regen = merged; }   // les modifications manuelles survivent à la régénération
+      }
+      const nextBaselines = { ...baselines, [mode]: generatedHtml };
+      setBaselines(nextBaselines);
+      setRegenReport(regen && (regen.conflicts.length || regen.unplaced.length || regen.protectedCount) ? { ...regen, mode } : null);
       setGenerated(finalContent);
       setEditedHtml(finalHtml);
       addActivity({
@@ -1047,14 +1061,14 @@ export function AssistantPage({
       setDocMode(mode);
       setContentMode(mode);
       // Passer de « CCTP » à « Notice » (ou inversement) laisse sur la rédaction du lot ; seule la 1re génération ouvre l'aperçu
-      if (stayHere) {
+      if (stayHere || (regen && regen.changed)) {   // des modifications manuelles ont été protégées : on reste sur le chapitre pour que le MOE voie le panneau de régénération
         if (previewRef.current) previewRef.current.innerHTML = finalHtml;
         editHistory.current = { past: [], future: [], current: finalHtml };
         setGenerated(finalContent);
         setEditedHtml(finalHtml);
         setDocumentDirty(false);
-        await onSave(sectionPayload(finalContent, finalHtml, { docMode: mode, contentMode: mode, variants: nextVariants, traces: nextTraces }), { stay: true });
-      } else await (onGenerated || onSave)(sectionPayload(finalContent, finalHtml, { docMode: mode, contentMode: mode, variants: nextVariants, traces: nextTraces }));
+        await onSave(sectionPayload(finalContent, finalHtml, { docMode: mode, contentMode: mode, variants: nextVariants, traces: nextTraces, baselines: nextBaselines }), { stay: true });
+      } else await (onGenerated || onSave)(sectionPayload(finalContent, finalHtml, { docMode: mode, contentMode: mode, variants: nextVariants, traces: nextTraces, baselines: nextBaselines }));
     } catch (reason) {
       // Rien ne doit être perdu : on restaure la version qui était affichée.
       if (snapshotContent) {
@@ -1241,7 +1255,7 @@ export function AssistantPage({
     })),
     content,
     html,
-    questionnaire: { state: qState, candidates, docMode: target, progress: questionnaireProgressRef.current, traces: overrides.traces || traces },
+    questionnaire: { state: qState, candidates, docMode: target, progress: questionnaireProgressRef.current, traces: overrides.traces || traces, baselines: overrides.baselines || baselines },
     contentMode: mode,
     variants: content ? { ...base, [mode]: { content, html } } : base,
     summary: (message || lastSubmittedInstruction.current).slice(0, 92)
@@ -2188,6 +2202,7 @@ export function AssistantPage({
               }
             }}
           />
+          {regenReport && <RegenerationPanel report={regenReport} rootRef={previewRef} onChange={() => recordEdit(previewRef.current.innerHTML, previewRef.current.innerText.trim())} onClose={() => setRegenReport(null)} />}
           <div className="chapter-preview-paper">
             {hasPage ? (
               <>
