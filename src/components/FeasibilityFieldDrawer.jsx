@@ -5,7 +5,18 @@ import { InlinePersonalizationTrigger, openLibraryAt } from "./InlinePersonaliza
 
 /** FEAS-CADRAGE-001/003/005/006/007 : le crayon d'un champ du cadrage ouvre le même drawer à onglets que le questionnaire CCTP (Question · Réponses · Règles · Impact).
  *  Les règles affichées sont celles de la Bibliothèque Faisabilité (mêmes objets, aucun second moteur) : le champ montre ce que chaque réponse déclenche et mène à leur édition.
- *  Limite actuelle : le libellé et la liste des réponses d'un champ ne sont pas encore personnalisables par l'agence. */
+ *  L'agence peut renommer le champ et masquer des réponses (affichage seulement : les valeurs enregistrées et les règles ne changent pas ; « Inconnu » reste toujours proposé). */
+let overridesCache = null;
+const reloadOverrides = () => apiFetch("/feasibility-fields").then((data) => { overridesCache = data; window.dispatchEvent(new CustomEvent("calepin:feas-overrides")); return data; });
+/** Personnalisations d'affichage de l'agence (libellés, réponses masquées) ; se recharge après chaque enregistrement. */
+export function useFeasOverrides() {
+  const [data, setData] = useState(overridesCache);
+  useEffect(() => { let alive = true; const sync = () => alive && setData(overridesCache); window.addEventListener("calepin:feas-overrides", sync); if (!overridesCache) reloadOverrides().catch(() => {}); return () => { alive = false; window.removeEventListener("calepin:feas-overrides", sync); }; }, []);
+  return data;
+}
+export const fieldLabel = (data, key, standard) => (data?.overrides?.[key]?.label || standard);
+/** Réponses proposées : les réponses masquées disparaissent, sauf celle déjà choisie dans le projet. */
+export const visibleCodes = (data, key, codes, current) => codes.filter((code) => !(data?.overrides?.[key]?.hidden || []).includes(code) || code === current);
 const TYPE_LABEL = { select: "choix unique", multi: "choix multiples", text: "texte", number: "nombre" };
 
 const refersTo = (item, key) => {
@@ -25,6 +36,12 @@ function appliesTo(item, key, code) {
 }
 
 export function FeasibilityFieldDrawer({ fieldKey, definition, code = "", options = [], projectId, onClose }) {
+  const overrides = useFeasOverrides();
+  const saved = overrides?.overrides?.[fieldKey] || null, [labelDraft, setLabelDraft] = useState(null), [hiddenDraft, setHiddenDraft] = useState(null), [busy, setBusy] = useState(false), [note, setNote] = useState("");
+  const labelValue = labelDraft ?? (saved?.label || ""), hiddenValue = hiddenDraft ?? (saved?.hidden || []), dirty = labelDraft !== null || hiddenDraft !== null;
+  const standardLabel = overrides?.catalog?.[fieldKey]?.label || definition.label, answers = overrides?.catalog?.[fieldKey]?.options || options.map((o) => (typeof o === "string" ? { code: o, label: o } : o));
+  const save = async () => { setBusy(true); setError(""); setNote(""); try { const result = await apiFetch(`/feasibility-fields/${fieldKey}`, { method: "PUT", body: JSON.stringify({ label: labelValue, hidden: hiddenValue }) }); await reloadOverrides(); setLabelDraft(null); setHiddenDraft(null); setNote(result.note); } catch (reason) { setError(reason?.detail?.message || reason?.message || "Enregistrement impossible."); } finally { setBusy(false); } };
+  const restore = async () => { setBusy(true); setError(""); setNote(""); try { await apiFetch(`/feasibility-fields/${fieldKey}`, { method: "DELETE" }); await reloadOverrides(); setLabelDraft(null); setHiddenDraft(null); setNote("Standard Calepin rétabli pour ce champ."); } catch (reason) { setError(reason?.detail?.message || reason?.message || "Retour au Standard impossible."); } finally { setBusy(false); } };
   const [tested, setTested] = useState(false);
   const [tab, setTab] = useState("question");
   const [data, setData] = useState(null), [error, setError] = useState("");
@@ -44,14 +61,14 @@ export function FeasibilityFieldDrawer({ fieldKey, definition, code = "", option
   const newRule = () => { try { sessionStorage.setItem("calepin.feasRulePreset", JSON.stringify({ field: fieldKey, code, label: definition.label })); } catch { /* stockage indisponible */ } library(); };
   const library = () => { onClose(); openLibraryAt(projectId, { category: "faisabilite", section: "feasrules", label: "Bibliothèque › Faisabilité › Règles de faisabilité" }); };
   return <aside className="inline-drawer" role="dialog" aria-label="Personnaliser le champ" data-feas-field-drawer data-feas-field-key={fieldKey} style={{ position: "fixed", top: 0, right: 0, bottom: 0, width: "min(460px, 100vw)", background: "var(--paper, #fff)", boxShadow: "-4px 0 24px rgba(0,0,0,.18)", padding: 16, zIndex: 60, display: "grid", gap: 8, gridTemplateRows: "auto auto auto 1fr auto", alignContent: "start" }}>
-    <header style={{ display: "flex", justifyContent: "space-between", alignItems: "start", gap: 8 }}><div><small className="eyebrow">Personnaliser le champ</small><h3 style={{ margin: "2px 0" }} data-feas-field-title>{definition.label}</h3></div>
+    <header style={{ display: "flex", justifyContent: "space-between", alignItems: "start", gap: 8 }}><div><small className="eyebrow">Personnaliser le champ</small><h3 style={{ margin: "2px 0" }} data-feas-field-title>{fieldLabel(overrides, fieldKey, definition.label)}</h3></div>
       <button type="button" className="secondary" aria-label="Fermer" data-feas-field-close onClick={onClose}><X size={14} /></button></header>
-    <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}><span className="canon-badge" data-feas-field-origin style={{ fontSize: 11 }}>Standard Calepin</span><small className="muted">Les règles se modifient dans la Bibliothèque : ce sont les mêmes objets.</small></div>
+    <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}><span className="canon-badge" data-feas-field-origin style={{ fontSize: 11 }}>{saved ? "Personnalisé par votre agence" : "Standard Calepin"}</span><small className="muted">Les règles se modifient dans la Bibliothèque : ce sont les mêmes objets.</small></div>
     <div role="tablist" className="inline-tabs" style={{ display: "flex", gap: 4 }}>{[["question", "Question"], ["answers", "Réponses"], ["rules", "Règles"], ["impact", "Impact"]].map(([id, name]) => tabButton(id, name))}</div>
     <div data-feas-field-body style={{ minHeight: 0, overflowY: "auto", display: "grid", gap: 8, alignContent: "start" }}>
       {error && <div className="err" role="alert" data-feas-field-error>{error}</div>}
-      {tab === "question" && <dl data-feas-field-question style={{ margin: 0, display: "grid", gridTemplateColumns: "auto 1fr", gap: "4px 14px" }}><dt className="muted">Libellé</dt><dd style={{ margin: 0 }}>{definition.label}</dd><dt className="muted">Type de réponse</dt><dd style={{ margin: 0 }}>{TYPE_LABEL[definition.type] || definition.type}</dd><dt className="muted">« Non connu à ce stade »</dt><dd style={{ margin: 0 }}>Toujours proposé</dd></dl>}
-      {tab === "answers" && (options.length ? <ul data-feas-field-answers style={{ margin: 0, paddingLeft: 18 }}>{options.map((option) => <li key={option}>{option}</li>)}</ul> : <p className="muted">Ce champ n’a pas de liste de réponses : la saisie est libre.</p>)}
+      {tab === "question" && <dl data-feas-field-question style={{ margin: 0, display: "grid", gridTemplateColumns: "auto 1fr", gap: "4px 14px" }}><dt className="muted">Libellé</dt><dd style={{ margin: 0 }}><input data-feas-field-label maxLength={80} aria-label="Libellé du champ" placeholder={standardLabel} value={labelValue} onChange={(e) => setLabelDraft(e.target.value)} /><small className="muted" style={{ display: "block" }}>Standard : {standardLabel}</small></dd><dt className="muted">Type de réponse</dt><dd style={{ margin: 0 }}>{TYPE_LABEL[definition.type] || definition.type}</dd><dt className="muted">« Non connu à ce stade »</dt><dd style={{ margin: 0 }}>Toujours proposé</dd></dl>}
+      {tab === "answers" && (answers.length ? <div data-feas-field-answers style={{ display: "grid", gap: 4 }}><small className="muted">Décochez une réponse pour ne plus la proposer. Les projets qui l'ont déjà choisie la gardent ; « Inconnu » reste toujours proposé.</small>{answers.map((option) => { const locked = option.code === "UNKNOWN"; return <label key={option.code} data-feas-field-answer={option.code} style={{ display: "flex", gap: 8, alignItems: "center" }}><input type="checkbox" checked={locked || !hiddenValue.includes(option.code)} disabled={locked} onChange={(e) => setHiddenDraft(e.target.checked ? hiddenValue.filter((c) => c !== option.code) : [...hiddenValue, option.code])} />{option.label}{locked && <small className="muted"> · toujours proposé</small>}</label>; })}</div> : <p className="muted">Ce champ n’a pas de liste de réponses : la saisie est libre.</p>)}
       {tab === "rules" && <div data-feas-field-rules style={{ display: "grid", gap: 6 }}>
         {!data ? <p className="muted">Chargement des règles…</p> : <>
           <p style={{ margin: 0 }}><b>Cette réponse déclenche :</b> {plural(rules.points, "point à traiter", "points à traiter")} · {plural(rules.components, "poste d’estimation", "postes d’estimation")} · {plural(rules.notice, "bloc de Notice", "blocs de Notice")}</p>
@@ -64,7 +81,7 @@ export function FeasibilityFieldDrawer({ fieldKey, definition, code = "", option
       {tab === "impact" && <div data-feas-field-impact><b>Impact de la modification</b>
         <ul style={{ margin: "4px 0", paddingLeft: 18 }}><li>{plural(rules.points, "point à traiter concerné", "points à traiter concernés")}</li><li>{plural(rules.components, "poste d’estimation concerné", "postes d’estimation concernés")}</li><li>{plural(rules.notice, "bloc de Notice concerné", "blocs de Notice concernés")}</li><li>projets existants : inchangés</li></ul></div>}
     </div>
-    <footer style={{ display: "flex", gap: 8, justifyContent: "flex-end", borderTop: "1px solid #eef0ec", paddingTop: 8 }}><button type="button" className="link-button" data-feas-field-cancel onClick={onClose}>Fermer</button></footer>
+    <footer style={{ display: "flex", gap: 8, justifyContent: "flex-end", alignItems: "center", flexWrap: "wrap", borderTop: "1px solid #eef0ec", paddingTop: 8 }}>{note && <small data-feas-field-note style={{ marginRight: "auto" }}>{note}</small>}{saved && <button type="button" className="secondary" data-feas-field-restore disabled={busy} onClick={restore}>Revenir au Standard</button>}{dirty && <button type="button" className="primary" data-feas-field-save disabled={busy} onClick={save}>Enregistrer pour l'agence</button>}<button type="button" className="link-button" data-feas-field-cancel onClick={onClose}>Fermer</button></footer>
   </aside>;
 }
 
