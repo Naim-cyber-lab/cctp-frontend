@@ -1,8 +1,22 @@
 import { useCallback, useEffect, useState } from "react";
-import { getWritingBlocks, listProjectsForBlocks, previewWritingBlockOverride, publishWritingBlockOverride, restoreWritingBlock, saveWritingBlockOverride } from "../api/client";
+import { apiFetch, getWritingBlocks, listProjectsForBlocks, previewWritingBlockOverride, publishWritingBlockOverride, restoreWritingBlock, saveWritingBlockOverride } from "../api/client";
 
 /** Bibliothèque › Ouvrages & rédaction › Blocs de rédaction : les textes Standard Calepin du CCTP Plâtrerie et les dérogations de l'agence.
  *  Le Standard n'est jamais modifié : une dérogation (brouillon → publiée) remplace le texte d'un paragraphe complet dans les chapitres que l'agence (re)génère. */
+/** Différences mot à mot (plus longue sous-suite commune) : les mots absents de la nouvelle version sont barrés, les mots ajoutés surlignés. */
+function diffWords(before, after) {
+  const a = String(before || "").match(/\S+\s*/g) || [], b = String(after || "").match(/\S+\s*/g) || [];   // chaque mot garde son espace final : les barrés et les ajouts restent lisibles
+  const t = Array.from({ length: a.length + 1 }, () => new Int32Array(b.length + 1));
+  for (let i = a.length - 1; i >= 0; i -= 1) for (let j = b.length - 1; j >= 0; j -= 1) t[i][j] = a[i] === b[j] ? t[i + 1][j + 1] + 1 : Math.max(t[i + 1][j], t[i][j + 1]);
+  const out = []; let i = 0, j = 0;
+  while (i < a.length && j < b.length) { if (a[i] === b[j]) { out.push({ same: a[i] }); i += 1; j += 1; } else if (t[i + 1][j] >= t[i][j + 1]) { out.push({ del: a[i] }); i += 1; } else { out.push({ add: b[j] }); j += 1; } }
+  while (i < a.length) { out.push({ del: a[i] }); i += 1; }
+  while (j < b.length) { out.push({ add: b[j] }); j += 1; }
+  return out;
+}
+const MODE_LABEL = { REPLACE: "Texte remplacé", COMPLETE: "Texte complété", DISABLE: "Bloc masqué" };
+const fmtDate = (iso) => (iso ? new Date(iso).toLocaleString("fr-FR", { dateStyle: "medium", timeStyle: "short" }) : "");
+
 export function WritingBlocksLibrary({ query = "", canPublish = true, focusKey = "" }) {
   const [data, setData] = useState(null);
   const [section, setSection] = useState("");
@@ -13,6 +27,7 @@ export function WritingBlocksLibrary({ query = "", canPublish = true, focusKey =
   const [busy, setBusy] = useState(false);
   const [origin, setOrigin] = useState("");
   const [activation, setActivation] = useState("");
+  const [hist, setHist] = useState(null);   // LIB-008 : { id, data, diff: version affichée en différences }
   const [documentKind, setDocumentKind] = useState(String(focusKey || "").startsWith("NOTICE.") ? "notice" : "cctp");   // NOTICE-LIB-001 : « Blocs CCTP » | « Blocs Notice travaux » (même bibliothèque, mêmes objets)
   const [projects, setProjects] = useState([]);
   const [test, setTest] = useState(null);       // { id, projectId, result } : « Tester sur un projet » (aperçu avant / après, rien n'est enregistré)
@@ -93,6 +108,18 @@ export function WritingBlocksLibrary({ query = "", canPublish = true, focusKey =
               <p className="muted" style={{ margin: "4px 0" }}>Impact : s’applique aux chapitres que vous (re)générez ; les CCTP déjà rédigés et les projets gelés ne changent pas.</p>
               <button type="button" className="secondary" onClick={() => setReview(null)}>Retour</button> <button type="button" className="primary" data-writing-block-publish-confirm disabled={busy} onClick={() => act(async () => { await publishWritingBlockOverride(block.id); setReview(null); }, "Publié pour votre agence. Les CCTP déjà rédigés ne sont pas modifiés.")}>Publier</button></section>}
             {block.origin === "AGENCY" && canPublish && <button type="button" className="link-button" data-writing-block-restore disabled={busy} onClick={() => act(() => restoreWritingBlock(block.id), "Standard Calepin rétabli pour ce paragraphe.")}>Rétablir le Standard</button>}
+            <button type="button" className="link-button" data-writing-block-history-toggle onClick={() => (hist?.id === block.id ? setHist(null) : apiFetch(`/writing-blocks/${encodeURIComponent(block.id)}/history`).then((data) => setHist({ id: block.id, data, diff: null })).catch((e) => setError(e.message || "Historique indisponible.")))}>{hist?.id === block.id ? "Masquer l’historique" : "Historique"}</button>
+            {hist?.id === block.id && <section data-writing-block-history className="card" style={{ flexBasis: "100%", display: "grid", gap: 8 }}>
+              <b>Historique des versions</b>
+              <article data-history-standard style={{ borderTop: "1px solid #eef0ec", paddingTop: 6 }}><span className="canon-badge" style={{ fontSize: 11 }}>Standard Calepin · immuable</span><p style={{ margin: "4px 0" }} className="muted">{hist.data.standard.text}</p></article>
+              {hist.data.versions.length === 0 && <p className="muted" data-history-empty>Aucune personnalisation de votre agence : le Standard Calepin s’applique.</p>}
+              {hist.data.versions.map((v) => <article key={v.version} data-history-version={v.version} data-status={v.status} style={{ borderTop: "1px solid #eef0ec", paddingTop: 6 }}>
+                <span style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}><b>Version {v.version}</b><span className={`canon-badge ${v.status === "PUBLISHED" ? "agency" : ""}`} style={{ fontSize: 11 }}>{v.statusLabel}</span><small className="muted">{MODE_LABEL[v.mode] || v.mode} · {v.publishedAt ? `publiée le ${fmtDate(v.publishedAt)}${v.publishedBy ? ` par ${v.publishedBy}` : ""}` : `créée le ${fmtDate(v.createdAt)}${v.createdBy ? ` par ${v.createdBy}` : ""}`}</small>{v.standardChanged && <small className="err">Le Standard a évolué depuis cette version.</small>}</span>
+                <p style={{ margin: "4px 0" }}>{v.mode === "DISABLE" ? "Ce paragraphe n’est pas écrit." : v.effectiveText}</p>
+                {hist.diff === v.version && <p data-history-diff style={{ margin: "4px 0", fontSize: 13 }}><small className="muted" style={{ display: "block" }}>Standard Calepin → version {v.version}</small>{diffWords(hist.data.standard.text, v.effectiveText).map((part, index) => part.del !== undefined ? <del key={index} style={{ background: "#fde8e8" }}>{part.del}</del> : part.add !== undefined ? <ins key={index} style={{ background: "#e3f4e8", textDecoration: "none" }}>{part.add}</ins> : <span key={index}>{part.same}</span>)}</p>}
+                <span style={{ display: "flex", gap: 8 }}><button type="button" className="link-button" data-history-diff-toggle onClick={() => setHist({ ...hist, diff: hist.diff === v.version ? null : v.version })}>{hist.diff === v.version ? "Masquer les différences" : "Voir les différences"}</button>
+                  {canPublish && v.status !== "DRAFT" && <button type="button" className="link-button" data-history-restore disabled={busy} onClick={() => act(async () => { await apiFetch(`/writing-blocks/${encodeURIComponent(block.id)}/history/${v.version}/draft`, { method: "POST", body: JSON.stringify({}) }); setHist(null); }, `La version ${v.version} est reprise en brouillon : publiez-la pour l’appliquer.`)}>Reprendre cette version en brouillon</button>}</span></article>)}
+            </section>}
           </span>}
       </li>)}</ul>
     </div>)}
