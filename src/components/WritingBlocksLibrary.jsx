@@ -37,7 +37,7 @@ export function WritingBlocksLibrary({ query = "", canPublish = true, focusKey =
       <span className="muted" style={{ alignSelf: "center" }}>·</span>
       {[["", "Tous les modes"], ["ALWAYS", "Toujours inclus"], ["CONDITIONAL", "Ajoutés selon le projet"]].map(([id, label]) => <button key={id || "any"} type="button" className={activation === id ? "primary" : "secondary"} data-writing-blocks-activation={id || "any"} onClick={() => setActivation(id)}>{label}</button>)}
     </div>
-    <label>Section <select data-writing-blocks-section value={section} onChange={(e) => setSection(e.target.value)}><option value="">Toutes les sections ({data.count})</option>{(data.sections || []).map((s) => <option key={s.key} value={s.key}>{s.label}</option>)}</select></label>
+    <label>Section <select data-writing-blocks-section value={section} onChange={(e) => setSection(e.target.value)}><option value="">Toutes les sections ({shown.length})</option>{(data.sections || []).map((s) => <option key={s.key} value={s.key}>{s.label}</option>)}</select></label>
     {!shown.length && <p className="pln-muted" data-writing-blocks-empty>Aucun bloc ne correspond à cette recherche.</p>}
     {isNotice && hiddenPieces > 0 && <p className="pln-muted" data-notice-pieces-note>{hiddenPieces} morceaux de phrases construites à partir de vos réponses ne sont pas listés : ils se personnalisent avec la phrase entière qui les contient.</p>}
     {(data.clauses || []).length > 0 && <div data-writing-clauses style={{ marginTop: 12 }}>

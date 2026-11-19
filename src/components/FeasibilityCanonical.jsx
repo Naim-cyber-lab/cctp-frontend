@@ -93,7 +93,7 @@ export function FeasibilityCanonical({ id, editable, view, goTab, legacy, extraE
   const { state, issues, enums, labels } = data;
   const common = { state, update, editable, enums, labels, issues, goTab, id, replace, settle };
   const pr = state.project || {}, dr = pr.cadrage_drivers || {};
-  const cadrageSummary = { project: [labels?.[pr.project_nature] || (pr.project_nature && pr.project_nature !== "UNKNOWN" ? pr.project_nature : "Nature non renseignée"), pr.occupied_site === "TRUE" ? "site occupé" : null].filter(Boolean).join(" · "),
+  const cadrageSummary = { project: [pr.project_nature && pr.project_nature !== "UNKNOWN" ? (labels?.[pr.project_nature] || pr.project_nature) : "Nature non renseignée", pr.occupied_site === "TRUE" ? "site occupé" : null].filter(Boolean).join(" · "),
     existing: [`Structure ${(KNOWLEDGE_LABEL[dr.structural_knowledge] || "inconnue").toLowerCase()}`, `Amiante ${(ASBESTOS_LABEL[dr.asbestos_status] || "inconnu").toLowerCase()}`].join(" · "),
     sites: `${(state.sites || []).length} site${(state.sites || []).length > 1 ? "s" : ""}`, regulatory: "Urbanisme, patrimoine, environnement, exploitation",
     framework: state.financial_framework?.budget_ceiling_eur ? `Budget plafond ${Math.round(state.financial_framework.budget_ceiling_eur).toLocaleString("fr-FR")} €` : "Budget non renseigné" };
