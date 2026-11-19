@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { X } from "lucide-react";
 import { apiFetch } from "../api/client";
 import { InlinePersonalizationTrigger, openLibraryAt } from "./InlinePersonalization";
+import { FieldRuleEditor, editableHere } from "./FeasibilityFieldRuleEditor";
 
 /** FEAS-CADRAGE-001/003/005/006/007 : le crayon d'un champ du cadrage ouvre le même drawer à onglets que le questionnaire CCTP (Question · Réponses · Règles · Impact).
  *  Les règles affichées sont celles de la Bibliothèque Faisabilité (mêmes objets, aucun second moteur) : le champ montre ce que chaque réponse déclenche et mène à leur édition.
@@ -50,8 +51,9 @@ export function FeasibilityFieldDrawer({ fieldKey, definition, code = "", option
   const restore = async () => { setBusy(true); setError(""); setNote(""); try { await apiFetch(`/feasibility-fields/${fieldKey}${scopeQuery}`, { method: "DELETE" }); await reloadOverrides(projectId); setLabelDraft(null); setHiddenDraft(null); setOrderDraft(null); setAnswersDraft(null); setCustomDraft(null); setNewAnswer(""); setNote(scope === "project" ? "Ce projet suit de nouveau le standard de l’agence (ou Calepin)." : "Standard Calepin rétabli pour ce champ."); } catch (reason) { setError(reason?.detail?.message || reason?.message || "Retour au Standard impossible."); } finally { setBusy(false); } };
   const [tested, setTested] = useState(false);
   const [tab, setTab] = useState("question");
-  const [data, setData] = useState(null), [error, setError] = useState("");
+  const [data, setData] = useState(null), [error, setError] = useState(""), [editing, setEditing] = useState(null);
   useEffect(() => { document.body.classList.add("inline-drawer-open"); return () => document.body.classList.remove("inline-drawer-open"); }, []);
+  const reloadRules = () => apiFetch("/feasibility-rules").then(setData).catch(() => {});
   useEffect(() => { apiFetch("/feasibility-rules").then(setData).catch((reason) => setError(reason?.detail?.message || reason?.message || "Règles indisponibles.")); }, []);
   const rules = useMemo(() => {
     if (!data) return { standard: [], agency: [], points: 0, components: 0, notice: 0 };
@@ -80,10 +82,11 @@ export function FeasibilityFieldDrawer({ fieldKey, definition, code = "", option
         {!data ? <p className="muted">Chargement des règles…</p> : <>
           <p style={{ margin: 0 }}><b>Cette réponse déclenche :</b> {plural(rules.points, "point à traiter", "points à traiter")} · {plural(rules.components, "poste d’estimation", "postes d’estimation")} · {plural(rules.notice, "bloc de Notice", "blocs de Notice")}</p>
           {rules.standard.length + rules.agency.length === 0 && <p className="muted" data-feas-field-no-rule>Aucune règle ne dépend de ce champ.</p>}
-          <ul style={{ margin: 0, paddingLeft: 18 }}>{rules.standard.map((item) => <li key={item.rule_id} data-feas-field-rule="standard">{item.name} <small className="muted">· {item.behaviour}</small></li>)}{rules.agency.map((rule) => <li key={rule.rule_key} data-feas-field-rule="agency">{rule.name} <small className="muted">· règle de votre agence</small></li>)}</ul>
+          <ul style={{ margin: 0, paddingLeft: 18 }}>{rules.standard.map((item) => <li key={item.rule_id} data-feas-field-rule="standard">{item.name} <small className="muted">· {item.behaviour}</small></li>)}{rules.agency.map((rule) => <li key={rule.rule_key} data-feas-field-rule="agency">{rule.name} <small className="muted">· règle de votre agence</small> {editableHere(rule, fieldKey) ? <button type="button" className="link-button" data-feas-field-edit-rule onClick={() => setEditing({ rule })}>Modifier ici</button> : <small className="muted" title="Cette règle combine plusieurs conditions ou remplace une règle du Standard : elle se modifie dans la Bibliothèque.">(dans la Bibliothèque)</small>}</li>)}</ul>
           <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}><button type="button" className="secondary" data-feas-field-open-rules onClick={library}>Voir / modifier les règles</button>
-            <button type="button" className="secondary" data-feas-field-new-rule onClick={newRule}>Ajouter une règle sur ce champ</button>
+            <button type="button" className="secondary" data-feas-field-new-rule onClick={() => setEditing({ rule: null })}>Ajouter une règle ici</button>
             <button type="button" className="secondary" data-feas-field-test disabled={!code} title={code ? undefined : "La valeur de ce champ n’est pas renseignée"} onClick={() => setTested(true)}>Tester sur ce projet</button></div>
+          {editing && <FieldRuleEditor key={editing.rule?.rule_key || "new"} fieldKey={fieldKey} code={code} rulesData={data} rule={editing.rule} onDone={reloadRules} onCancel={() => setEditing(null)} />}
           {tested && <section data-feas-field-test-result style={{ border: "1px solid #e2e6dd", borderRadius: 10, padding: 8 }}><b>Avec la valeur actuelle « {codeLabel(code)} »</b><ul style={{ margin: "4px 0", paddingLeft: 18 }}>{[...rules.standard, ...rules.agency].map((item) => { const state = appliesTo(item, fieldKey, code); return <li key={item.rule_id || item.rule_key} data-feas-field-test-row={state}>{item.name} — {state === "yes" ? "s’applique à ce projet" : state === "partial" ? "dépend aussi d’autres champs" : state === "no" ? "ne s’applique pas" : "à vérifier"}</li>; })}</ul><small className="muted">Rien n’est enregistré : c’est une lecture des règles actuelles sur ce projet.</small></section>}</>}</div>}
       {tab === "impact" && <div data-feas-field-impact><b>Impact de la modification</b>
         <ul style={{ margin: "4px 0", paddingLeft: 18 }}><li>{plural(rules.points, "point à traiter concerné", "points à traiter concernés")}</li><li>{plural(rules.components, "poste d’estimation concerné", "postes d’estimation concernés")}</li><li>{plural(rules.notice, "bloc de Notice concerné", "blocs de Notice concernés")}</li><li>projets existants : inchangés</li></ul></div>}
