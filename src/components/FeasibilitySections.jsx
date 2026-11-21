@@ -7,6 +7,8 @@ let cache = null, cacheProject = null, scopePref = "project";
 const BASE = "/feasibility-fields/section-config";
 const reload = (projectId) => apiFetch(`${BASE}${projectId ? `?cctp_id=${projectId}` : ""}`).then((data) => { cache = data; cacheProject = projectId || null; window.dispatchEvent(new CustomEvent("calepin:section-config")); return data; });
 export const reloadSectionConfig = reload;
+/** Portée choisie dans la barre des sections (« Ce projet » ou « Mon agence ») : le glisser-déposer des champs s'y applique aussi. */
+export const getSectionScope = () => scopePref;
 export function useSectionConfig(projectId) {
   const [data, setData] = useState(cacheProject === (projectId || null) ? cache : null);
   useEffect(() => {

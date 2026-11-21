@@ -20,6 +20,53 @@ export function useSectionLayouts(projectId) {
   return data;
 }
 
+// FEAS-SECTIONS-DND-001 : glisser-déposer des champs principaux. Poignée « ⋮⋮ » : déposer sur un autre champ de la même section = réordonner ; déposer sur une autre section = déplacer le champ.
+export const NATIVE_SECTION = { project_nature: "project", occupied_site: "project", building_type: "project", target_date: "project", programme_summary: "project", levels: "existing", existing_lift: "existing", soil_knowledge: "existing", structural_knowledge: "existing", asbestos_status: "existing" };
+const DRAG_TYPE = "text/calepin-field";
+const hasField = (event) => Array.from(event.dataTransfer?.types || []).includes(DRAG_TYPE);
+export const reloadSectionLayouts = reload;
+const writeError = (reason) => reason?.detail?.message || reason?.message || "Action impossible.";
+
+/** Réordonne les champs d'une section (même mécanisme que « Personnaliser cette section »). */
+async function reorderInSection({ dragged, target, sectionId, nativeOrder, layout, dnd }) {
+  const without = nativeOrder.filter((key) => key !== dragged), at = without.indexOf(target);
+  without.splice(at < 0 ? without.length : at, 0, dragged);
+  const full = [...without, ...(layout?.hidden || []).filter((key) => !without.includes(key))];
+  const scope = dnd.getScope();
+  await apiFetch(`/feasibility-fields/sections/${sectionId}${scope === "project" && dnd.projectId ? `?cctp_id=${dnd.projectId}` : ""}`, { method: "PUT", body: JSON.stringify({ hidden: layout?.hidden || [], order: full, required: layout?.required || [] }) });
+  await reload(dnd.projectId);
+}
+
+/** Affiche le champ dans une autre section (ou le remet dans sa section d'origine) en conservant tout le reste de sa personnalisation. */
+export async function moveFieldToSection({ key, targetSection, projectId, overrides, getScope, reloadOverrides }) {
+  if (!(overrides?.movable || []).includes(key)) throw new Error("Ce champ reste dans sa section.");
+  const base = overrides?.overrides?.[key] || {}, scope = getScope();
+  await apiFetch(`/feasibility-fields/${key}${scope === "project" && projectId ? `?cctp_id=${projectId}` : ""}`, { method: "PUT", body: JSON.stringify({ label: base.label || "", help: base.help || "", required: base.required ?? null, hidden: base.hidden || [], order: base.order || [], answers: base.answers || {}, custom: scope === "agency" ? (base.custom || []) : [], section: targetSection === NATIVE_SECTION[key] ? null : targetSection }) });
+  await reloadOverrides(projectId);
+}
+export const dragFieldKey = (event) => event.dataTransfer?.getData(DRAG_TYPE) || "";
+export const canDropField = hasField;
+
+function FieldDndSlot({ fieldKey, sectionId, nativeOrder, layout, dnd, children }) {
+  const [over, setOver] = useState(false), [error, setError] = useState("");
+  return <div className="canon-field-dnd" data-field-dnd={fieldKey} style={{ position: "relative", borderRadius: 8, outline: over ? "2px dashed #3d6b50" : "none", outlineOffset: 2 }}
+    onDragOver={(event) => { if (hasField(event)) { event.preventDefault(); setOver(true); } }} onDragLeave={() => setOver(false)}
+    onDrop={async (event) => {
+      if (!hasField(event)) return;
+      event.preventDefault(); event.stopPropagation(); setOver(false); setError("");
+      const dragged = dragFieldKey(event);
+      if (!dragged || dragged === fieldKey) return;
+      try {
+        if (NATIVE_SECTION[dragged] === sectionId && nativeOrder.includes(dragged)) await reorderInSection({ dragged, target: fieldKey, sectionId, nativeOrder, layout, dnd });
+        else await moveFieldToSection({ key: dragged, targetSection: sectionId, projectId: dnd.projectId, overrides: dnd.overrides, getScope: dnd.getScope, reloadOverrides: dnd.reloadOverrides });
+      } catch (reason) { setError(writeError(reason)); }
+    }}>
+    <span draggable="true" className="canon-field-handle" data-field-handle={fieldKey} title="Glisser pour réordonner ou déplacer vers une autre section" aria-label="Déplacer ce champ" onDragStart={(event) => { event.dataTransfer.setData(DRAG_TYPE, fieldKey); event.dataTransfer.effectAllowed = "move"; }} style={{ position: "absolute", left: -12, top: 2, cursor: "grab", fontSize: 13, lineHeight: 1, color: "#7a8a80", userSelect: "none" }}>⋮⋮</span>
+    {children}
+    {error && <small className="err" role="alert" style={{ display: "block" }}>{error}</small>}
+  </div>;
+}
+
 // FEAS-SECTIONS-MOVE-001 : un champ affiché dans une autre section est rendu par son composant d'origine (état, saisie, règles inchangés) mais placé, par un portail React,
 // dans l'emplacement « champs déplacés » de la section cible. Les emplacements s'enregistrent ici dès qu'ils sont montés.
 const movedSlots = {};
@@ -34,8 +81,13 @@ export function useMovedSlots() {
 
 /** Champs de la section dans l'ordre choisi, sans les champs masqués ; un champ « à renseigner » reçoit un astérisque. entries : [[clé, élément]].
  *  moves : { clé de champ: section cible } ; un champ déplacé vers une autre section (dont l'emplacement existe) est rendu dans cette section. */
-export function placeFields(data, sectionId, entries, moves = {}) {
+export function placeFields(data, sectionId, entries, moves = {}, dnd = null) {
   const layout = data?.layouts?.[sectionId];
+  const nativeOrder = (() => {
+    const keys = entries.map(([key]) => key).filter((key) => !(moves[key] && moves[key] !== sectionId && movedSlots[moves[key]])), known = (layout?.order || []).filter((key) => keys.includes(key));
+    return [...known, ...keys.filter((key) => !known.includes(key))].filter((key) => !(layout?.hidden || []).includes(key));
+  })();
+  const dndWrap = (key, element, section) => (dnd?.enabled ? <FieldDndSlot key={key} fieldKey={key} sectionId={section} nativeOrder={nativeOrder} layout={layout} dnd={dnd}>{element}</FieldDndSlot> : element);
   const decorate = (key, node) => {
     const required = (layout?.required || []).includes(key);
     if (!required) return cloneElementKeyed(key, node);
@@ -44,7 +96,7 @@ export function placeFields(data, sectionId, entries, moves = {}) {
   };
   const place = (key, node) => {
     const target = moves[key];
-    return target && target !== sectionId && movedSlots[target] ? createPortal(decorate(key, node), movedSlots[target], key) : decorate(key, node);
+    return target && target !== sectionId && movedSlots[target] ? createPortal(dndWrap(key, decorate(key, node), target), movedSlots[target], key) : dndWrap(key, decorate(key, node), sectionId);
   };
   if (!layout) return entries.map(([key, node]) => place(key, node));
   const keys = entries.map(([key]) => key), known = (layout.order || []).filter((key) => keys.includes(key)), order = [...known, ...keys.filter((key) => !known.includes(key))];
