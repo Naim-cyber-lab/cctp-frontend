@@ -110,7 +110,7 @@ export function FeasibilityCanonical({ id, editable, view, goTab, legacy, extraE
       <span className="canon-summary" data-canon-summary>{data.summary?.blockers ? `${data.summary.blockers} point(s) bloquant(s) pour l’export validé · ` : ""}{data.summary?.investigations_to_obtain || 0} investigation(s) à obtenir{data.summary?.retained_scenario ? ` · retenu : ${data.summary.retained_scenario.label}` : ""}</span></header>
     {error && <div className="err" role="alert" data-canon-error>{error}</div>}
     <Issues issues={issues} step={view} goTab={goTab} labels={labels} />
-    {view === "cadrage" && <><FeasFieldHost /><FeasSectionHost /><AdoptionNotice projectId={id} editable={editable} /><SectionsToolbar projectId={id} editable={editable} /><CadrageSections projectId={id} editable={editable} standard={{ project: [cadrageSummary.project, <CanonProject {...common} />], existing: [cadrageSummary.existing, <CanonDrivers {...common} />], sites: [cadrageSummary.sites, <CanonSites {...common} />], regulatory: [cadrageSummary.regulatory, <CanonRegulatory {...common} />], framework: [cadrageSummary.framework, <CanonFramework {...common} />] }} />{legacy?.renderExtras?.({ nature: state.project.project_nature, occupied: state.project.occupied_site, asbestos: state.project.cadrage_drivers?.asbestos_status })}</>}
+    {view === "cadrage" && <><FeasFieldHost /><FeasSectionHost /><RequiredBanner state={state} id={id} /><AdoptionNotice projectId={id} editable={editable} /><SectionsToolbar projectId={id} editable={editable} /><CadrageSections projectId={id} editable={editable} standard={{ project: [cadrageSummary.project, <CanonProject {...common} />], existing: [cadrageSummary.existing, <CanonDrivers {...common} />], sites: [cadrageSummary.sites, <CanonSites {...common} />], regulatory: [cadrageSummary.regulatory, <CanonRegulatory {...common} />], framework: [cadrageSummary.framework, <CanonFramework {...common} />] }} />{legacy?.renderExtras?.({ nature: state.project.project_nature, occupied: state.project.occupied_site, asbestos: state.project.cadrage_drivers?.asbestos_status })}</>}
     {view === "estimation" && <CanonEstimation {...common} extra={<details className="canon-card" data-canon-scenarios-details><summary>Scénarios et options</summary><CanonScenarios {...common} /></details>} />}
     {view === "points" && legacy && <PointsToTreat legacy={legacy} state={state} update={update} />}
     {view === "notice" && <NoticeScreen {...common} legacy={legacy} />}
@@ -184,6 +184,30 @@ function CanonDrivers({ state, update, editable, id }) {
 function FieldTitle({ ov, fieldKey, standard, id, type = "text" }) {
   const text = fieldLabel(ov, fieldKey, standard);
   return <>{text}<FeasFieldPencil fieldKey={fieldKey} label={text} type={type} options={[]} projectId={id} /></>;
+}
+
+/** FEAS-FIELDS-EDITABLE-001 : champs que l'agence a marqués « obligatoires » et qui ne sont pas encore renseignés (« Non connu à ce stade » compte comme à compléter). Rappel seulement : rien n'est bloqué. */
+const missingValue = (value) => value === null || value === undefined || value === "" || value === "UNKNOWN" || (Array.isArray(value) && value.length === 0);
+function requiredGetters(state) {
+  const p = state.project || {}, d = p.cadrage_drivers || {}, f = state.financial_framework || {}, r = state.site_and_regulatory || {};
+  return {
+    project_nature: p.project_nature, occupied_site: p.occupied_site, target_date: p.target_date, programme_summary: p.programme_summary, building_type: d.building_type, levels: d.levels,
+    existing_lift: d.existing_lift, soil_knowledge: d.soil_knowledge, structural_knowledge: d.structural_knowledge, asbestos_status: d.asbestos_status,
+    ...Object.fromEntries(AREAS.map(([k]) => [`area_${k}`, (d.areas || {})[k]])), ...Object.fromEntries(INTERVENTIONS.map(([k]) => [`intervention_${k}`, (d.interventions || {})[k]])),
+    budget_ceiling_eur: f.budget_ceiling_eur, budget_source: f.budget_ceiling_source_refs, funding_constraints: f.funding_constraints, framework_notes: f.notes,
+    ...Object.fromEntries(REGULATORY.map(([k]) => [k, r[k]])),
+  };
+}
+function RequiredBanner({ state, id }) {
+  const ov = useFeasOverrides(id);
+  const required = Object.entries(ov?.overrides || {}).filter(([, value]) => value?.required === true).map(([key]) => key);
+  if (!required.length) return null;
+  const values = requiredGetters(state);
+  const missing = required.filter((key) => key in values && missingValue(values[key]));
+  if (!missing.length) return null;
+  return <div data-required-banner role="status" style={{ border: "1px solid #e4d9b8", background: "#fbf6e6", borderRadius: 10, padding: "8px 12px", margin: "0 0 8px" }}>
+    <b>{missing.length} champ{missing.length > 1 ? "s" : ""} obligatoire{missing.length > 1 ? "s" : ""} à compléter :</b> {missing.map((key) => fieldLabel(ov, key, ov?.catalog?.[key]?.label || key)).join(", ")}.
+    <small className="muted" style={{ display: "block" }}>Rappel de votre agence : rien n’est bloqué. « Non connu à ce stade » compte comme à compléter.</small></div>;
 }
 
 function CanonSites({ state, update, editable, enums, labels, id }) {
