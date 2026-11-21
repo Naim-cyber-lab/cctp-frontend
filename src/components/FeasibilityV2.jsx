@@ -59,8 +59,11 @@ export function Analyse({ data, id, editable, run, goTab, onData, register }) {
           <div className="feas-issue-main">
             <div className="feas-issue-head"><b data-issue-title>{issue.title}</b><span className={`feas-badge st-${issue.stateKey}`} data-issue-state-label>{issue.stateLabel}</span>{issue.important && issue.stateKey !== "DONE" && <small className="feas-important" data-issue-important>Important</small>}</div>
             <dl className="feas-why">
-              <dt>Pourquoi ce point ?</dt><dd data-issue-why>{issue.why}{issue.trigger.length > 0 && <ul className="feas-trigger" data-issue-trigger>{issue.trigger.map((item) => <li key={item.key}>{item.label} = {item.value}</li>)}</ul>}
-                <small data-issue-rule>Règle automatique « {issue.triggerRuleId} »{issue.documentIds.length ? ` · ${issue.documentIds.length} document${issue.documentIds.length > 1 ? "s" : ""} lié${issue.documentIds.length > 1 ? "s" : ""} à cet axe` : ""}</small></dd>
+              <dt>Pourquoi faut-il traiter ce point ?</dt><dd data-issue-why>{issue.why}
+                {issue.documentIds.length > 0 && <small style={{ display: "block" }}>{issue.documentIds.length} document{issue.documentIds.length > 1 ? "s" : ""} lié{issue.documentIds.length > 1 ? "s" : ""} à cet axe</small>}
+                <details data-issue-technical><summary className="muted">Détails techniques</summary>
+                  {issue.trigger.length > 0 && <ul className="feas-trigger" data-issue-trigger>{issue.trigger.map((item) => <li key={item.key}>{item.label} = {item.value}</li>)}</ul>}
+                  <small data-issue-rule>Règle déclenchée : « {issue.triggerRuleId} »</small></details></dd>
               <dt>Impact potentiel</dt><dd data-issue-impact>{issue.impact}</dd>
             </dl>
             {issue.stateKey === "DONE" || issue.stateKey === "RESERVED" || issue.stateKey === "PLANNED" ? <small className="feas-issue-state" data-issue-resolution>{issue.auto ? "Traité automatiquement : les données du projet ont été mises à jour." : `${issue.resolutionNote || issue.stateLabel}${issue.decidedBy ? ` — décision du MOE (${issue.decidedBy}${issue.resolvedAt ? `, ${new Date(issue.resolvedAt).toLocaleDateString("fr-FR")}` : ""})` : ""}`}</small> : issue.resolutionNote ? <small className="feas-issue-state" data-issue-comment>{issue.resolutionNote}</small> : null}

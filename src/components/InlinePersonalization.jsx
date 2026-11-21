@@ -112,6 +112,14 @@ function DocsWrap({ compact, children }) {
 }
 /** DPGF-EDIT-UX-001/002/003 : panneau d'une ligne DPGF en langage métier. Trois questions : qu'est-ce que c'est ? pourquoi est-ce dans ma DPGF ? comment la chiffrer ?
  *  Le vocabulaire du moteur (ACCESSORY, ACC-05, « Traitement économique »…) n'apparaît que dans les détails techniques repliés. Mêmes options et mêmes API qu'avant. */
+// PLANNING-TASK-GRANULARITY : niveau de découpage des tâches, en langage métier (les valeurs envoyées au moteur ne changent pas).
+const TASK_CHOICES = {
+  ONCE_PER_PROJECT: ["Regrouper en une seule tâche", "Une seule tâche regroupant tous les éléments correspondants."],
+  ONCE_PER_FAMILY: ["Une tâche par famille d’ouvrage", "Les ouvrages d’une même famille sont regroupés (cloisons, doublages, plafonds…)."],
+  ONCE_PER_WORK: ["Une tâche par ouvrage", "Une tâche distincte pour chaque ouvrage identifié dans le CCTP."],
+  ONCE_PER_LOCATION: ["Une tâche par localisation", "Des tâches séparées selon les zones du projet (RDC, R+1…), si des localisations sont disponibles."],
+  ONCE_PER_DPGF_LINE: ["Une tâche par ligne DPGF", "Une tâche pour chaque ligne DPGF correspondante."],
+};
 const DPGF_CHOICES = {
   INCLUDE_IN_MAIN: ["Incluse dans l’ouvrage principal", "Le prix de cette prestation est compris dans le prix de l’ouvrage auquel elle est associée."],
   CREATE_MAIN_LINE: ["Ligne séparée dans la DPGF", "Une ligne spécifique est créée, avec sa propre quantité et son propre prix."],
@@ -171,7 +179,7 @@ export function InlinePersonalizationDrawer({ target, onClose, onViewCctp }) {
   const needsText = info?.textInput?.modes?.includes(choice);
   const change = { projectId: target.projectId, entityId, choice, lineKey: entityId, treatment: choice, text: needsText ? text : "" };
   const canEdit = info?.permissions?.canEdit;
-  const isQuestion = target.entityType === "question", isDpgf = target.entityType === "dpgf_line";
+  const isQuestion = target.entityType === "question", isDpgf = target.entityType === "dpgf_line", isTask = target.entityType === "planning_task";
   useEffect(() => { document.body.classList.add("inline-drawer-open"); return () => document.body.classList.remove("inline-drawer-open"); }, []);   // CCTP-QEDIT-021 : l'Assistant ne recouvre plus le drawer
   return <aside className="inline-drawer" role="dialog" aria-label="Personnalisation" data-inline-drawer style={{ position: "fixed", top: 0, right: 0, bottom: 0, width: "min(460px, 100vw)", background: "var(--paper, #fff)", boxShadow: "-4px 0 24px rgba(0,0,0,.18)", padding: 16, overflowY: "auto", zIndex: 60, display: "grid", gap: 10, alignContent: "start" }}>
     <header style={{ display: "flex", justifyContent: "space-between", alignItems: "start", gap: 8 }}>
@@ -182,25 +190,28 @@ export function InlinePersonalizationDrawer({ target, onClose, onViewCctp }) {
     {info && <>
       {isDpgf && <DpgfLineBody info={info} choice={choice} canEdit={canEdit} target={target} onChoose={(value) => { setChoice(value); setPreview(null); setSaved(null); }} />}
       {!isDpgf && <DocsWrap compact={isQuestion}>
-      <section data-inline-current><b>Élément actuel</b><dl style={{ margin: "4px 0", display: "grid", gridTemplateColumns: "auto 1fr", gap: "2px 12px" }}>{info.current.map((row) => <Fragment key={row.label}><dt className="muted">{row.label}</dt><dd style={{ margin: 0 }}>{row.value}</dd></Fragment>)}</dl></section>
-      <section data-inline-why><b>Pourquoi Calepin fait cela ?</b><p style={{ margin: "4px 0" }}>{info.why.text}</p>
-        {info.why.rule && <small className="muted">Règle de génération : {info.why.rule}</small>}
-        {onViewCctp && <div><button type="button" className="link-button" data-inline-view-cctp onClick={onViewCctp}>Voir dans le CCTP</button></div>}</section>
-      <section data-inline-standard><b>STANDARD CALEPIN</b><p style={{ margin: "4px 0" }}>{info.standard.text}</p></section>
-      <section data-inline-agency><b>VERSION DE MON AGENCE</b>
-        {info.agency ? <p style={{ margin: "4px 0" }}>{info.agency.name} — {info.agency.effectLabel} · {info.agency.status === "PUBLISHED" ? "publiée" : "brouillon"} (version {info.agency.version})</p> : <p className="muted" style={{ margin: "4px 0" }}>Aucune personnalisation : le Standard s’applique.</p>}</section>
+      <section data-inline-current className="inline-summary" style={{ border: "1px solid #dde5df", borderRadius: 10, padding: "8px 12px", background: "#f8faf7" }}><b>Fonctionnement actuel</b><dl style={{ margin: "6px 0", display: "grid", gridTemplateColumns: "auto 1fr", gap: "2px 12px" }}>{info.current.map((row) => <Fragment key={row.label}><dt className="muted">{row.label}</dt><dd style={{ margin: 0 }}>{row.value}</dd></Fragment>)}</dl>
+        <div data-inline-standard style={{ marginTop: 4 }}><small className="muted">Standard Calepin</small><div>{info.standard.text}</div></div>
+        <div data-inline-agency style={{ marginTop: 4 }}><small className="muted">Mon agence</small>
+          {info.agency ? <div>{info.agency.name} — {info.agency.effectLabel} · {info.agency.status === "PUBLISHED" ? "publiée" : "brouillon"} (version {info.agency.version})</div> : <div className="muted">Aucune personnalisation : le Standard s’applique.</div>}</div></section>
+      <section data-inline-why><b>{target.entityType === "planning_task" ? "Pourquoi cette tâche existe ?" : "Pourquoi Calepin fait cela ?"}</b><p style={{ margin: "4px 0" }}>{info.why.text}</p>
+        {onViewCctp && <div><button type="button" className="link-button" data-inline-view-cctp onClick={onViewCctp}>Voir dans le CCTP</button></div>}
+        {info.why.rule && <details data-inline-technical><summary className="muted">Détails techniques</summary><small className="muted">Règle de génération : {info.why.rule}</small></details>}</section>
       {info.links && <section data-inline-links><b>Que voulez-vous personnaliser ?</b><ul style={{ margin: "4px 0", paddingLeft: 0, listStyle: "none", display: "grid", gap: 6 }}>{info.links.map((link) => <li key={link.label}><button type="button" className="secondary" data-inline-link={link.label} onClick={() => openLibraryAt(target.projectId, { ...link.target, label: link.label })}>{link.label}</button> <small className="muted">{link.hint}</small></li>)}</ul></section>}
       {isQuestion && <p className="muted" data-inline-scope style={{ margin: 0 }}>{info.scopeNote}</p>}
       {isQuestion && <button type="button" className="link-button" data-inline-library onClick={() => openLibraryAt(target.projectId, info.libraryTarget)}>Voir dans la Bibliothèque</button>}
       </DocsWrap>}
       {canEdit && target.entityType === "question" && <QuestionEditor questionId={target.entityId} info={info} onClose={onClose} />}
-      {canEdit && target.entityType !== "question" && !isDpgf && <section data-inline-options><b>{info.choiceLabel || "Que doit faire Calepin pour cet élément ?"}</b>
-        {info.options.map((o) => <label key={o.value} className="inline-check" style={{ display: "block" }}><input type="radio" name="inline-treatment" data-inline-option={o.value} checked={choice === o.value} onChange={() => { setChoice(o.value); setPreview(null); setSaved(null); }} /> {o.label}{o.current ? " (actuel)" : ""}</label>)}</section>}
+      {canEdit && target.entityType !== "question" && !isDpgf && <section data-inline-options><b>{isTask ? "Comment créer les tâches de planning pour cet élément ?" : info.choiceLabel || "Que doit faire Calepin pour cet élément ?"}</b>
+        {isTask && <p className="muted" style={{ margin: "2px 0 6px" }}>Choisissez le niveau de détail utilisé par Calepin lorsqu’il génère automatiquement les tâches à partir du CCTP ou de la DPGF.</p>}
+        {isTask && <p data-inline-perimeter style={{ margin: "0 0 6px" }}><small className="muted">Cette règle concerne :</small> <b>{info.title}</b></p>}
+        {info.options.map((o) => { const task = isTask ? TASK_CHOICES[o.value] : null; return <label key={o.value} className="inline-check" style={{ display: "block", border: "1px solid #dde5df", borderRadius: 8, padding: "6px 10px", marginBottom: 6, background: choice === o.value ? "#eef5f0" : "#fff" }}><input type="radio" name="inline-treatment" data-inline-option={o.value} checked={choice === o.value} onChange={() => { setChoice(o.value); setPreview(null); setSaved(null); }} /> <b>{task ? task[0] : o.label}</b>{o.current ? " (actuel)" : ""}{task && <small className="muted" style={{ display: "block", marginLeft: 22 }}>{task[1]}</small>}</label>; })}</section>}
       {canEdit && target.entityType !== "question" && info.textInput && needsText && <label data-inline-text style={{ display: "grid", gap: 4 }}>{info.textInput.label}<textarea rows={6} value={text} onChange={(e) => { setText(e.target.value); setPreview(null); setSaved(null); }} data-inline-text-input /></label>}
       {preview && <section data-inline-impact><b>Impact sur ce projet</b>
         <p style={{ margin: "4px 0" }}><b>AVANT</b> : {preview.before.join(" · ") || "—"}</p><p style={{ margin: "4px 0" }}><b>APRÈS</b> : {preview.after.join(" · ") || "—"}</p>
         <small className="muted">{preview.changed ? "Cette personnalisation changerait ce projet si vous l’appliquiez." : "Aucun changement sur ce projet."} {preview.note}</small></section>}
       {saved && <p className="ok" role="status" data-inline-saved>{saved.note}</p>}
+      {isTask && <section data-inline-task-scope style={{ border: "1px solid #dde5df", borderRadius: 10, padding: "8px 12px" }}><b>Appliquer à : Mon agence</b><p className="muted" style={{ margin: "2px 0 0" }}>Cette règle sera utilisée pour les futurs projets. Les tâches déjà présentes dans ce projet ne seront pas modifiées automatiquement : utilisez « Tester sur ce projet » pour voir ce que changerait ce choix.</p></section>}
       {!isQuestion && !isDpgf && <><p className="muted" data-inline-scope style={{ margin: 0 }}>{info.scopeNote}</p>
       <p className="muted" data-inline-price style={{ margin: 0 }}>{info.price?.note}</p>
       {info.note && <p className="muted" data-inline-note style={{ margin: 0 }}>{info.note}</p>}</>}

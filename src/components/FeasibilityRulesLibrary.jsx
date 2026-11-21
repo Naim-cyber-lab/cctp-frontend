@@ -244,6 +244,7 @@ export function WhyPoint({ id, ruleId }) {
   const [why, setWhy] = useState(null);
   const [open, setOpen] = useState(false);
   const toggle = async () => { setOpen(!open); if (!why) { try { setWhy(await apiFetch(`/cctps/${id}/feasibility/canonical/why?rule_id=${encodeURIComponent(ruleId)}`)); } catch { setWhy({ because: "Selon le cadrage.", name: "", origin: "UNKNOWN", actions: [] }); } } };
-  return <span data-why-point><button type="button" className="link-button" data-why-point-toggle aria-expanded={open} onClick={toggle}>Pourquoi ce point ?</button>
-    {open && why && <small className="muted" data-why-point-text style={{ display: "block" }}>{why.origin === "AGENCY" ? "Règle de votre agence" : "Règle Calepin"}{why.name ? ` — ${why.name}` : ""}. {why.because}</small>}</span>;
+  return <span data-why-point><button type="button" className="link-button" data-why-point-toggle aria-expanded={open} onClick={toggle}>Pourquoi faut-il traiter ce point ?</button>
+    {open && why && <small className="muted" data-why-point-text style={{ display: "block" }}>{why.because}
+      <details data-why-point-technical><summary>Détails techniques</summary>{why.origin === "AGENCY" ? "Règle de votre agence" : "Règle Calepin"}{why.name ? ` — ${why.name}` : ""}</details></small>}</span>;
 }
