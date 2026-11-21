@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Download, Eye, Info, Pencil } from "lucide-react";
+import { Download, Eye, Info } from "lucide-react";
 import { apiFetch, downloadCanonicalNotice } from "../api/client";
 import { PointsToTreat } from "./FeasibilityPoints";
 import { InlinePersonalizationTrigger } from "./InlinePersonalization";
@@ -460,7 +460,8 @@ function NoticeBlocks({ blocks }) {
 
 /** Écran Notice : un livrable, pas un outil de debug. En-tête (Aperçu / Exporter), UNE carte « Décision du MOE », puis le document lui-même (six sections, annexes repliées) tenu à jour automatiquement. */
 function NoticeScreen({ id, state, update, editable, enums, labels, issues, legacy }) {
-  const [result, setResult] = useState(null), [blocked, setBlocked] = useState(null), [error, setError] = useState(""), [editing, setEditing] = useState(false), [sources, setSources] = useState(false), [drafts, setDrafts] = useState({});
+  const [result, setResult] = useState(null), [blocked, setBlocked] = useState(null), [error, setError] = useState(""), [sources, setSources] = useState(false), [active, setActive] = useState(null), [saveState, setSaveState] = useState("");
+  const activeRef = useRef(null); activeRef.current = active;
   const [moaPreview, setMoaPreview] = useState(false);
   const doc = useRef(null);
   const load = async (mode = "DRAFT") => {
@@ -488,27 +489,46 @@ function NoticeScreen({ id, state, update, editable, enums, labels, issues, lega
     document.addEventListener("mousedown", onDown); document.addEventListener("keydown", onKey);
     return () => { document.removeEventListener("mousedown", onDown); document.removeEventListener("keydown", onKey); };
   }, []);
-  const saveSection = async (sectionId, text) => { try { await apiFetch(`/cctps/${id}/feasibility/canonical/notice/sections/${sectionId}`, { method: "PUT", body: JSON.stringify({ text }) }); await load("DRAFT"); setDrafts((d) => { const next = { ...d }; delete next[sectionId]; return next; }); } catch (e) { setError(errorText(e)); } };
+  const saveSection = async (sectionId, text) => { try { await apiFetch(`/cctps/${id}/feasibility/canonical/notice/sections/${sectionId}`, { method: "PUT", body: JSON.stringify({ text }) }); await load("DRAFT"); } catch (e) { setError(errorText(e)); } };
   const reviewSection = async (sectionId, action) => { try { await apiFetch(`/cctps/${id}/feasibility/canonical/notice/sections/${sectionId}/review`, { method: "POST", body: JSON.stringify({ action }) }); await load("DRAFT"); } catch (e) { setError(errorText(e)); } };
   const flat = (section) => section.blocks.flatMap((block) => (block.type === "table" ? [...(block.title ? [block.title] : []), ...block.rows.map((row) => `• ${row.join(" — ")}`)] : block.type === "list" ? [...(block.title ? [block.title] : []), ...block.items.map((item) => `• ${item}`)] : [block.text || ""])).join("\n");
-  const Section = ({ section, number }) => <section className="notice-section" data-canon-notice-section={section.id} data-notice-edited={section.edited ? "true" : undefined}>
+  // Édition directe : un clic dans un paragraphe le rend modifiable ; enregistrement automatique après une courte pause et à la sortie du champ.
+  const canEdit = editable && !moaPreview;
+  const saveTimer = useRef(null);
+  const persist = async (sectionId, text) => {
+    setSaveState("saving");
+    try { await apiFetch(`/cctps/${id}/feasibility/canonical/notice/sections/${sectionId}`, { method: "PUT", body: JSON.stringify({ text }) }); await load("DRAFT"); setSaveState("saved"); setError(""); }
+    catch (e) { setSaveState("error"); setError(`${errorText(e)} Votre texte est conservé : modifiez-le à nouveau pour réessayer.`); }
+  };
+  const startSection = (sectionId, text) => setActive({ id: sectionId, text, base: text });
+  const typeSection = (sectionId, text) => {
+    setActive((current) => ({ ...current, text }));
+    window.clearTimeout(saveTimer.current);
+    setSaveState("pending");
+    saveTimer.current = window.setTimeout(() => persist(sectionId, text), 1200);
+  };
+  const leaveSection = async (sectionId) => {
+    window.clearTimeout(saveTimer.current);
+    const current = activeRef.current;
+    if (current && current.id === sectionId && current.text !== current.base) await persist(sectionId, current.text);
+    setActive((now) => (now?.id === sectionId ? null : now));
+  };
+  const Section = ({ section, number }) => <section key={section.id} className="notice-section" data-canon-notice-section={section.id} data-notice-edited={section.edited ? "true" : undefined}>
     <h3>{number}{section.title}{section.edited && <small className="muted"> · texte modifié</small>}{!moaPreview && section.status && <span className={`notice-state state-${section.status}`} data-notice-state={section.status}>{({ TO_REVIEW: "À vérifier", EDITED: "Modifié", VALIDATED: "Validé", SOURCE_CHANGED: "Source modifiée" })[section.status]}</span>}</h3>
     {!moaPreview && section.source_changed && <div className="notice-source-changed" role="alert" data-notice-source-changed><b>⚠ Les données sources de ce paragraphe ont changé.</b>
       {section.proposal && <div className="notice-compare" data-notice-compare><div><small>Version actuelle</small><pre>{section.override ?? "(texte généré précédent)"}</pre></div><div><small>Nouvelle proposition Calepin</small><pre>{section.proposal}</pre></div></div>}
       {editable && <div className="notice-source-actions"><button type="button" className="secondary" data-notice-keep onClick={() => reviewSection(section.id, "keep")}>Conserver mon texte</button><button type="button" className="secondary" data-notice-update onClick={() => saveSection(section.id, "")}>Mettre à jour avec la proposition</button></div>}</div>}
-    {editing && drafts[section.id] !== undefined ? <div className="notice-edit"><textarea rows={Math.max(4, drafts[section.id].split("\n").length + 1)} value={drafts[section.id]} aria-label={`Texte de la section ${section.title}`} onChange={(e) => setDrafts({ ...drafts, [section.id]: e.target.value })} />
-        <span><button type="button" className="secondary" data-notice-save-section onClick={() => saveSection(section.id, drafts[section.id])}>Enregistrer</button> <button type="button" className="link-button" onClick={() => setDrafts((d) => { const next = { ...d }; delete next[section.id]; return next; })}>Annuler</button>{section.edited && <> <button type="button" className="link-button" data-notice-reset-section onClick={() => saveSection(section.id, "")}>Rétablir le texte généré</button></>}</span></div>
-      : section.edited ? <p className="notice-override" data-notice-override>{section.override}</p> : <NoticeBlocks blocks={section.blocks} />}
+    {active?.id === section.id ? <div className="notice-edit" data-notice-inline-edit><textarea autoFocus className="notice-inline-textarea" rows={Math.max(4, active.text.split("\n").length + 1)} value={active.text} aria-label={`Texte de la section ${section.title}`} onChange={(e) => typeSection(section.id, e.target.value)} onBlur={() => leaveSection(section.id)} /></div>
+      : <div className={canEdit ? "notice-live" : undefined} data-notice-live={canEdit ? "true" : undefined} title={canEdit ? "Cliquez pour modifier ce texte" : undefined} onClick={canEdit ? () => startSection(section.id, section.override ?? flat(section)) : undefined}>{section.edited ? <p className="notice-override" data-notice-override>{section.override}</p> : <NoticeBlocks blocks={section.blocks} />}</div>}
     {sources && !moaPreview && (section.sources || []).length > 0 && <aside className="notice-sources" data-notice-section-sources><b>Sources</b><ul>{section.sources.map((s, k) => <li key={k}>{s}</li>)}</ul></aside>}
-    {editing && editable && !moaPreview && !section.source_changed && <button type="button" className="link-button" data-notice-validate onClick={() => reviewSection(section.id, section.status === "VALIDATED" ? "unvalidate" : "validate")}>{section.status === "VALIDATED" ? "Retirer la validation" : "Marquer comme validé"}</button>}
-    {editing && !moaPreview && (section.history || []).length > 0 && <details className="notice-history" data-notice-history><summary>Versions précédentes ({section.history.length})</summary><ul>{[...section.history].reverse().map((h, k) => <li key={k}><small>{h.by} · {String(h.at).slice(0, 16).replace("T", " ")}</small><pre>{h.text}</pre>{editable && <button type="button" className="link-button" onClick={() => saveSection(section.id, h.text)}>Restaurer cette version</button>}</li>)}</ul></details>}
-    {section.edited && editing && editable && <button type="button" className="link-button" data-notice-restore onClick={() => setDrafts({ ...drafts, [section.id]: "" })}>Restaurer la proposition Calepin</button>}
-    {editing && editable && drafts[section.id] === undefined && <button type="button" className="notice-pencil" data-notice-edit-section aria-label={`Modifier la section ${section.title}`} title="Modifier ce passage" onClick={() => setDrafts({ ...drafts, [section.id]: section.override ?? flat(section) })}>✎</button>}
+    {canEdit && !section.source_changed && <button type="button" className="link-button" data-notice-validate onClick={() => reviewSection(section.id, section.status === "VALIDATED" ? "unvalidate" : "validate")}>{section.status === "VALIDATED" ? "Retirer la validation" : "Marquer comme validé"}</button>}
+    {canEdit && (section.history || []).length > 0 &&<details className="notice-history" data-notice-history><summary>Versions précédentes ({section.history.length})</summary><ul>{[...section.history].reverse().map((h, k) => <li key={k}><small>{h.by} · {String(h.at).slice(0, 16).replace("T", " ")}</small><pre>{h.text}</pre>{editable && <button type="button" className="link-button" onClick={() => saveSection(section.id, h.text)}>Restaurer cette version</button>}</li>)}</ul></details>}
+    {section.edited && canEdit && <button type="button" className="link-button" data-notice-restore data-notice-reset-section onClick={() => persist(section.id, "")}>Restaurer la proposition Calepin</button>}
   </section>;
   return <div className="notice-screen" data-notice-screen>
     <header className="notice-head"><div><h2>Notice de faisabilité</h2><p className="muted">Synthèse de l’étude initiale du projet.</p></div>
       <div className="notice-actions" data-notice-actions>
-        <button type="button" className="secondary notice-btn" data-notice-preview aria-pressed={moaPreview} onClick={() => { setMoaPreview(!moaPreview); setEditing(false); doc.current?.scrollIntoView({ behavior: "smooth", block: "start" }); }}><Eye size={16} aria-hidden="true" /> {moaPreview ? "Retour à l’édition" : "Aperçu MOA"}</button>
+        <button type="button" className="secondary notice-btn" data-notice-preview aria-pressed={moaPreview} onClick={() => { setMoaPreview(!moaPreview); setActive(null); doc.current?.scrollIntoView({ behavior: "smooth", block: "start" }); }}><Eye size={16} aria-hidden="true" /> {moaPreview ? "Retour à l’édition" : "Aperçu MOA"}</button>
         <details className="row-menu notice-export" data-notice-export-menu ref={exportMenu}><summary className="primary notice-btn" role="button" aria-haspopup="menu"><Download size={16} aria-hidden="true" /> Exporter <span aria-hidden="true">▾</span></summary><div className="row-menu-list" role="menu">
           <button type="button" role="menuitem" data-notice-export="docx" onClick={() => exportAs("docx")}>Exporter Word</button>
           <button type="button" role="menuitem" data-notice-export="pdf" onClick={() => exportAs("pdf")}>Exporter PDF</button>
@@ -527,14 +547,14 @@ function NoticeScreen({ id, state, update, editable, enums, labels, issues, lega
     <div ref={doc} className="notice-doc-wrap" data-feasibility-panel="notice" data-notice-status={notice ? "UP_TO_DATE" : "LOADING"}>
       {!notice ? <p className="muted" data-notice-loading>Préparation de la notice…</p> : <article className="canon-notice" data-canon-notice-document data-canon-notice data-mode={notice.mode}>
         {!moaPreview && <div className="notice-toolbar"><span className="notice-uptodate" data-notice-uptodate>✓ Notice à jour</span>
-          <span className="notice-tools">{editable && <button type="button" className="primary notice-btn" data-notice-edit-toggle aria-pressed={editing} onClick={() => setEditing(!editing)}><Pencil size={15} aria-hidden="true" /> {editing ? "Terminer la modification" : "Modifier la Notice"}</button>}
+          <span className="notice-tools">{canEdit && <span className="notice-savestate" role="status" data-notice-save-state={saveState || "idle"}>{saveState === "saving" || saveState === "pending" ? "Enregistrement…" : saveState === "saved" ? "✓ Enregistré" : saveState === "error" ? "⚠ Non enregistré" : "Cliquez dans le texte pour le modifier"}</span>}
             <button type="button" className="secondary notice-btn" data-notice-sources-toggle aria-pressed={sources} onClick={() => setSources(!sources)}><Info size={15} aria-hidden="true" /> {sources ? "Masquer les sources" : "Voir les sources"}</button></span></div>}
         <h4>{notice.title}</h4>
         {!moaPreview && notice.draft_notice && <p className="canon-draft" data-canon-draft-banner>{notice.draft_notice}</p>}
         {(notice.key_figures || []).length > 0 && <dl className="feas-keyfigures notice-figures" data-notice-keyfigures>{notice.key_figures.map((f) => <div key={f.label}><dd>{f.value}</dd><dt>{f.label}</dt></div>)}</dl>}
-        {!moaPreview && notice.readiness && <details className={`notice-readiness ${notice.readiness.ready ? "ready" : ""}`} data-notice-readiness open={editing}><summary><b>{notice.readiness.ready ? "✓ Notice prête à être envoyée au MOA" : `Notice à finaliser avant envoi · ${notice.readiness.score} critères remplis`}</b></summary><ul>{notice.readiness.items.map((item, k) => <li key={k} className={item.ok ? "ok" : "todo"}>{item.ok ? "✓" : "○"} {item.label}</li>)}</ul></details>}
-        {notice.sections.map((section, index) => <Section key={section.id} section={section} number={`${index + 1}. `} />)}
-        {!moaPreview && (notice.annexes || []).length > 0 && <details className="canon-annexes" data-canon-notice-annexes open={sources}><summary>Annexes et traçabilité ({notice.annexes.length})</summary>{notice.annexes.map((section, index) => <Section key={section.id} section={section} number={`Annexe ${"ABCDEFGH"[index]}. `} />)}</details>}
+        {!moaPreview && notice.readiness && <details className={`notice-readiness ${notice.readiness.ready ? "ready" : ""}`} data-notice-readiness><summary><b>{notice.readiness.ready ? "✓ Notice prête à être envoyée au MOA" : `Notice à finaliser avant envoi · ${notice.readiness.score} critères remplis`}</b></summary><ul>{notice.readiness.items.map((item, k) => <li key={k} className={item.ok ? "ok" : "todo"}>{item.ok ? "✓" : "○"} {item.label}</li>)}</ul></details>}
+        {notice.sections.map((section, index) => Section({ section, number: `${index + 1}. ` }))}
+        {!moaPreview && (notice.annexes || []).length > 0 && <details className="canon-annexes" data-canon-notice-annexes open={sources}><summary>Annexes et traçabilité ({notice.annexes.length})</summary>{notice.annexes.map((section, index) => Section({ section, number: `Annexe ${"ABCDEFGH"[index]}. ` }))}</details>}
         {!moaPreview && notice.reserves.length > 0 && <section data-canon-notice-reserves><h5>Réserves</h5><ul>{notice.reserves.map((r, n) => <li key={n}>{r.message}</li>)}</ul></section>}</article>}
     </div>
   </div>;
