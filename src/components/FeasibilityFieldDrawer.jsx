@@ -65,6 +65,23 @@ export function FeasibilityFieldDrawer({ fieldKey, definition, code = "", option
     return { standard, agency, points, components, notice };
   }, [data, fieldKey]);
   const plural = (n, one, many) => `${n} ${n > 1 ? many : one}`;
+  const componentLabel = (id) => data?.vocabulary?.components?.find((c) => c.id === id)?.label || id;
+  /** Impacts affichés comme objets explicites : ceux des règles de l'agence (modifiables ici) et ceux du Standard (lecture seule). */
+  const impacts = useMemo(() => [
+    ...rules.standard.map((item) => ({ kind: item.kind === "COMPONENT" ? "estimation" : "point", label: item.name, rule: null })),
+    ...rules.agency.flatMap((rule) => [...(rule.actions || []).map((action, index) => ({ kind: action.type === "ADD_COMPONENT" ? "estimation" : "point", label: action.type === "ADD_COMPONENT" ? componentLabel(action.component_id) : action.label, rule, actionIndex: index, removable: true })), ...((rule.notice_wording || "").trim() ? [{ kind: "notice", label: rule.notice_wording.trim(), rule, notice: true, removable: true }] : [])]),
+  ], [rules, data]); // eslint-disable-line react-hooks/exhaustive-deps
+  const removeImpact = async (item) => {
+    if (!window.confirm(`Supprimer cet impact de la règle « ${item.rule.name} » ?${item.rule.status === "PUBLISHED" ? "\nLa règle sera republiée pour les nouveaux projets de l’agence." : ""}`)) return;
+    const remaining = (item.rule.actions || []).filter((_, index) => index !== item.actionIndex), wording = item.notice ? "" : item.rule.notice_wording || "";
+    if (!remaining.length && !wording.trim()) { setError("Une règle doit garder au moins une conséquence : supprimez la règle dans la Bibliothèque, ou ajoutez un autre impact d’abord."); return; }
+    setBusy(true); setError("");
+    try {
+      const saved = await apiFetch("/feasibility-rules", { method: "PUT", body: JSON.stringify({ ...item.rule, actions: remaining, notice_wording: wording }) });
+      if (item.rule.status === "PUBLISHED") await apiFetch(`/feasibility-rules/${saved.rule_key}/publish`, { method: "POST", body: JSON.stringify({ propose_existing: false }) });
+      await reloadRules(); setNote("Impact supprimé.");
+    } catch (reason) { setError(reason?.detail?.message || reason?.message || "Suppression impossible."); } finally { setBusy(false); }
+  };
   const tabButton = (id, name) => <button key={id} type="button" role="tab" aria-selected={tab === id} className={tab === id ? "primary" : "secondary"} data-feas-field-tab={id} onClick={() => setTab(id)} style={{ padding: "5px 10px" }}>{name}</button>;
   const newRule = () => { try { sessionStorage.setItem("calepin.feasRulePreset", JSON.stringify({ field: fieldKey, code, label: definition.label })); } catch { /* stockage indisponible */ } library(); };
   const library = () => { onClose(); openLibraryAt(projectId, { category: "faisabilite", section: "feasrules", label: "Bibliothèque › Faisabilité › Règles de faisabilité" }); };
@@ -89,8 +106,17 @@ export function FeasibilityFieldDrawer({ fieldKey, definition, code = "", option
             <button type="button" className="secondary" data-feas-field-test disabled={!code} title={code ? undefined : "La valeur de ce champ n’est pas renseignée"} onClick={() => setTested(true)}>Tester sur ce projet</button></div>
           {editing && <FieldRuleEditor key={editing.rule?.rule_key || "new"} fieldKey={fieldKey} code={code} rulesData={data} rule={editing.rule} onDone={reloadRules} onCancel={() => setEditing(null)} />}
           {tested && <section data-feas-field-test-result style={{ border: "1px solid #e2e6dd", borderRadius: 10, padding: 8 }}><b>Avec la valeur actuelle « {codeLabel(code)} »</b><ul style={{ margin: "4px 0", paddingLeft: 18 }}>{[...rules.standard, ...rules.agency].map((item) => { const state = appliesTo(item, fieldKey, code); return <li key={item.rule_id || item.rule_key} data-feas-field-test-row={state}>{item.name} — {state === "yes" ? "s’applique à ce projet" : state === "partial" ? "dépend aussi d’autres champs" : state === "no" ? "ne s’applique pas" : "à vérifier"}</li>; })}</ul><small className="muted">Rien n’est enregistré : c’est une lecture des règles actuelles sur ce projet.</small></section>}</>}</div>}
-      {tab === "impact" && <div data-feas-field-impact><b>Impact de la modification</b>
-        <ul style={{ margin: "4px 0", paddingLeft: 18 }}><li>{plural(rules.points, "point à traiter concerné", "points à traiter concernés")}</li><li>{plural(rules.components, "poste d’estimation concerné", "postes d’estimation concernés")}</li><li>{plural(rules.notice, "bloc de Notice concerné", "blocs de Notice concernés")}</li><li>projets existants : inchangés</li></ul></div>}
+      {tab === "impact" && <div data-feas-field-impact style={{ display: "grid", gap: 8 }}><b>Cette réponse déclenche</b>
+        {!data ? <p className="muted">Chargement…</p> : <>
+          {[["point", "Point à traiter"], ["estimation", "Estimation"], ["notice", "Notice"]].map(([kind, title]) => { const list = impacts.filter((item) => item.kind === kind); return <section key={kind} data-feas-impact-group={kind}><b style={{ fontSize: 13 }}>{title}</b>
+            {!list.length && <p className="muted" style={{ margin: "2px 0" }}>Aucun.</p>}
+            <ul style={{ margin: "2px 0", paddingLeft: 0, listStyle: "none", display: "grid", gap: 4 }}>{list.map((item, index) => <li key={`${kind}-${index}`} data-feas-impact={kind} style={{ border: "1px solid #eef0ec", borderRadius: 8, padding: "6px 8px", display: "grid", gap: 2 }}>
+              <span>{item.label}</span><small className="muted">{item.rule ? `Règle de votre agence : ${item.rule.name}` : "Règle Standard Calepin"}</small>
+              <span style={{ display: "flex", gap: 10 }}>{item.rule && editableHere(item.rule, fieldKey)
+                ? <><button type="button" className="link-button" data-feas-impact-edit onClick={() => { setTab("rules"); setEditing({ rule: item.rule }); }}>Modifier</button>{item.removable && <button type="button" className="link-button" data-feas-impact-remove disabled={busy} onClick={() => removeImpact(item)}>Supprimer</button>}</>
+                : <small className="muted">{item.rule ? "Cette règle remplace une règle du Standard : elle se modifie dans la Bibliothèque." : "Pour le changer, ajoutez une règle de votre agence."}</small>}</span></li>)}</ul></section>; })}
+          <button type="button" className="secondary" data-feas-impact-add onClick={() => { setTab("rules"); setEditing({ rule: null }); }} style={{ justifySelf: "start" }}>+ Ajouter un impact</button>
+          <p data-feas-impact-summary style={{ margin: 0, fontSize: 13, background: "#eef5f0", borderRadius: 8, padding: "6px 10px" }}><b>Résumé :</b> pour ce champ, Calepin {[plural(rules.points, "crée 1 point à traiter", `crée ${rules.points} points à traiter`), plural(rules.components, "ajoute 1 poste d’estimation", `ajoute ${rules.components} postes d’estimation`), plural(rules.notice, "ajoute 1 bloc dans la Notice", `ajoute ${rules.notice} blocs dans la Notice`)].filter((_, index) => [rules.points, rules.components, rules.notice][index] > 0).join(", ") || "ne déclenche rien"}. Les projets existants restent inchangés.</p></>}</div>}
     </div>
     <footer style={{ display: "flex", gap: 8, justifyContent: "flex-end", alignItems: "center", flexWrap: "wrap", borderTop: "1px solid #eef0ec", paddingTop: 8 }}>{note && <small data-feas-field-note style={{ marginRight: "auto" }}>{note}</small>}{saved && savedScope === scope && <button type="button" className="secondary" data-feas-field-restore disabled={busy} onClick={restore}>Revenir au Standard</button>}{dirty && <button type="button" className="primary" data-feas-field-save disabled={busy} onClick={save}>Enregistrer pour l'agence</button>}<button type="button" className="link-button" data-feas-field-cancel onClick={onClose}>Fermer</button></footer>
   </aside>;
