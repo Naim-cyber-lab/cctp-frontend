@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { apiFetch } from "../api/client";
+import { useSectionConfig } from "./FeasibilitySections";
 
 /** FEAS-CUSTOM-QUESTIONS-001 : questions ajoutées par l'agence (réutilisées dans tous ses projets) ou pour un seul projet, dans chaque section du cadrage.
  *  Elles n'ont aucun effet sur les règles tant qu'aucune règle ne s'y rattache : ce sont des informations de plus dans le questionnaire. */
@@ -36,7 +37,8 @@ function AnswerInput({ question, value, disabled, onChange }) {
   return <>{input}{question.allowUnknown && t !== "yes_no_unknown" && <label className="inline-check" style={{ marginTop: 4 }}><input type="checkbox" disabled={disabled} checked={unknown} onChange={(e) => set(e.target.checked ? "UNKNOWN" : "")} /> Non connu à ce stade</label>}</>;
 }
 
-function QuestionForm({ sectionId, projectId, types, initial, onDone, onCancel }) {
+function QuestionForm({ sectionId: initialSection, projectId, types, initial, onDone, onCancel }) {
+  const sections = useSectionConfig(projectId)?.sections || [], [sectionId, setSectionId] = useState(initialSection);
   const editing = Boolean(initial);
   const [label, setLabel] = useState(initial?.label || ""), [help, setHelp] = useState(initial?.help || ""), [type, setType] = useState(initial?.answerType || "short_text");
   const [options, setOptions] = useState((initial?.options || []).join("\n")), [required, setRequired] = useState(initial?.required || false), [allowUnknown, setAllowUnknown] = useState(initial?.allowUnknown ?? true);
@@ -51,6 +53,7 @@ function QuestionForm({ sectionId, projectId, types, initial, onDone, onCancel }
     <b>{editing ? "Modifier la question" : "Nouvelle question"}</b>
     <label>Libellé<input data-custom-question-label maxLength={200} placeholder="Ex. Le site restera-t-il occupé pendant les travaux ?" value={label} onChange={(e) => setLabel(e.target.value)} /></label>
     <label>Description / aide <small className="muted">(facultative)</small><input data-custom-question-help maxLength={400} value={help} onChange={(e) => setHelp(e.target.value)} /></label>
+    {editing && sections.length > 1 && <label>Section<select data-custom-question-section value={sectionId} onChange={(e) => setSectionId(e.target.value)}>{sections.map((s) => <option key={s.key} value={s.key}>{s.title}</option>)}</select></label>}
     <label>Type de réponse<select data-custom-question-type disabled={editing} value={type} onChange={(e) => setType(e.target.value)}>{types.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}</select>{editing && <small className="muted">Le type ne change pas après la création.</small>}</label>
     {CHOICE.includes(type) && <label>Choix de réponse <small className="muted">(un par ligne, dans l’ordre voulu)</small><textarea data-custom-question-options rows={4} value={options} onChange={(e) => setOptions(e.target.value)} placeholder={"bâtiment entièrement libéré\nmaintien partiel d’activité\nmaintien total d’activité"} /></label>}
     <div style={{ display: "flex", gap: 14, flexWrap: "wrap" }}>
@@ -74,6 +77,10 @@ export function CustomQuestions({ sectionId, projectId, editable }) {
     try { await apiFetch(`/feasibility-fields/custom-answers/${question.id}?cctp_id=${projectId}`, { method: "PUT", body: JSON.stringify({ value }) }); await reload(projectId); }
     catch (reason) { setError(errorText(reason)); }
   }, [projectId]);
+  const reorder = async (question, delta) => {
+    const ids = questions.map((q) => q.id), at = ids.indexOf(question.id); [ids[at], ids[at + delta]] = [ids[at + delta], ids[at]];
+    try { await apiFetch("/feasibility-fields/custom-questions/order", { method: "PUT", body: JSON.stringify({ order: ids }) }); await reload(projectId); } catch (reason) { setError(errorText(reason)); }
+  };
   const archive = async (question) => {
     if (!window.confirm(`Archiver la question « ${question.label} » ? Elle disparaîtra de l’écran ; les réponses déjà données sont conservées.`)) return;
     try { await apiFetch(`/feasibility-fields/custom-questions/${question.id}`, { method: "DELETE" }); await reload(projectId); setMessage("Question archivée."); } catch (reason) { setError(errorText(reason)); }
@@ -86,7 +93,7 @@ export function CustomQuestions({ sectionId, projectId, editable }) {
         <span><b>{question.label}</b>{question.required && <span title="Obligatoire"> *</span>} <small className="muted" data-custom-question-origin>· {question.scope === "agency" ? "question de votre agence" : "question de ce projet"}</small></span>
         {question.help && <small className="muted">{question.help}</small>}
         <AnswerInput question={question} value={data.answers?.[question.id]} disabled={!editable || !projectId} onChange={(value) => answer(question, value)} />
-        {editable && <span style={{ display: "flex", gap: 10 }}><button type="button" className="link-button" data-custom-question-edit onClick={() => setForm(question)}>Modifier la question</button><button type="button" className="link-button" data-custom-question-archive onClick={() => archive(question)}>Archiver</button></span>}</div>)}
+        {editable && <span style={{ display: "flex", gap: 10 }}><button type="button" className="link-button" data-custom-question-edit onClick={() => setForm(question)}>Modifier la question</button><button type="button" className="link-button" data-custom-question-archive onClick={() => archive(question)}>Archiver</button><button type="button" className="link-button" data-custom-question-up aria-label="Monter la question" disabled={questions.indexOf(question) === 0} onClick={() => reorder(question, -1)}>↑</button><button type="button" className="link-button" data-custom-question-down aria-label="Descendre la question" disabled={questions.indexOf(question) === questions.length - 1} onClick={() => reorder(question, 1)}>↓</button></span>}</div>)}
     {error && <div className="err" role="alert">{error}</div>}
     {message && <small className="muted" role="status" data-custom-question-note>{message}</small>}
     {form?.id === "new" ? <QuestionForm sectionId={sectionId} projectId={projectId} types={data?.types || []} onDone={(note) => { setForm(null); setMessage(note); }} onCancel={() => setForm(null)} />
