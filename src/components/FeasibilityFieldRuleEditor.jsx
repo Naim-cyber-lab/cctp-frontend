@@ -14,8 +14,8 @@ const OPERATOR_TEXT = { EQ: "est", NEQ: "n’est pas", IN: "est", NOT_IN: "n’e
 const kindOf = (fields, key) => { const kind = fields.find((f) => f.key === key)?.kind || "enum"; return kind === "multi" ? "enum" : kind; };   // un choix multiple se saisit comme une liste de réponses
 const isMulti = (fields, key) => fields.find((f) => f.key === key)?.kind === "multi";
 const MULTI_OPS = [["IN", "contient l’un de"], ["NOT_IN", "ne contient aucun de"]];
-const COMPARATOR_TEXT = { GT: "est supérieur à", GTE: "est supérieur ou égal à", LT: "est inférieur à", LTE: "est inférieur ou égal à", CONTAINS: "contient", NOT_CONTAINS: "ne contient pas" };
-const NUMBER_OPS = [["GT", "est supérieur à"], ["GTE", "est supérieur ou égal à"], ["LT", "est inférieur à"], ["LTE", "est inférieur ou égal à"]];
+const COMPARATOR_TEXT = { NUM_EQ: "est égal à", NUM_NEQ: "est différent de", GT: "est supérieur à", GTE: "est supérieur ou égal à", LT: "est inférieur à", LTE: "est inférieur ou égal à", CONTAINS: "contient", NOT_CONTAINS: "ne contient pas" };
+const NUMBER_OPS = [["NUM_EQ", "est égal à"], ["NUM_NEQ", "est différent de"], ["GT", "est supérieur à"], ["GTE", "est supérieur ou égal à"], ["LT", "est inférieur à"], ["LTE", "est inférieur ou égal à"]];
 const TEXT_OPS = [["CONTAINS", "contient"], ["NOT_CONTAINS", "ne contient pas"]];
 const freshCond = (kind) => (kind === "number" ? { operator: "GT", value: [], text: "" } : kind === "text" ? { operator: "CONTAINS", value: [], text: "" } : { operator: "IN", value: [] });
 const MODULES = [["CCTP", "CCTP"], ["DPGF", "DPGF"], ["PLANNING", "Planning"]];
