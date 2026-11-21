@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { apiFetch } from "../api/client";
 import { reloadSectionConfig, useSectionConfig } from "./FeasibilitySections";
 import { FieldRuleEditor } from "./FeasibilityFieldRuleEditor";
+import { reloadOverrides } from "./FeasibilityFieldDrawer";
 
 const RULE_TYPES = ["yes_no", "yes_no_unknown", "single_choice", "dropdown"];   // réponses simples : seules utilisables comme condition d'une règle
 
@@ -75,13 +76,33 @@ function QuestionForm({ sectionId: initialSection, projectId, types, initial, on
 /** FEAS-MODEL-001 : questions et sections ajoutées par l'agence après la création du projet : elles n'apparaissent pas tant que le projet ne les a pas adoptées. */
 export function AdoptionNotice({ projectId, editable }) {
   const data = useCustomQuestions(projectId);
-  const [busy, setBusy] = useState(false), [error, setError] = useState("");
-  if (!editable || !projectId || !data?.notAdopted) return null;
+  const [busy, setBusy] = useState(false), [error, setError] = useState(""), [snapshot, setSnapshot] = useState(null);
+  // FEAS-MODEL-002 : la configuration d'agence (libellés, aides, sections, questions) est figée par projet ; on propose de la mettre à jour quand l'agence l'a modifiée depuis.
+  useEffect(() => {
+    if (!projectId) return undefined;
+    let alive = true;
+    const check = () => apiFetch(`/feasibility-fields/snapshot?cctp_id=${projectId}`).then((status) => alive && setSnapshot(status)).catch(() => {});
+    check();
+    const events = ["calepin:section-config", "calepin:custom-questions", "calepin:feas-overrides"];
+    events.forEach((name) => window.addEventListener(name, check));
+    return () => { alive = false; events.forEach((name) => window.removeEventListener(name, check)); };
+  }, [projectId]);
+  const refreshConfig = async () => {
+    setBusy(true); setError("");
+    try { await apiFetch(`/feasibility-fields/snapshot/refresh?cctp_id=${projectId}`, { method: "POST" }); await Promise.all([reload(projectId), reloadSectionConfig(projectId), reloadOverrides(projectId)]); setSnapshot({ ...(snapshot || {}), changed: false }); }
+    catch (reason) { setError(errorText(reason)); } finally { setBusy(false); }
+  };
+  const configNotice = editable && projectId && snapshot?.changed
+    ? <div data-snapshot-notice role="status" style={{ border: "1px solid #e4d9b8", background: "#fbf6e6", borderRadius: 10, padding: "8px 12px", margin: "0 0 8px", display: "grid", gap: 4 }}>
+      <span>La configuration de votre agence (libellés, textes d’aide, sections, questions) a changé depuis l’ouverture de ce projet. <b>Ce projet garde la version d’origine</b>{snapshot.takenAt ? ` (du ${new Date(snapshot.takenAt).toLocaleDateString("fr-FR")})` : ""} : rien n’y change en silence.</span>
+      <button type="button" className="secondary" data-snapshot-refresh disabled={busy} onClick={refreshConfig} style={{ justifySelf: "start" }}>Mettre à jour avec le standard de l’agence</button>
+      {error && <div className="err" role="alert">{error}</div>}</div> : null;
+  if (!editable || !projectId || !data?.notAdopted) return configNotice;
   const adopt = async () => { setBusy(true); setError(""); try { await apiFetch(`/feasibility-fields/adopt?cctp_id=${projectId}`, { method: "POST" }); await Promise.all([reload(projectId), reloadSectionConfig(projectId)]); } catch (reason) { setError(errorText(reason)); } finally { setBusy(false); } };
-  return <div data-adoption-notice role="status" style={{ border: "1px solid #cfe0d5", background: "#eef5f0", borderRadius: 10, padding: "8px 12px", margin: "0 0 8px", display: "grid", gap: 4 }}>
+  return <>{configNotice}<div data-adoption-notice role="status" style={{ border: "1px solid #cfe0d5", background: "#eef5f0", borderRadius: 10, padding: "8px 12px", margin: "0 0 8px", display: "grid", gap: 4 }}>
     <span>Votre agence a ajouté {data.notAdopted} élément{data.notAdopted > 1 ? "s" : ""} (question{data.notAdopted > 1 ? "s" : ""} ou section{data.notAdopted > 1 ? "s" : ""}) après la création de ce projet. Ils ne sont pas affichés ici : ce projet reste tel qu’il était.</span>
     <button type="button" className="secondary" data-adoption-apply disabled={busy} onClick={adopt} style={{ justifySelf: "start" }}>Appliquer aussi à ce projet</button>
-    {error && <div className="err" role="alert">{error}</div>}</div>;
+    {error && <div className="err" role="alert">{error}</div>}</div></>;
 }
 
 export function CustomQuestions({ sectionId, projectId, editable }) {

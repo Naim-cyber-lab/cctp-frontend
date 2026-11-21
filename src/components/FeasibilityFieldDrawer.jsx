@@ -8,7 +8,7 @@ import { FieldRuleEditor, editableHere } from "./FeasibilityFieldRuleEditor";
  *  Les règles affichées sont celles de la Bibliothèque Faisabilité (mêmes objets, aucun second moteur) : le champ montre ce que chaque réponse déclenche et mène à leur édition.
  *  L'agence peut renommer le champ et masquer des réponses (affichage seulement : les valeurs enregistrées et les règles ne changent pas ; « Non connu à ce stade » reste toujours proposé). */
 let overridesCache = null, cacheProject = null;
-const reloadOverrides = (projectId) => apiFetch(`/feasibility-fields${projectId ? `?cctp_id=${projectId}` : ""}`).then((data) => { overridesCache = data; cacheProject = projectId || null; window.dispatchEvent(new CustomEvent("calepin:feas-overrides")); return data; });
+export const reloadOverrides = (projectId) => apiFetch(`/feasibility-fields${projectId ? `?cctp_id=${projectId}` : ""}`).then((data) => { overridesCache = data; cacheProject = projectId || null; window.dispatchEvent(new CustomEvent("calepin:feas-overrides")); return data; });
 /** Personnalisations d'affichage de l'agence (libellés, réponses masquées) ; se recharge après chaque enregistrement. */
 export function useFeasOverrides(projectId) {
   const [data, setData] = useState(cacheProject === (projectId || null) ? overridesCache : null);
