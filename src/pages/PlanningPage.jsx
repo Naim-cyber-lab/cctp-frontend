@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { UseDocuments } from "../components/UseDocuments";
+import { FeasibilityAttention } from "../components/FeasibilityAttention";
 import { PlanningUnmatchedLines } from "../components/PlanningUnmatchedLines";
 import { InlinePersonalizationDrawer, InlinePersonalizationTrigger } from "../components/InlinePersonalization";
 import { CalendarRange, Download, Plus, RefreshCw, Undo2 } from "lucide-react";
@@ -429,6 +430,7 @@ export function PlanningPage({ project, onNavigate }) {
       {showPending && draftCount > 0 && <PendingPanel events={events} count={draftCount} busy={busy} onClose={() => setShowPending(false)} onUndo={(event) => run(() => revertPlanningEvent(project.id, event.event_id, plan.revision))} onSelectTask={selectFromHistory} />}
       {showJournal && <JournalPanel events={events} onClose={() => setShowJournal(false)} onSelectTask={selectFromHistory} />}
       <div className="pln-below">
+        <FeasibilityAttention projectId={project.id} active="planning" addLabel="Ajouter au planning" onAdd={(item) => createPlanningTask(project.id, { label: item.label, source: `FEASIBILITY:${item.id}`, expected_revision: plan.revision }).then(() => load())} onOpenFeasibility={() => onNavigate?.("feasibility")} />
         <HoldpointPanel plan={plan} busy={busy} onToggle={(h) => run(() => patchPlanningHoldpoint(project.id, h.holdpoint_id, { status: h.status === "RESOLVED" ? "UNRESOLVED" : "RESOLVED", expected_revision: plan.revision }))} />
         {selectedTask && detailsOpen ? <TaskDetail onClose={() => setDetailsOpen(false)} history={events.filter((e) => e.history?.task_id === selectedTask.task_id)} task={selectedTask} todoReason={todo.find((item) => item.id === selectedTask.task_id)?.reason} plan={plan} busy={busy} dated={dated}
           onResize={(days) => sendEvent({ event_type: "TASK_RESIZE", target_id: selectedTask.task_id, payload: { days } }, "Durée prévue modifiée.")}

@@ -131,6 +131,8 @@ export function useDevis(cctpId) {
     schedule();
   }, [schedule]);
   const addManual = useCallback((lotId) => writeManual([...(data?.manualLines || []), { id: crypto.randomUUID(), lotId, designation: "", shortDescription: "", unit: "u", quantity: { value: null }, unitPrice: null }]), [data, writeManual]);
+  // FEAS-MODULES-USE-001 : reprend un point de la faisabilité comme ligne libre à chiffrer (sans quantité ni prix : le MOE les renseigne)
+  const addFeasibilityLine = useCallback((item) => writeManual([...(data?.manualLines || []), { id: crypto.randomUUID(), lotId: data?.commercialLot?.id || "06", designation: item.label, shortDescription: item.summary || "Point de la faisabilité à chiffrer", unit: "u", quantity: { value: null }, unitPrice: null }]), [data, writeManual]);
   const updateManual = useCallback((id, change) => writeManual((data?.manualLines || []).map((row) => (row.id === id ? { ...row, ...change } : row))), [data, writeManual]);
   const removeManual = useCallback((id) => writeManual((data?.manualLines || []).filter((row) => row.id !== id)), [data, writeManual]);
   // « Ajouter depuis la bibliothèque » : crée une ligne libre depuis un poste du catalogue (et, au choix, le prix d'une référence d'agence)
@@ -156,5 +158,5 @@ export function useDevis(cctpId) {
     try { await flush(); const next = await saveDevis(cctpId, { syncAgencyPolicy: true }); setData(next); } catch (reason) { setError(reason.message || "Mise à jour impossible."); }
   }, [flush, cctpId]);
 
-  return { cctpId, data, error, saving, suggestions, summaries, refreshSuggestions, syncAgencyRules, setRuleOverride, references, reload: load, patchLine, acceptPrice, declinePrice, acceptStandard, acceptAgency, addFromLibrary, validatePrices, acknowledge, setPolicy, addManual, updateManual, removeManual, saveCustomItems };
+  return { cctpId, data, error, saving, suggestions, summaries, refreshSuggestions, syncAgencyRules, setRuleOverride, references, reload: load, patchLine, acceptPrice, declinePrice, acceptStandard, acceptAgency, addFromLibrary, validatePrices, acknowledge, setPolicy, addManual, addFeasibilityLine, updateManual, removeManual, saveCustomItems };
 }

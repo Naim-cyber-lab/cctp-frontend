@@ -23,5 +23,5 @@ export function ProjectNav({ project, active, onNavigate, onBack, planningEnable
       {ITEMS.filter(([id]) => id !== "planning" || planningEnabled).map(([id, label, Icon]) => <button key={id} type="button" className={active === id ? "active" : ""} aria-current={active === id ? "page" : undefined} data-project-section={id} onClick={() => onNavigate(id)}><Icon size={15}/><span>{label}</span></button>)}
     </div>
   </nav>
-  <FeasibilityAttention projectId={project.id} active={active} onOpenFeasibility={() => onNavigate("feasibility")} /></>;
+  {active === "cctp" && <FeasibilityAttention projectId={project.id} active={active} onOpenFeasibility={() => onNavigate("feasibility")} />}</>;   {/* Planning et DPGF affichent leur propre carte, avec le bouton d'ajout */}
 }
