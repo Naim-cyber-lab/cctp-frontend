@@ -5,7 +5,9 @@ import { apiFetch } from "../api/client";
  *  SI (une ou plusieurs conditions, ET / OU) ALORS (points à traiter, postes d'estimation, mention dans la Notice). Il écrit les MÊMES objets que la Bibliothèque
  *  (PUT /feasibility-rules puis publication) : une règle créée ici apparaît dans la Bibliothèque et inversement — aucun second moteur. */
 const POINT_TYPES = [["ADD_STUDY_OR_ACTION", "Étude ou action à obtenir"], ["ADD_POINT_TO_SECURE", "Point à sécuriser"]];
-const VISIBILITY = [["UNTIL_RESOLVED", "Tant que le point n’est pas résolu"], ["ALWAYS", "Toujours"], ["HIDDEN", "Ne pas afficher"]];
+/** Types d'étude ou d'action déjà connus du moteur : « Déclencher une étude ou une action » (FEAS-IMPACT-TYPES-001). */
+export const ITEM_TYPES = [["STUDY", "Étude"], ["INVESTIGATION", "Investigation"], ["ACTION", "Action à mener"], ["DOCUMENT", "Document à obtenir"], ["VISIT", "Visite"], ["QUOTE", "Devis à demander"], ["VALIDATION", "Validation"], ["OTHER", "Autre"]];
+const VISIBILITY =[["UNTIL_RESOLVED", "Tant que le point n’est pas résolu"], ["ALWAYS", "Toujours"], ["HIDDEN", "Ne pas afficher"]];
 const OPERATORS = [["IN", "est l’un de"], ["NOT_IN", "n’est aucun de"]];
 const OPERATOR_TEXT = { EQ: "est", NEQ: "n’est pas", IN: "est", NOT_IN: "n’est pas" };
 const errorText = (error) => error?.detail?.message || error?.message || "Une erreur est survenue";
@@ -65,6 +67,7 @@ export function FieldRuleEditor({ fieldKey, code, rulesData, rule, onDone, onCan
     <div data-feas-rule-points style={{ display: "grid", gap: 4 }}><b>Points à traiter</b>
       {draft.actions.map((a, index) => a.type !== "ADD_COMPONENT" && <div key={index} data-feas-rule-action="points" style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
         <select aria-label="Type de point" value={a.type} onChange={(e) => setAction(index, { type: e.target.value })}>{POINT_TYPES.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>
+        {a.type === "ADD_STUDY_OR_ACTION" && <select aria-label="Nature de l’étude ou de l’action" data-feas-rule-item-type value={a.item_type || "STUDY"} onChange={(e) => setAction(index, { item_type: e.target.value })}>{ITEM_TYPES.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>}
         <input aria-label="Intitulé du point" placeholder="Intitulé (ex. Étude géotechnique à confirmer)" value={a.label || ""} onChange={(e) => setAction(index, { label: e.target.value })} style={{ flex: 1, minWidth: 140 }} />
         <button type="button" className="link-button" onClick={() => setDraft({ ...draft, actions: draft.actions.filter((_, i) => i !== index) })}>Supprimer</button></div>)}
       <button type="button" className="secondary" data-feas-rule-add-point onClick={() => setDraft({ ...draft, actions: [...draft.actions, { type: "ADD_STUDY_OR_ACTION", label: "", item_type: "STUDY" }] })} style={{ justifySelf: "start" }}>+ Point à traiter</button></div>
