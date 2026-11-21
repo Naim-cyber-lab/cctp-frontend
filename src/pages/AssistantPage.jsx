@@ -1470,6 +1470,27 @@ export function AssistantPage({
     if (selection?.rangeCount)
       lastRange.current = selection.getRangeAt(0).cloneRange();
   };
+  // CCTP-EDITOR-UX-001 : le crayon « modifier ce passage » apparaît à côté du texte sélectionné (plus dans la barre du haut)
+  const [selectionPencil, setSelectionPencil] = useState(null);
+  useEffect(() => {
+    const update = () => {
+      const live = window.getSelection(), root = previewRef.current;
+      if (!root || !live?.rangeCount || live.isCollapsed || !root.contains(live.getRangeAt(0).commonAncestorContainer)) { setSelectionPencil(null); return; }
+      const rect = live.getRangeAt(0).getBoundingClientRect();
+      if (!rect.width && !rect.height) { setSelectionPencil(null); return; }
+      setSelectionPencil({ top: Math.max(8, rect.top - 36), left: Math.min(rect.right + 4, window.innerWidth - 44) });
+    };
+    document.addEventListener("selectionchange", update); window.addEventListener("scroll", update, true); window.addEventListener("resize", update);
+    return () => { document.removeEventListener("selectionchange", update); window.removeEventListener("scroll", update, true); window.removeEventListener("resize", update); };
+  }, []);
+  const personalizeSelection = () => {
+    const live = window.getSelection(); if (live?.rangeCount && previewRef.current?.contains(live.getRangeAt(0).startContainer)) lastRange.current = live.getRangeAt(0).cloneRange();
+    const node = lastRange.current?.startContainer, root = previewRef.current;
+    const element = node && root?.contains(node) ? (node.nodeType === 3 ? node.parentElement : node).closest("p, li, h1, h2, h3, h4, h5, div") : null;
+    const text = (element && element !== root ? element.innerText : "").trim();
+    setInlinePassage(text || " ");
+    setSelectionPencil(null);
+  };
   // vrai quand le paragraphe du curseur est déjà justifié : le bouton « Justifier » l'indique au lieu de sembler ne rien faire
   const isJustified = () => {
     const node = lastRange.current?.commonAncestorContainer;
@@ -2017,14 +2038,6 @@ export function AssistantPage({
                   <button type="button" className="preview-compare-button" data-editor-compare onClick={() => setComparisonOpen(true)} title={generated ? "Récupérer une partie d’un lot similaire, importé ou déjà créé" : "Commencer ce chapitre à partir d’un lot déjà importé ou rédigé"}>
                     <Files size={14} /> Comparer
                   </button>
-                  <span data-cctp-personalize-wrap title="Personnaliser pour mon agence le paragraphe où se trouve le curseur">
-                    <InlinePersonalizationTrigger label="Personnaliser pour mon agence le paragraphe où se trouve le curseur" onOpen={() => {
-                      const live = window.getSelection(); if (live?.rangeCount && previewRef.current?.contains(live.getRangeAt(0).startContainer)) lastRange.current = live.getRangeAt(0).cloneRange();
-                      const node = lastRange.current?.startContainer, root = previewRef.current;
-                      const element = node && root?.contains(node) ? (node.nodeType === 3 ? node.parentElement : node).closest("p, li, h1, h2, h3, h4, h5, div") : null;
-                      const text = (element && element !== root ? element.innerText : "").trim();
-                      setInlinePassage(text || " ");
-                    }} /></span>
                   <div className="row-more" ref={insertMenuRef}>
                     <button type="button" className="secondary" data-editor-insert aria-haspopup="menu" aria-expanded={insertMenu} disabled={loading || !hasPage} title={hasPage ? "Insérer dans le chapitre" : "Rédigez ou générez d’abord le chapitre"} onClick={() => setInsertMenu((value) => !value)}>Insérer ▾</button>
                     {insertMenu && <div className="sel-bar-menu row-more-menu editor-more-menu" role="menu" data-insert-menu>
@@ -2233,6 +2246,7 @@ export function AssistantPage({
                   )
                 }
               />
+              {selectionPencil && <span data-cctp-selection-pencil style={{ position: "fixed", top: selectionPencil.top, left: selectionPencil.left, zIndex: 40 }} onMouseDown={(event) => event.preventDefault()}><InlinePersonalizationTrigger label="Modifier ce passage" onOpen={personalizeSelection} /></span>}
               {!loading && <WritingBlockPencils rootRef={previewRef} projectId={projectId} signature={`${chapter?.id}:${contentMode}`} document={contentMode === "notice" ? "notice" : "cctp"} />}
               </>
             ) : emptyStart ? (
