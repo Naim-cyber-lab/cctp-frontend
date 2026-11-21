@@ -24,7 +24,7 @@ const body = (projectId, extra = {}) => JSON.stringify({ scope: scopePref, cctpI
 /** Barre de gestion des sections, au-dessus du cadrage. */
 export function SectionsToolbar({ projectId, editable }) {
   const data = useSectionConfig(projectId);
-  const [scope, setScope] = useState(scopePref), [adding, setAdding] = useState(false), [title, setTitle] = useState(""), [description, setDescription] = useState(""), [note, setNote] = useState(""), [error, setError] = useState(""), [busy, setBusy] = useState(false);
+  const [scope, setScope] = useState(scopePref), [also, setAlso] = useState(true), [adding, setAdding] = useState(false), [title, setTitle] = useState(""), [description, setDescription] = useState(""), [note, setNote] = useState(""), [error, setError] = useState(""), [busy, setBusy] = useState(false);
   if (!editable || !data) return null;
   const hidden = data.sections.filter((s) => s.hidden);
   const choose = (value) => { scopePref = value; setScope(value); };
@@ -39,8 +39,9 @@ export function SectionsToolbar({ projectId, editable }) {
     {adding && <div className="canon-card" data-section-add-form style={{ display: "grid", gap: 6, border: "1px dashed #b9cfc2", borderRadius: 10, padding: 10 }}>
       <label>Titre de la section<input data-section-add-title maxLength={120} value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Ex. Occupation et exploitation" /></label>
       <label>Description <small className="muted">(facultative)</small><input data-section-add-description maxLength={400} value={description} onChange={(e) => setDescription(e.target.value)} /></label>
-      <small className="muted">{scope === "project" ? "Cette section n’existera que dans ce projet." : "Cette section sera proposée dans tous les projets de votre agence."}</small>
-      <div style={{ display: "flex", gap: 8, justifyContent: "flex-end" }}><button type="button" className="link-button" onClick={() => setAdding(false)}>Annuler</button><button type="button" className="primary" data-section-add-save disabled={busy || !title.trim()} onClick={() => run(async () => { const result = await apiFetch(BASE, { method: "POST", body: body(projectId, { title, description }) }); setAdding(false); setTitle(""); setDescription(""); setNote(result.note); })}>Ajouter la section</button></div></div>}
+      <small className="muted">{scope === "project" ? "Cette modification ne concernera que ce projet." : "Cette modification deviendra votre standard et sera utilisée sur les prochains projets."}</small>
+      {scope === "agency" && projectId && <label className="inline-check" data-section-also><input type="checkbox" checked={also} onChange={(e) => setAlso(e.target.checked)} /> Appliquer aussi à ce projet</label>}
+      <div style={{ display: "flex", gap: 8, justifyContent: "flex-end" }}><button type="button" className="link-button" onClick={() => setAdding(false)}>Annuler</button><button type="button" className="primary" data-section-add-save disabled={busy || !title.trim()} onClick={() => run(async () => { const result = await apiFetch(BASE, { method: "POST", body: body(projectId, { title, description, alsoThisProject: scope === "agency" && also }) }); setAdding(false); setTitle(""); setDescription(""); setNote(result.note); })}>Ajouter la section</button></div></div>}
     {hidden.length > 0 && <details data-sections-hidden><summary className="muted">{hidden.length} section{hidden.length > 1 ? "s" : ""} masquée{hidden.length > 1 ? "s" : ""}</summary>
       <ul style={{ margin: "4px 0", paddingLeft: 18 }}>{hidden.map((s) => <li key={s.key}>{s.title} <button type="button" className="link-button" data-section-show={s.key} disabled={busy} onClick={() => run(() => apiFetch(`${BASE}/${s.key}`, { method: "PUT", body: body(projectId, { title: s.title === s.standardTitle ? "" : s.title, description: s.description, hidden: false }) }), "Section de nouveau affichée.")}>Afficher</button></li>)}</ul></details>}
     {error && <div className="err" role="alert" data-sections-error>{error}</div>}

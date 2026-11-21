@@ -4,7 +4,7 @@ import { apiFetch, downloadCanonicalNotice } from "../api/client";
 import { PointsToTreat } from "./FeasibilityPoints";
 import { InlinePersonalizationTrigger } from "./InlinePersonalization";
 import { FeasSectionHost, SectionPencil, placeFields, useSectionLayouts } from "./FeasibilitySectionDrawer";
-import { CustomQuestions } from "./FeasibilityCustomQuestions";
+import { AdoptionNotice, CustomQuestions } from "./FeasibilityCustomQuestions";
 import { SectionMenu, SectionsToolbar, useSectionConfig } from "./FeasibilitySections";
 import { FeasFieldHost, FeasFieldPencil, answerText, fieldLabel, useFeasOverrides, visibleCodes } from "./FeasibilityFieldDrawer";
 
@@ -110,7 +110,7 @@ export function FeasibilityCanonical({ id, editable, view, goTab, legacy, extraE
       <span className="canon-summary" data-canon-summary>{data.summary?.blockers ? `${data.summary.blockers} point(s) bloquant(s) pour l’export validé · ` : ""}{data.summary?.investigations_to_obtain || 0} investigation(s) à obtenir{data.summary?.retained_scenario ? ` · retenu : ${data.summary.retained_scenario.label}` : ""}</span></header>
     {error && <div className="err" role="alert" data-canon-error>{error}</div>}
     <Issues issues={issues} step={view} goTab={goTab} labels={labels} />
-    {view === "cadrage" && <><FeasFieldHost /><FeasSectionHost /><SectionsToolbar projectId={id} editable={editable} /><CadrageSections projectId={id} editable={editable} standard={{ project: [cadrageSummary.project, <CanonProject {...common} />], existing: [cadrageSummary.existing, <CanonDrivers {...common} />], sites: [cadrageSummary.sites, <CanonSites {...common} />], regulatory: [cadrageSummary.regulatory, <CanonRegulatory {...common} />], framework: [cadrageSummary.framework, <CanonFramework {...common} />] }} />{legacy?.renderExtras?.({ nature: state.project.project_nature, occupied: state.project.occupied_site, asbestos: state.project.cadrage_drivers?.asbestos_status })}</>}
+    {view === "cadrage" && <><FeasFieldHost /><FeasSectionHost /><AdoptionNotice projectId={id} editable={editable} /><SectionsToolbar projectId={id} editable={editable} /><CadrageSections projectId={id} editable={editable} standard={{ project: [cadrageSummary.project, <CanonProject {...common} />], existing: [cadrageSummary.existing, <CanonDrivers {...common} />], sites: [cadrageSummary.sites, <CanonSites {...common} />], regulatory: [cadrageSummary.regulatory, <CanonRegulatory {...common} />], framework: [cadrageSummary.framework, <CanonFramework {...common} />] }} />{legacy?.renderExtras?.({ nature: state.project.project_nature, occupied: state.project.occupied_site, asbestos: state.project.cadrage_drivers?.asbestos_status })}</>}
     {view === "estimation" && <CanonEstimation {...common} extra={<details className="canon-card" data-canon-scenarios-details><summary>Scénarios et options</summary><CanonScenarios {...common} /></details>} />}
     {view === "points" && legacy && <PointsToTreat legacy={legacy} state={state} update={update} />}
     {view === "notice" && <NoticeScreen {...common} legacy={legacy} />}

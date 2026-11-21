@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { apiFetch } from "../api/client";
-import { useSectionConfig } from "./FeasibilitySections";
+import { reloadSectionConfig, useSectionConfig } from "./FeasibilitySections";
 
 /** FEAS-CUSTOM-QUESTIONS-001 : questions ajoutées par l'agence (réutilisées dans tous ses projets) ou pour un seul projet, dans chaque section du cadrage.
  *  Elles n'ont aucun effet sur les règles tant qu'aucune règle ne s'y rattache : ce sont des informations de plus dans le questionnaire. */
@@ -42,8 +42,8 @@ function QuestionForm({ sectionId: initialSection, projectId, types, initial, on
   const editing = Boolean(initial);
   const [label, setLabel] = useState(initial?.label || ""), [help, setHelp] = useState(initial?.help || ""), [type, setType] = useState(initial?.answerType || "short_text");
   const [options, setOptions] = useState((initial?.options || []).join("\n")), [required, setRequired] = useState(initial?.required || false), [allowUnknown, setAllowUnknown] = useState(initial?.allowUnknown ?? true);
-  const [defaultValue, setDefaultValue] = useState(initial?.defaultValue || ""), [scope, setScope] = useState(projectId ? "project" : "agency"), [busy, setBusy] = useState(false), [error, setError] = useState("");
-  const body = { sectionId, label, help, answerType: type, options: options.split("\n").map((x) => x.trim()).filter(Boolean), required, allowUnknown, defaultValue, scope, cctpId: scope === "project" ? projectId : null };
+  const [defaultValue, setDefaultValue] = useState(initial?.defaultValue || ""), [also, setAlso] = useState(true), [scope, setScope] = useState(projectId ? "project" : "agency"), [busy, setBusy] = useState(false), [error, setError] = useState("");
+  const body = { sectionId, label, help, answerType: type, options: options.split("\n").map((x) => x.trim()).filter(Boolean), required, allowUnknown, defaultValue, scope, cctpId: projectId || null, alsoThisProject: scope === "agency" && also };
   const save = async () => {
     setBusy(true); setError("");
     try { const result = await apiFetch(editing ? `/feasibility-fields/custom-questions/${initial.id}` : "/feasibility-fields/custom-questions", { method: editing ? "PUT" : "POST", body: JSON.stringify(body) }); await reload(projectId); onDone(result.note); }
@@ -61,11 +61,24 @@ function QuestionForm({ sectionId: initialSection, projectId, types, initial, on
       {type !== "yes_no_unknown" && <label className="inline-check"><input type="checkbox" checked={allowUnknown} onChange={(e) => setAllowUnknown(e.target.checked)} /> Proposer « Non connu à ce stade »</label>}</div>
     {type !== "long_text" && <label>Valeur par défaut <small className="muted">(facultative)</small>{CHOICE.includes(type) ? <select value={defaultValue} onChange={(e) => setDefaultValue(e.target.value)}><option value="">Aucune</option>{body.options.map((option) => <option key={option} value={option}>{option}</option>)}</select> : <input maxLength={200} value={defaultValue} onChange={(e) => setDefaultValue(e.target.value)} />}</label>}
     {!editing && <fieldset data-custom-question-scope style={{ border: 0, padding: 0, margin: 0, display: "grid", gap: 4 }}><legend style={{ fontSize: 12 }}>Destination</legend>
-      {projectId && <label className="inline-check"><input type="radio" name="cq-scope" checked={scope === "project"} onChange={() => setScope("project")} /> Ce projet — les autres projets ne changent pas</label>}
-      <label className="inline-check"><input type="radio" name="cq-scope" checked={scope === "agency"} onChange={() => setScope("agency")} /> Mon agence — la question sera proposée dans tous vos projets</label></fieldset>}
+      {projectId && <label className="inline-check"><input type="radio" name="cq-scope" checked={scope === "project"} onChange={() => setScope("project")} /> Ce projet — cette modification ne concernera que ce projet</label>}
+      <label className="inline-check"><input type="radio" name="cq-scope" checked={scope === "agency"} onChange={() => setScope("agency")} /> Mon agence — cette modification deviendra votre standard et sera utilisée sur les prochains projets</label>
+      {scope === "agency" && projectId && <label className="inline-check" data-custom-question-also style={{ marginLeft: 22 }}><input type="checkbox" checked={also} onChange={(e) => setAlso(e.target.checked)} /> Appliquer aussi à ce projet</label>}</fieldset>}
     {error && <div className="err" role="alert" data-custom-question-error>{error}</div>}
     <div style={{ display: "flex", gap: 8, justifyContent: "flex-end" }}><button type="button" className="link-button" onClick={onCancel}>Annuler</button><button type="button" className="primary" data-custom-question-save disabled={busy || !label.trim()} onClick={save}>Enregistrer la question</button></div>
   </section>;
+}
+
+/** FEAS-MODEL-001 : questions et sections ajoutées par l'agence après la création du projet : elles n'apparaissent pas tant que le projet ne les a pas adoptées. */
+export function AdoptionNotice({ projectId, editable }) {
+  const data = useCustomQuestions(projectId);
+  const [busy, setBusy] = useState(false), [error, setError] = useState("");
+  if (!editable || !projectId || !data?.notAdopted) return null;
+  const adopt = async () => { setBusy(true); setError(""); try { await apiFetch(`/feasibility-fields/adopt?cctp_id=${projectId}`, { method: "POST" }); await Promise.all([reload(projectId), reloadSectionConfig(projectId)]); } catch (reason) { setError(errorText(reason)); } finally { setBusy(false); } };
+  return <div data-adoption-notice role="status" style={{ border: "1px solid #cfe0d5", background: "#eef5f0", borderRadius: 10, padding: "8px 12px", margin: "0 0 8px", display: "grid", gap: 4 }}>
+    <span>Votre agence a ajouté {data.notAdopted} élément{data.notAdopted > 1 ? "s" : ""} (question{data.notAdopted > 1 ? "s" : ""} ou section{data.notAdopted > 1 ? "s" : ""}) après la création de ce projet. Ils ne sont pas affichés ici : ce projet reste tel qu’il était.</span>
+    <button type="button" className="secondary" data-adoption-apply disabled={busy} onClick={adopt} style={{ justifySelf: "start" }}>Appliquer aussi à ce projet</button>
+    {error && <div className="err" role="alert">{error}</div>}</div>;
 }
 
 export function CustomQuestions({ sectionId, projectId, editable }) {
