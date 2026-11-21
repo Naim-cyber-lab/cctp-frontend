@@ -4,6 +4,7 @@ import { apiFetch, downloadCanonicalNotice } from "../api/client";
 import { PointsToTreat } from "./FeasibilityPoints";
 import { InlinePersonalizationTrigger } from "./InlinePersonalization";
 import { FeasSectionHost, SectionPencil, placeFields, useSectionLayouts } from "./FeasibilitySectionDrawer";
+import { CustomQuestions } from "./FeasibilityCustomQuestions";
 import { FeasFieldHost, FeasFieldPencil, answerText, fieldLabel, useFeasOverrides, visibleCodes } from "./FeasibilityFieldDrawer";
 
 const getCanonical = (id) => apiFetch(`/cctps/${id}/feasibility/canonical`);
@@ -108,7 +109,7 @@ export function FeasibilityCanonical({ id, editable, view, goTab, legacy, extraE
       <span className="canon-summary" data-canon-summary>{data.summary?.blockers ? `${data.summary.blockers} point(s) bloquant(s) pour l’export validé · ` : ""}{data.summary?.investigations_to_obtain || 0} investigation(s) à obtenir{data.summary?.retained_scenario ? ` · retenu : ${data.summary.retained_scenario.label}` : ""}</span></header>
     {error && <div className="err" role="alert" data-canon-error>{error}</div>}
     <Issues issues={issues} step={view} goTab={goTab} labels={labels} />
-    {view === "cadrage" && <><FeasFieldHost /><FeasSectionHost /><CadrageSection id="project" projectId={id} title="Projet et programme" summary={cadrageSummary.project}><CanonProject {...common} /></CadrageSection><CadrageSection id="existing" projectId={id} title="Existant et surfaces" summary={cadrageSummary.existing}><CanonDrivers {...common} /></CadrageSection><CadrageSection id="sites" title="Sites, foncier et servitudes" summary={cadrageSummary.sites}><CanonSites {...common} /></CadrageSection><CadrageSection id="regulatory" title="Contraintes" summary={cadrageSummary.regulatory}><CanonRegulatory {...common} /></CadrageSection><CadrageSection id="framework" title="Cadre financier" summary={cadrageSummary.framework}><CanonFramework {...common} /></CadrageSection>{legacy?.renderExtras?.({ nature: state.project.project_nature, occupied: state.project.occupied_site, asbestos: state.project.cadrage_drivers?.asbestos_status })}</>}
+    {view === "cadrage" && <><FeasFieldHost /><FeasSectionHost /><CadrageSection id="project" projectId={id} editable={editable} title="Projet et programme" summary={cadrageSummary.project}><CanonProject {...common} /></CadrageSection><CadrageSection id="existing" projectId={id} editable={editable} title="Existant et surfaces" summary={cadrageSummary.existing}><CanonDrivers {...common} /></CadrageSection><CadrageSection id="sites" projectId={id} editable={editable} title="Sites, foncier et servitudes" summary={cadrageSummary.sites}><CanonSites {...common} /></CadrageSection><CadrageSection id="regulatory" projectId={id} editable={editable} title="Contraintes" summary={cadrageSummary.regulatory}><CanonRegulatory {...common} /></CadrageSection><CadrageSection id="framework" projectId={id} editable={editable} title="Cadre financier" summary={cadrageSummary.framework}><CanonFramework {...common} /></CadrageSection>{legacy?.renderExtras?.({ nature: state.project.project_nature, occupied: state.project.occupied_site, asbestos: state.project.cadrage_drivers?.asbestos_status })}</>}
     {view === "estimation" && <CanonEstimation {...common} extra={<details className="canon-card" data-canon-scenarios-details><summary>Scénarios et options</summary><CanonScenarios {...common} /></details>} />}
     {view === "points" && legacy && <PointsToTreat legacy={legacy} state={state} update={update} />}
     {view === "notice" && <NoticeScreen {...common} legacy={legacy} />}
@@ -116,11 +117,11 @@ export function FeasibilityCanonical({ id, editable, view, goTab, legacy, extraE
 }
 
 /** FEAS-CADRAGE-008 : sections repliables avec un résumé d'une ligne ; ouvertes par défaut, l'état est mémorisé par navigateur. */
-function CadrageSection({ id, title, summary, children, projectId }) {
+function CadrageSection({ id, title, summary, children, projectId, editable }) {
   const key = `calepin.cadrage.${id}`;
   const [open, setOpen] = useState(() => { try { return localStorage.getItem(key) !== "closed"; } catch { return true; } });
   return <details className="canon-collapse" data-cadrage-section={id} open={open} onToggle={(event) => { setOpen(event.currentTarget.open); try { localStorage.setItem(key, event.currentTarget.open ? "open" : "closed"); } catch { /* stockage indisponible */ } }}>
-    <summary data-cadrage-section-title><b>{title}</b> <small className="muted" data-cadrage-section-summary>{summary}</small></summary>{(id === "project" || id === "existing") && <div style={{ display: "flex", justifyContent: "flex-end" }}><SectionPencil sectionId={id} projectId={projectId} /></div>}{children}</details>;
+    <summary data-cadrage-section-title><b>{title}</b> <small className="muted" data-cadrage-section-summary>{summary}</small></summary>{(id === "project" || id === "existing") && <div style={{ display: "flex", justifyContent: "flex-end" }}><SectionPencil sectionId={id} projectId={projectId} /></div>}{children}<CustomQuestions sectionId={id} projectId={projectId} editable={editable} /></details>;
 }
 function CanonProject({ state, update, editable, enums, labels, id }) {
   const p = state.project, ov = useFeasOverrides(id), sl = useSectionLayouts(id);

@@ -1,0 +1,95 @@
+import { useCallback, useEffect, useState } from "react";
+import { apiFetch } from "../api/client";
+
+/** FEAS-CUSTOM-QUESTIONS-001 : questions ajoutées par l'agence (réutilisées dans tous ses projets) ou pour un seul projet, dans chaque section du cadrage.
+ *  Elles n'ont aucun effet sur les règles tant qu'aucune règle ne s'y rattache : ce sont des informations de plus dans le questionnaire. */
+let cache = null, cacheProject = null;
+const reload = (projectId) => apiFetch(`/feasibility-fields/custom-questions${projectId ? `?cctp_id=${projectId}` : ""}`).then((data) => { cache = data; cacheProject = projectId || null; window.dispatchEvent(new CustomEvent("calepin:custom-questions")); return data; });
+function useCustomQuestions(projectId) {
+  const [data, setData] = useState(cacheProject === (projectId || null) ? cache : null);
+  useEffect(() => {
+    let alive = true;
+    const sync = () => alive && cacheProject === (projectId || null) && setData(cache);
+    window.addEventListener("calepin:custom-questions", sync);
+    if (!cache || cacheProject !== (projectId || null)) reload(projectId).catch(() => {}); else setData(cache);
+    return () => { alive = false; window.removeEventListener("calepin:custom-questions", sync); };
+  }, [projectId]);
+  return data;
+}
+
+const CHOICE = ["single_choice", "dropdown", "multi_choice"];
+const errorText = (reason) => reason?.detail?.message || reason?.message || "Action impossible.";
+
+function AnswerInput({ question, value, disabled, onChange }) {
+  const t = question.answerType, unknown = value === "UNKNOWN";
+  const common = { disabled: disabled || unknown, "aria-label": question.label, "data-custom-answer": question.id };
+  const set = (next) => onChange(next);
+  let input;
+  if (t === "short_text") input = <input {...common} maxLength={200} defaultValue={unknown ? "" : value ?? question.defaultValue} onBlur={(e) => set(e.target.value)} />;
+  else if (t === "long_text") input = <textarea {...common} rows={3} defaultValue={unknown ? "" : value ?? question.defaultValue} onBlur={(e) => set(e.target.value)} />;
+  else if (t === "number" || t === "amount_eur" || t === "area_m2") input = <input {...common} type="number" defaultValue={unknown ? "" : value ?? question.defaultValue} onBlur={(e) => set(e.target.value)} />;
+  else if (t === "date") input = <input {...common} type="date" defaultValue={unknown ? "" : value ?? question.defaultValue} onBlur={(e) => set(e.target.value)} />;
+  else if (t === "yes_no" || t === "yes_no_unknown") input = <select {...common} disabled={disabled} value={value ?? ""} onChange={(e) => set(e.target.value)}><option value="">—</option><option value="TRUE">Oui</option><option value="FALSE">Non</option>{t === "yes_no_unknown" && <option value="UNKNOWN">Non connu à ce stade</option>}</select>;
+  else if (t === "single_choice") input = <span style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>{question.options.map((option) => <label key={option} className="inline-check"><input type="radio" name={`cq-${question.id}`} disabled={disabled || unknown} checked={value === option} onChange={() => set(option)} /> {option}</label>)}</span>;
+  else if (t === "dropdown") input = <select {...common} value={unknown ? "" : value ?? question.defaultValue} onChange={(e) => set(e.target.value)}><option value="">—</option>{question.options.map((option) => <option key={option} value={option}>{option}</option>)}</select>;
+  else input = <span style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>{question.options.map((option) => { const list = Array.isArray(value) ? value : []; return <label key={option} className="inline-check"><input type="checkbox" disabled={disabled || unknown} checked={list.includes(option)} onChange={(e) => set(e.target.checked ? [...list, option] : list.filter((x) => x !== option))} /> {option}</label>; })}</span>;
+  return <>{input}{question.allowUnknown && t !== "yes_no_unknown" && <label className="inline-check" style={{ marginTop: 4 }}><input type="checkbox" disabled={disabled} checked={unknown} onChange={(e) => set(e.target.checked ? "UNKNOWN" : "")} /> Non connu à ce stade</label>}</>;
+}
+
+function QuestionForm({ sectionId, projectId, types, initial, onDone, onCancel }) {
+  const editing = Boolean(initial);
+  const [label, setLabel] = useState(initial?.label || ""), [help, setHelp] = useState(initial?.help || ""), [type, setType] = useState(initial?.answerType || "short_text");
+  const [options, setOptions] = useState((initial?.options || []).join("\n")), [required, setRequired] = useState(initial?.required || false), [allowUnknown, setAllowUnknown] = useState(initial?.allowUnknown ?? true);
+  const [defaultValue, setDefaultValue] = useState(initial?.defaultValue || ""), [scope, setScope] = useState(projectId ? "project" : "agency"), [busy, setBusy] = useState(false), [error, setError] = useState("");
+  const body = { sectionId, label, help, answerType: type, options: options.split("\n").map((x) => x.trim()).filter(Boolean), required, allowUnknown, defaultValue, scope, cctpId: scope === "project" ? projectId : null };
+  const save = async () => {
+    setBusy(true); setError("");
+    try { const result = await apiFetch(editing ? `/feasibility-fields/custom-questions/${initial.id}` : "/feasibility-fields/custom-questions", { method: editing ? "PUT" : "POST", body: JSON.stringify(body) }); await reload(projectId); onDone(result.note); }
+    catch (reason) { setError(errorText(reason)); } finally { setBusy(false); }
+  };
+  return <section className="canon-card" data-custom-question-form style={{ display: "grid", gap: 8, border: "1px dashed #b9cfc2", borderRadius: 10, padding: 12 }}>
+    <b>{editing ? "Modifier la question" : "Nouvelle question"}</b>
+    <label>Libellé<input data-custom-question-label maxLength={200} placeholder="Ex. Le site restera-t-il occupé pendant les travaux ?" value={label} onChange={(e) => setLabel(e.target.value)} /></label>
+    <label>Description / aide <small className="muted">(facultative)</small><input data-custom-question-help maxLength={400} value={help} onChange={(e) => setHelp(e.target.value)} /></label>
+    <label>Type de réponse<select data-custom-question-type disabled={editing} value={type} onChange={(e) => setType(e.target.value)}>{types.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}</select>{editing && <small className="muted">Le type ne change pas après la création.</small>}</label>
+    {CHOICE.includes(type) && <label>Choix de réponse <small className="muted">(un par ligne, dans l’ordre voulu)</small><textarea data-custom-question-options rows={4} value={options} onChange={(e) => setOptions(e.target.value)} placeholder={"bâtiment entièrement libéré\nmaintien partiel d’activité\nmaintien total d’activité"} /></label>}
+    <div style={{ display: "flex", gap: 14, flexWrap: "wrap" }}>
+      <label className="inline-check"><input type="checkbox" checked={required} onChange={(e) => setRequired(e.target.checked)} /> Obligatoire</label>
+      {type !== "yes_no_unknown" && <label className="inline-check"><input type="checkbox" checked={allowUnknown} onChange={(e) => setAllowUnknown(e.target.checked)} /> Proposer « Non connu à ce stade »</label>}</div>
+    {type !== "long_text" && <label>Valeur par défaut <small className="muted">(facultative)</small>{CHOICE.includes(type) ? <select value={defaultValue} onChange={(e) => setDefaultValue(e.target.value)}><option value="">Aucune</option>{body.options.map((option) => <option key={option} value={option}>{option}</option>)}</select> : <input maxLength={200} value={defaultValue} onChange={(e) => setDefaultValue(e.target.value)} />}</label>}
+    {!editing && <fieldset data-custom-question-scope style={{ border: 0, padding: 0, margin: 0, display: "grid", gap: 4 }}><legend style={{ fontSize: 12 }}>Destination</legend>
+      {projectId && <label className="inline-check"><input type="radio" name="cq-scope" checked={scope === "project"} onChange={() => setScope("project")} /> Ce projet — les autres projets ne changent pas</label>}
+      <label className="inline-check"><input type="radio" name="cq-scope" checked={scope === "agency"} onChange={() => setScope("agency")} /> Mon agence — la question sera proposée dans tous vos projets</label></fieldset>}
+    {error && <div className="err" role="alert" data-custom-question-error>{error}</div>}
+    <div style={{ display: "flex", gap: 8, justifyContent: "flex-end" }}><button type="button" className="link-button" onClick={onCancel}>Annuler</button><button type="button" className="primary" data-custom-question-save disabled={busy || !label.trim()} onClick={save}>Enregistrer la question</button></div>
+  </section>;
+}
+
+export function CustomQuestions({ sectionId, projectId, editable }) {
+  const data = useCustomQuestions(projectId);
+  const [form, setForm] = useState(null), [message, setMessage] = useState(""), [error, setError] = useState("");
+  const questions = (data?.questions || []).filter((q) => q.sectionId === sectionId);
+  const answer = useCallback(async (question, value) => {
+    setError("");
+    try { await apiFetch(`/feasibility-fields/custom-answers/${question.id}?cctp_id=${projectId}`, { method: "PUT", body: JSON.stringify({ value }) }); await reload(projectId); }
+    catch (reason) { setError(errorText(reason)); }
+  }, [projectId]);
+  const archive = async (question) => {
+    if (!window.confirm(`Archiver la question « ${question.label} » ? Elle disparaîtra de l’écran ; les réponses déjà données sont conservées.`)) return;
+    try { await apiFetch(`/feasibility-fields/custom-questions/${question.id}`, { method: "DELETE" }); await reload(projectId); setMessage("Question archivée."); } catch (reason) { setError(errorText(reason)); }
+  };
+  if (!data && !editable) return null;
+  return <div data-custom-questions={sectionId} style={{ display: "grid", gap: 8, marginTop: 8 }}>
+    {questions.map((question) => form?.id === question.id
+      ? <QuestionForm key={question.id} sectionId={sectionId} projectId={projectId} types={data.types} initial={question} onDone={(note) => { setForm(null); setMessage(note); }} onCancel={() => setForm(null)} />
+      : <div key={question.id} className="canon-custom-question" data-custom-question={question.id} style={{ display: "grid", gap: 4 }}>
+        <span><b>{question.label}</b>{question.required && <span title="Obligatoire"> *</span>} <small className="muted" data-custom-question-origin>· {question.scope === "agency" ? "question de votre agence" : "question de ce projet"}</small></span>
+        {question.help && <small className="muted">{question.help}</small>}
+        <AnswerInput question={question} value={data.answers?.[question.id]} disabled={!editable || !projectId} onChange={(value) => answer(question, value)} />
+        {editable && <span style={{ display: "flex", gap: 10 }}><button type="button" className="link-button" data-custom-question-edit onClick={() => setForm(question)}>Modifier la question</button><button type="button" className="link-button" data-custom-question-archive onClick={() => archive(question)}>Archiver</button></span>}</div>)}
+    {error && <div className="err" role="alert">{error}</div>}
+    {message && <small className="muted" role="status" data-custom-question-note>{message}</small>}
+    {form?.id === "new" ? <QuestionForm sectionId={sectionId} projectId={projectId} types={data?.types || []} onDone={(note) => { setForm(null); setMessage(note); }} onCancel={() => setForm(null)} />
+      : editable && data && <button type="button" className="secondary" data-custom-question-add onClick={() => { setMessage(""); setForm({ id: "new" }); }} style={{ justifySelf: "start" }}>+ Ajouter une question</button>}
+  </div>;
+}
