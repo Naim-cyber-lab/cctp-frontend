@@ -110,6 +110,51 @@ function QuestionEditor({ questionId, info, onClose }) {
 function DocsWrap({ compact, children }) {
   return compact ? <details data-inline-details className="inline-details"><summary>Voir les détails</summary><div style={{ display: "grid", gap: 8, marginTop: 6 }}>{children}</div></details> : <>{children}</>;
 }
+/** DPGF-EDIT-UX-001/002/003 : panneau d'une ligne DPGF en langage métier. Trois questions : qu'est-ce que c'est ? pourquoi est-ce dans ma DPGF ? comment la chiffrer ?
+ *  Le vocabulaire du moteur (ACCESSORY, ACC-05, « Traitement économique »…) n'apparaît que dans les détails techniques repliés. Mêmes options et mêmes API qu'avant. */
+const DPGF_CHOICES = {
+  INCLUDE_IN_MAIN: ["Incluse dans l’ouvrage principal", "Le prix de cette prestation est compris dans le prix de l’ouvrage auquel elle est associée."],
+  CREATE_MAIN_LINE: ["Ligne séparée dans la DPGF", "Une ligne spécifique est créée, avec sa propre quantité et son propre prix."],
+  CREATE_PLUS_VALUE: ["Plus-value", "La prestation apparaît comme un supplément appliqué à l’ouvrage principal."],
+  CREATE_ACCESSORY_LINE: ["Prestation complémentaire", "Ligne complémentaire rattachée à l’ouvrage principal."],
+  CREATE_OPTION_LINE: ["Option", "Proposée en option au maître d’ouvrage."],
+  DISABLE_LINE: ["Ne pas créer de ligne", "Cette prestation n’apparaît pas dans la DPGF."],
+};
+const MAIN_CHOICES = ["INCLUDE_IN_MAIN", "CREATE_MAIN_LINE", "CREATE_PLUS_VALUE"];
+const row = (info, label) => info.current.find((r) => r.label === label)?.value || "—";
+function dpgfPreview(value, info) {
+  const unit = row(info, "Unité"), quantity = row(info, "Quantité"), parent = row(info, "Rattachée à");
+  if (value === "INCLUDE_IN_MAIN") return `Aucune ligne séparée : le prix est compris dans ${parent !== "—" ? parent : "l’ouvrage principal"}.`;
+  if (value === "DISABLE_LINE") return "Aucune ligne dans la DPGF pour cette prestation.";
+  const kind = value === "CREATE_PLUS_VALUE" ? "Plus-value — " : value === "CREATE_OPTION_LINE" ? "Option — " : "";
+  return `${kind}${info.title} · Unité : ${unit} · Quantité : ${quantity.replace(/ \(saisie projet\)$/, "")}`;
+}
+function DpgfLineBody({ info, choice, setChoice, canEdit, onChoose, target }) {
+  const current = info.options.find((o) => o.current), currentName = current ? DPGF_CHOICES[current.value]?.[0] : null;
+  const others = info.options.filter((o) => !MAIN_CHOICES.includes(o.value));
+  const card = (o) => <label key={o.value} data-dpgf-choice={o.value} style={{ display: "grid", gridTemplateColumns: "auto 1fr", gap: "2px 10px", padding: "10px 12px", border: `2px solid ${choice === o.value ? "#1f5a46" : "#dfe5df"}`, borderRadius: 12, cursor: "pointer", background: choice === o.value ? "#f1f7f3" : "#fff" }}>
+    <input type="radio" name="inline-treatment" data-inline-option={o.value} checked={choice === o.value} onChange={() => onChoose(o.value)} style={{ marginTop: 3 }} />
+    <span><b>{DPGF_CHOICES[o.value]?.[0] || o.label}</b>{o.current && <span className="canon-badge" style={{ fontSize: 11, marginLeft: 6 }}>Actuel</span>}<br /><small className="muted">{DPGF_CHOICES[o.value]?.[1]}</small>
+      {choice === o.value && <small data-dpgf-mini-preview style={{ display: "block", marginTop: 6, padding: "6px 8px", background: "#fff", border: "1px dashed #b9c8bd", borderRadius: 8 }}>{dpgfPreview(o.value, info)}</small>}</span></label>;
+  return <>
+    <section data-inline-current style={{ display: "grid", gap: 4 }}>
+      <b>Élément concerné</b>
+      <span data-dpgf-current>Chiffrage actuel : <b>{currentName || "—"}</b></span>
+      <details data-inline-why><summary style={{ cursor: "pointer" }}>Pourquoi cette ligne a-t-elle été créée ?</summary><p style={{ margin: "6px 0" }}>{info.why.text}</p></details></section>
+    {canEdit && <section data-inline-options style={{ display: "grid", gap: 8 }}><b>Comment souhaitez-vous chiffrer cette prestation ?</b>
+      {info.options.filter((o) => MAIN_CHOICES.includes(o.value)).map(card)}
+      {others.length > 0 && <details data-dpgf-other-choices><summary style={{ cursor: "pointer" }}>Autres possibilités</summary><div style={{ display: "grid", gap: 8, marginTop: 8 }}>{others.map(card)}</div></details>}</section>}
+    <section data-dpgf-params><b>Paramètres</b>
+      <dl style={{ margin: "4px 0", display: "grid", gridTemplateColumns: "auto 1fr", gap: "2px 12px" }}><dt className="muted">Unité</dt><dd style={{ margin: 0 }}>{row(info, "Unité")}</dd><dt className="muted">Quantité</dt><dd style={{ margin: 0 }}>{row(info, "Quantité")}</dd><dt className="muted">Rattachement</dt><dd style={{ margin: 0 }}>{row(info, "Rattachée à")}</dd></dl>
+      <details><summary style={{ cursor: "pointer", fontSize: 13 }}>Afficher les paramètres avancés</summary><dl style={{ margin: "4px 0", display: "grid", gridTemplateColumns: "auto 1fr", gap: "2px 12px" }}><dt className="muted">Localisation</dt><dd style={{ margin: 0 }}>{row(info, "Localisation")}</dd></dl></details></section>
+    <section data-dpgf-scope style={{ background: "#f6f8f5", borderRadius: 10, padding: "8px 10px", fontSize: 13 }}><b>Portée de la modification</b><br />Mon agence : le choix devient le standard des futurs projets. Les projets existants, dont celui-ci, ne changent pas.<br /><span className="muted" data-inline-price>{info.price?.note}</span></section>
+    <details data-dpgf-technical><summary style={{ cursor: "pointer", fontSize: 13 }}>Détails techniques</summary><div style={{ display: "grid", gap: 6, marginTop: 6, fontSize: 13 }}>
+      <section data-inline-standard><b>STANDARD CALEPIN</b><p style={{ margin: "2px 0" }}>{info.standard.text}</p></section>
+      <section data-inline-agency><b>VERSION DE MON AGENCE</b>{info.agency ? <p style={{ margin: "2px 0" }}>{info.agency.name} — {info.agency.effectLabel} · {info.agency.status === "PUBLISHED" ? "publiée" : "brouillon"} (version {info.agency.version})</p> : <p className="muted" style={{ margin: "2px 0" }}>Aucune personnalisation : le Standard s’applique.</p>}</section>
+      {info.why.rule && <small className="muted">Règle de génération : {info.why.rule}</small>}
+      <small className="muted" data-inline-scope>{info.scopeNote}</small></div></details>
+  </>;
+}
 export function InlinePersonalizationDrawer({ target, onClose, onViewCctp }) {
   const [info, setInfo] = useState(null);
   const [error, setError] = useState("");
@@ -126,7 +171,7 @@ export function InlinePersonalizationDrawer({ target, onClose, onViewCctp }) {
   const needsText = info?.textInput?.modes?.includes(choice);
   const change = { projectId: target.projectId, entityId, choice, lineKey: entityId, treatment: choice, text: needsText ? text : "" };
   const canEdit = info?.permissions?.canEdit;
-  const isQuestion = target.entityType === "question";
+  const isQuestion = target.entityType === "question", isDpgf = target.entityType === "dpgf_line";
   useEffect(() => { document.body.classList.add("inline-drawer-open"); return () => document.body.classList.remove("inline-drawer-open"); }, []);   // CCTP-QEDIT-021 : l'Assistant ne recouvre plus le drawer
   return <aside className="inline-drawer" role="dialog" aria-label="Personnalisation" data-inline-drawer style={{ position: "fixed", top: 0, right: 0, bottom: 0, width: "min(460px, 100vw)", background: "var(--paper, #fff)", boxShadow: "-4px 0 24px rgba(0,0,0,.18)", padding: 16, overflowY: "auto", zIndex: 60, display: "grid", gap: 10, alignContent: "start" }}>
     <header style={{ display: "flex", justifyContent: "space-between", alignItems: "start", gap: 8 }}>
@@ -135,7 +180,8 @@ export function InlinePersonalizationDrawer({ target, onClose, onViewCctp }) {
     {false && <p className="muted" data-inline-question-subtitle style={{ margin: 0 }}>Personnaliser cette question — cette modification concerne le questionnaire de votre agence. Pour répondre à la question dans ce projet, utilisez directement le champ de réponse.</p>}
     {error && <div className="err" role="alert" data-inline-error>{error}</div>}
     {info && <>
-      <DocsWrap compact={isQuestion}>
+      {isDpgf && <DpgfLineBody info={info} choice={choice} canEdit={canEdit} target={target} onChoose={(value) => { setChoice(value); setPreview(null); setSaved(null); }} />}
+      {!isDpgf && <DocsWrap compact={isQuestion}>
       <section data-inline-current><b>Élément actuel</b><dl style={{ margin: "4px 0", display: "grid", gridTemplateColumns: "auto 1fr", gap: "2px 12px" }}>{info.current.map((row) => <Fragment key={row.label}><dt className="muted">{row.label}</dt><dd style={{ margin: 0 }}>{row.value}</dd></Fragment>)}</dl></section>
       <section data-inline-why><b>Pourquoi Calepin fait cela ?</b><p style={{ margin: "4px 0" }}>{info.why.text}</p>
         {info.why.rule && <small className="muted">Règle de génération : {info.why.rule}</small>}
@@ -146,19 +192,20 @@ export function InlinePersonalizationDrawer({ target, onClose, onViewCctp }) {
       {info.links && <section data-inline-links><b>Que voulez-vous personnaliser ?</b><ul style={{ margin: "4px 0", paddingLeft: 0, listStyle: "none", display: "grid", gap: 6 }}>{info.links.map((link) => <li key={link.label}><button type="button" className="secondary" data-inline-link={link.label} onClick={() => openLibraryAt(target.projectId, { ...link.target, label: link.label })}>{link.label}</button> <small className="muted">{link.hint}</small></li>)}</ul></section>}
       {isQuestion && <p className="muted" data-inline-scope style={{ margin: 0 }}>{info.scopeNote}</p>}
       {isQuestion && <button type="button" className="link-button" data-inline-library onClick={() => openLibraryAt(target.projectId, info.libraryTarget)}>Voir dans la Bibliothèque</button>}
-      </DocsWrap>
+      </DocsWrap>}
       {canEdit && target.entityType === "question" && <QuestionEditor questionId={target.entityId} info={info} onClose={onClose} />}
-      {canEdit && target.entityType !== "question" && <section data-inline-options><b>{info.choiceLabel || "Que doit faire Calepin pour cet élément ?"}</b>
+      {canEdit && target.entityType !== "question" && !isDpgf && <section data-inline-options><b>{info.choiceLabel || "Que doit faire Calepin pour cet élément ?"}</b>
         {info.options.map((o) => <label key={o.value} className="inline-check" style={{ display: "block" }}><input type="radio" name="inline-treatment" data-inline-option={o.value} checked={choice === o.value} onChange={() => { setChoice(o.value); setPreview(null); setSaved(null); }} /> {o.label}{o.current ? " (actuel)" : ""}</label>)}</section>}
       {canEdit && target.entityType !== "question" && info.textInput && needsText && <label data-inline-text style={{ display: "grid", gap: 4 }}>{info.textInput.label}<textarea rows={6} value={text} onChange={(e) => { setText(e.target.value); setPreview(null); setSaved(null); }} data-inline-text-input /></label>}
       {preview && <section data-inline-impact><b>Impact sur ce projet</b>
         <p style={{ margin: "4px 0" }}><b>AVANT</b> : {preview.before.join(" · ") || "—"}</p><p style={{ margin: "4px 0" }}><b>APRÈS</b> : {preview.after.join(" · ") || "—"}</p>
         <small className="muted">{preview.changed ? "Cette personnalisation changerait ce projet si vous l’appliquiez." : "Aucun changement sur ce projet."} {preview.note}</small></section>}
       {saved && <p className="ok" role="status" data-inline-saved>{saved.note}</p>}
-      {!isQuestion && <><p className="muted" data-inline-scope style={{ margin: 0 }}>{info.scopeNote}</p>
+      {!isQuestion && !isDpgf && <><p className="muted" data-inline-scope style={{ margin: 0 }}>{info.scopeNote}</p>
       <p className="muted" data-inline-price style={{ margin: 0 }}>{info.price?.note}</p>
       {info.note && <p className="muted" data-inline-note style={{ margin: 0 }}>{info.note}</p>}</>}
-      {!isQuestion && <footer style={{ display: "flex", gap: 8, flexWrap: "wrap", position: "sticky", bottom: 0, background: "var(--paper, #fff)", padding: "8px 0" }}>
+      {!isQuestion && <footer style={{ display: "flex", gap: 8, flexWrap: "wrap", position: "sticky", bottom: 0, background: "var(--paper, #fff)", padding: "8px 0", alignItems: "center" }}>
+        {isDpgf && <button type="button" className="link-button" data-inline-cancel onClick={onClose}>Annuler</button>}
         {canEdit && info.actions && target.entityType !== "question" && <button type="button" className="secondary" data-inline-preview disabled={busy || !choice || (needsText && !text.trim())} onClick={() => run(async () => setPreview(await apiFetch(info.actions.preview, { method: "POST", body: JSON.stringify(change) })))}>Tester sur ce projet</button>}
         {canEdit && info.actions && target.entityType !== "question" && <button type="button" className="primary" data-inline-draft disabled={busy || !choice || (needsText && !text.trim())} onClick={() => run(async () => { const result = await apiFetch(info.actions.draft, { method: "POST", body: JSON.stringify(change) }); setSaved(result); setInfo({ ...info, libraryTarget: result.libraryTarget, agency: { name: result.rule.name, effectLabel: result.rule.effectLabel, status: "DRAFT", version: result.rule.version } }); })}>Enregistrer en brouillon</button>}
         <button type="button" className="link-button" data-inline-library onClick={() => openLibraryAt(target.projectId, info.libraryTarget)}>Voir dans la Bibliothèque</button></footer>}
