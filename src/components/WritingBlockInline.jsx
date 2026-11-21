@@ -46,7 +46,7 @@ export function WritingBlockPencils({ rootRef, projectId, signature, document = 
   </>;
 }
 
-function WritingBlockDrawer({ blockId, projectId, onClose }) {
+export function WritingBlockDrawer({ blockId, projectId, onClose }) {
   const { isAgency } = useWorkspaces();
   const [block, setBlock] = useState(null), [error, setError] = useState(""), [notice, setNotice] = useState(""), [busy, setBusy] = useState(false);
   const [mode, setMode] = useState("REPLACE"), [text, setText] = useState(""), [preview, setPreview] = useState(null), [canPublish, setCanPublish] = useState(!isAgency), [readOnly, setReadOnly] = useState(false);

@@ -50,7 +50,7 @@ import {
 } from "../api/client";
 import { PlatrerieQuestionnaire, questionnaireStats } from "../components/PlatrerieQuestionnaire";
 import { DocumentPrefill } from "../components/DocumentPrefill";
-import { WritingBlockPencils } from "../components/WritingBlockInline";
+import { WritingBlockDrawer, WritingBlockPencils } from "../components/WritingBlockInline";
 import { mergeRegeneration, plain as plainHtml, toText as htmlToText } from "../utils/regenerationMerge";
 import { RegenerationPanel } from "../components/RegenerationPanel";
 import { AnswerTrace, fillTemplate } from "../components/AnswerTrace";
@@ -68,7 +68,7 @@ import { ClauseDrawer, ClauseProvenance, insertClauseAtCursor, sectionAtCursor }
 import { InlinePersonalizationDrawer, InlinePersonalizationTrigger } from "../components/InlinePersonalization";
 import { answersIndex } from "../utils/clauses";
 import { ClauseEditor } from "../components/AgencyClauses";
-import { formatChapter, getOrganization, getTeamClause, interpretStyle, contextualizeRequest, observeIntent } from "../api/client";
+import { apiFetch, formatChapter, getOrganization, getTeamClause, interpretStyle, contextualizeRequest, observeIntent } from "../api/client";
 import { parseStyleCommand, applyStyleCommands, describeStyles, isCompoundStyle, isEvidentStyle, MODEL_DOWN, STYLE_HELP, STYLE_LEXICON, UNSUPPORTED_LAYOUT, isUnsupportedLayout, blockKind, docMinDepth } from "../utils/styleCommand";
 import { ActionNav } from "../components/ActionNav";
 import { FrenchSpellcheckTooltip } from "../components/FrenchSpellcheckTooltip";
@@ -247,6 +247,16 @@ export function AssistantPage({
   });
   const [modeCompareOpen, setModeCompareOpen] = useState(false);
   const [inlinePassage, setInlinePassage] = useState(null);
+  // CCTP-BLOCK-UX-001 : un passage qui vient d'un bloc de rédaction s'édite dans le MÊME panneau que la Bibliothèque (plus de radios Remplacer / Ajouter / Ne pas écrire)
+  const [inlineBlock, setInlineBlock] = useState(null);   // null = en cours de résolution · id du bloc · false = pas de bloc
+  useEffect(() => {
+    if (inlinePassage === null) { setInlineBlock(null); return undefined; }
+    if (inlinePassage.length < 25) { setInlineBlock(false); return undefined; }
+    let alive = true; setInlineBlock(null);
+    apiFetch("/personalization/resolve", { method: "POST", body: JSON.stringify({ entityType: "cctp_passage", entityId: inlinePassage.slice(0, 3000), projectId }) })
+      .then((result) => { if (alive) setInlineBlock(result?.entity?.entityId || false); }).catch(() => { if (alive) setInlineBlock(false); });
+    return () => { alive = false; };
+  }, [inlinePassage, projectId]);
   const [insertMenu, setInsertMenu] = useState(false), [clauseDrawer, setClauseDrawer] = useState(false), [clauseNode, setClauseNode] = useState(null), [specifyNode, setSpecifyNode] = useState(null), [nextPrompt, setNextPrompt] = useState(""), [proposal, setProposal] = useState(null), [applied, setApplied] = useState(null), [selectionText, setSelectionText] = useState(""), [clausePrompt, setClausePrompt] = useState(""), [selectionParagraphs, setSelectionParagraphs] = useState(0), [questionMode, setQuestionMode] = useState(false), [clauseSection, setClauseSection] = useState("");
   const [plusMenu, setPlusMenu] = useState(false), [changesOpen, setChangesOpen] = useState(false), [newReply, setNewReply] = useState(false);
   const threadRef = useRef(null), stickRef = useRef(true), scrollSaved = useRef(0), areaRef = useRef(null), workbenchRef = useRef(null);
@@ -1790,7 +1800,8 @@ export function AssistantPage({
             onOpenQuestion={(questionId) => { setFocusQuestion({ questionId, at: Date.now() }); openQuestionnaire(); }}
             onAsk={(text) => { setRetouchInstruction(text); requestAnimationFrame(() => document.querySelector(".retouch-composer textarea")?.focus()); }}
             onAttach={() => picker.current?.click()} />}
-          {inlinePassage !== null && <InlinePersonalizationDrawer target={{ entityType: "cctp_passage", entityId: inlinePassage.length < 25 ? "Placez le curseur dans un paragraphe du CCTP avant de cliquer sur le crayon." : inlinePassage.slice(0, 3000), projectId }} onClose={() => setInlinePassage(null)} />}
+          {inlinePassage !== null && typeof inlineBlock === "string" && <WritingBlockDrawer blockId={inlineBlock} projectId={projectId} onClose={() => setInlinePassage(null)} />}
+          {inlinePassage !== null && inlineBlock === false && <InlinePersonalizationDrawer target={{ entityType: "cctp_passage", entityId: inlinePassage.length < 25 ? "Placez le curseur dans un paragraphe du CCTP avant de cliquer sur le crayon." : inlinePassage.slice(0, 3000), projectId }} onClose={() => setInlinePassage(null)} />}
           {clauseNode && <ClauseProvenance node={clauseNode} root={previewRef.current} onOpenLibrary={() => openLibraryFlushed("clauses")} onClose={() => setClauseNode(null)} />}
           <input
             ref={picker}
