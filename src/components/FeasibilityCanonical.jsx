@@ -602,7 +602,7 @@ function NoticeScreen({ id, state, update, editable, enums, labels, issues, lega
         {(notice.key_figures || []).length > 0 && <dl className="feas-keyfigures notice-figures" data-notice-keyfigures>{notice.key_figures.map((f) => <div key={f.label}><dd>{f.value}</dd><dt>{f.label}</dt></div>)}</dl>}
         {!moaPreview && notice.readiness && <details className={`notice-readiness ${notice.readiness.ready ? "ready" : ""}`} data-notice-readiness><summary><b>{notice.readiness.ready ? "✓ Notice prête à être envoyée au MOA" : `Notice à finaliser avant envoi · ${notice.readiness.score} critères remplis`}</b></summary><ul>{notice.readiness.items.map((item, k) => <li key={k} className={item.ok ? "ok" : "todo"}>{item.ok ? "✓" : "○"} {item.label}</li>)}</ul></details>}
         {notice.sections.map((section, index) => Section({ section, number: `${index + 1}. ` }))}
-        {!moaPreview && (notice.annexes || []).length > 0 && <details className="canon-annexes" data-canon-notice-annexes open={sources}><summary>Annexes et traçabilité ({notice.annexes.length})</summary>{notice.annexes.map((section, index) => Section({ section, number: `Annexe ${"ABCDEFGH"[index]}. ` }))}</details>}
+        {!moaPreview && (notice.annexes || []).length > 0 && <details className="canon-annexes" data-canon-notice-annexes open={sources}><summary>Annexes et traçabilité ({notice.annexes.length})</summary>{notice.annexes.map((section, index) => Section({ section, number: `Annexe ${"ABCDEFGHIJ"[index]}. ` }))}</details>}
         {!moaPreview && notice.reserves.length > 0 && <section data-canon-notice-reserves><h5>Réserves</h5><ul>{notice.reserves.map((r, n) => <li key={n}>{r.message}</li>)}</ul></section>}</article>}
     </div>
   </div>;
