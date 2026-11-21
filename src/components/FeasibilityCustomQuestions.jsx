@@ -1,6 +1,9 @@
 import { useCallback, useEffect, useState } from "react";
 import { apiFetch } from "../api/client";
 import { reloadSectionConfig, useSectionConfig } from "./FeasibilitySections";
+import { FieldRuleEditor } from "./FeasibilityFieldRuleEditor";
+
+const RULE_TYPES = ["yes_no", "yes_no_unknown", "single_choice", "dropdown"];   // réponses simples : seules utilisables comme condition d'une règle
 
 /** FEAS-CUSTOM-QUESTIONS-001 : questions ajoutées par l'agence (réutilisées dans tous ses projets) ou pour un seul projet, dans chaque section du cadrage.
  *  Elles n'ont aucun effet sur les règles tant qu'aucune règle ne s'y rattache : ce sont des informations de plus dans le questionnaire. */
@@ -84,6 +87,8 @@ export function AdoptionNotice({ projectId, editable }) {
 export function CustomQuestions({ sectionId, projectId, editable }) {
   const data = useCustomQuestions(projectId);
   const [form, setForm] = useState(null), [message, setMessage] = useState(""), [error, setError] = useState("");
+  const [ruleFor, setRuleFor] = useState(null), [rulesData, setRulesData] = useState(null);
+  const openRule = async (question) => { setError(""); try { setRulesData(await apiFetch("/feasibility-rules")); setRuleFor(question.id); } catch (reason) { setError(errorText(reason)); } };
   const questions = (data?.questions || []).filter((q) => q.sectionId === sectionId);
   const answer = useCallback(async (question, value) => {
     setError("");
@@ -106,7 +111,8 @@ export function CustomQuestions({ sectionId, projectId, editable }) {
         <span><b>{question.label}</b>{question.required && <span title="Obligatoire"> *</span>} <small className="muted" data-custom-question-origin>· {question.scope === "agency" ? "question de votre agence" : "question de ce projet"}</small></span>
         {question.help && <small className="muted">{question.help}</small>}
         <AnswerInput question={question} value={data.answers?.[question.id]} disabled={!editable || !projectId} onChange={(value) => answer(question, value)} />
-        {editable && <span style={{ display: "flex", gap: 10 }}><button type="button" className="link-button" data-custom-question-edit onClick={() => setForm(question)}>Modifier la question</button><button type="button" className="link-button" data-custom-question-archive onClick={() => archive(question)}>Archiver</button><button type="button" className="link-button" data-custom-question-up aria-label="Monter la question" disabled={questions.indexOf(question) === 0} onClick={() => reorder(question, -1)}>↑</button><button type="button" className="link-button" data-custom-question-down aria-label="Descendre la question" disabled={questions.indexOf(question) === questions.length - 1} onClick={() => reorder(question, 1)}>↓</button></span>}</div>)}
+        {ruleFor === question.id && rulesData && <FieldRuleEditor fieldKey={`cq:${question.id}`} code={typeof data.answers?.[question.id] === "string" ? data.answers[question.id] : ""} rulesData={rulesData} rule={null} onDone={() => {}} onCancel={() => setRuleFor(null)} />}
+        {editable && <span style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>{question.scope === "agency" && RULE_TYPES.includes(question.answerType) && <button type="button" className="link-button" data-custom-question-rule onClick={() => openRule(question)} title="Créer une règle qui se déclenche selon la réponse à cette question">Créer une règle</button>}<button type="button" className="link-button" data-custom-question-edit onClick={() => setForm(question)}>Modifier la question</button><button type="button" className="link-button" data-custom-question-archive onClick={() => archive(question)}>Archiver</button><button type="button" className="link-button" data-custom-question-up aria-label="Monter la question" disabled={questions.indexOf(question) === 0} onClick={() => reorder(question, -1)}>↑</button><button type="button" className="link-button" data-custom-question-down aria-label="Descendre la question" disabled={questions.indexOf(question) === questions.length - 1} onClick={() => reorder(question, 1)}>↓</button></span>}</div>)}
     {error && <div className="err" role="alert">{error}</div>}
     {message && <small className="muted" role="status" data-custom-question-note>{message}</small>}
     {form?.id === "new" ? <QuestionForm sectionId={sectionId} projectId={projectId} types={data?.types || []} onDone={(note) => { setForm(null); setMessage(note); }} onCancel={() => setForm(null)} />
