@@ -107,11 +107,15 @@ function LineOrigin({ line }) {
       <dl>
         <dt>Ouvrage</dt><dd>{line.workLabel || line.workId}</dd>
         <dt>Créée depuis</dt><dd>{(line.sources || []).length ? (line.sources || []).map((item) => <span key={item.id} className="src"><b>{item.id}</b> — {item.label}{item.answer ? <> · Réponse : <mark>{item.answer}</mark></> : null}</span>) : line.reason}</dd>
-        <dt>Type</dt><dd>{TYPE_LABEL[line.lineType]}</dd>
-        <dt>Référence DPGF</dt><dd>{line.templateCode}</dd>
-        {line.economicTreatment && <><dt>Traitement économique</dt><dd data-line-treatment>{TREATMENT_LABEL[line.economicTreatment] || line.economicTreatment}{line.parentStableKey && <small className="muted"> · rattachée à la ligne principale de l’ouvrage</small>}</dd></>}
-        {line.trace?.generationRuleId && <><dt>Règle de génération</dt><dd data-line-trace>{line.trace.generationRuleId} <small className="muted">· jeu de règles {line.trace.rulesetVersion}</small></dd></>}
+        <dt>Chiffrage</dt><dd data-line-treatment>{({ CREATE_MAIN_LINE: "Ligne séparée dans la DPGF", CREATE_ACCESSORY_LINE: "Ligne séparée dans la DPGF", CREATE_PLUS_VALUE: "Plus-value", CREATE_OPTION_LINE: "Option", CREATE_ADMIN_LINE: "Ligne administrative", INCLUDE_IN_MAIN: "Incluse dans l’ouvrage principal" })[line.economicTreatment] || ({ MAIN: "Ouvrage principal", PLUS_VALUE: "Plus-value", OPTION: "Option" })[line.lineType] || "Ligne séparée dans la DPGF"}{line.parentStableKey && <small className="muted"> · rattachée à l’ouvrage principal</small>}</dd>
       </dl>
+      <details data-line-technical><summary className="muted">Détails techniques</summary>
+        <dl>
+          <dt>Type</dt><dd>{TYPE_LABEL[line.lineType]}</dd>
+          <dt>Référence DPGF</dt><dd>{line.templateCode}</dd>
+          {line.economicTreatment && <><dt>Traitement économique</dt><dd>{TREATMENT_LABEL[line.economicTreatment] || line.economicTreatment}</dd></>}
+          {line.trace?.generationRuleId && <><dt>Règle de génération</dt><dd data-line-trace>{line.trace.generationRuleId} <small className="muted">· jeu de règles {line.trace.rulesetVersion}</small></dd></>}
+        </dl></details>
     </section>
     <section data-line-pricing>
       <h5>Données de chiffrage</h5>
