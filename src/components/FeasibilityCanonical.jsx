@@ -105,12 +105,15 @@ export function FeasibilityCanonical({ id, editable, view, goTab, legacy, extraE
     existing: [`Structure ${(KNOWLEDGE_LABEL[dr.structural_knowledge] || "inconnue").toLowerCase()}`, `Amiante ${(ASBESTOS_LABEL[dr.asbestos_status] || "inconnu").toLowerCase()}`].join(" · "),
     sites: `${(state.sites || []).length} site${(state.sites || []).length > 1 ? "s" : ""}`, regulatory: "Urbanisme, patrimoine, environnement, exploitation",
     framework: state.financial_framework?.budget_ceiling_eur ? `Budget plafond ${Math.round(state.financial_framework.budget_ceiling_eur).toLocaleString("fr-FR")} €` : "Budget non renseigné" };
+  // FEAS-SECTIONS-DND-001 : morceaux de résumé de quelques champs ; ils suivent le champ quand il est affiché dans une autre section
+  const fragments = { project_nature: pr.project_nature && pr.project_nature !== "UNKNOWN" ? (labels?.[pr.project_nature] || pr.project_nature) : "Nature non renseignée", occupied_site: pr.occupied_site === "TRUE" ? "site occupé" : null,
+    structural_knowledge: `Structure ${(KNOWLEDGE_LABEL[dr.structural_knowledge] || "inconnue").toLowerCase()}`, asbestos_status: `Amiante ${(ASBESTOS_LABEL[dr.asbestos_status] || "inconnu").toLowerCase()}` };
   return <div className="canon" data-canon={view} data-canon-status={data.summary?.status}>
     <header className="canon-head"><span data-canon-saving>{saving ? "Enregistrement…" : "Enregistré"}</span>
       <span className="canon-summary" data-canon-summary>{data.summary?.blockers ? `${data.summary.blockers} point(s) bloquant(s) pour l’export validé · ` : ""}{data.summary?.investigations_to_obtain || 0} investigation(s) à obtenir{data.summary?.retained_scenario ? ` · retenu : ${data.summary.retained_scenario.label}` : ""}</span></header>
     {error && <div className="err" role="alert" data-canon-error>{error}</div>}
     <Issues issues={issues} step={view} goTab={goTab} labels={labels} />
-    {view === "cadrage" && <><FeasFieldHost /><FeasSectionHost /><RequiredBanner state={state} id={id} /><AdoptionNotice projectId={id} editable={editable} /><SectionsToolbar projectId={id} editable={editable} /><CadrageSections projectId={id} editable={editable} standard={{ project: [cadrageSummary.project, <CanonProject {...common} />], existing: [cadrageSummary.existing, <CanonDrivers {...common} />], sites: [cadrageSummary.sites, <CanonSites {...common} />], regulatory: [cadrageSummary.regulatory, <CanonRegulatory {...common} />], framework: [cadrageSummary.framework, <CanonFramework {...common} />] }} />{legacy?.renderExtras?.({ nature: state.project.project_nature, occupied: state.project.occupied_site, asbestos: state.project.cadrage_drivers?.asbestos_status })}</>}
+    {view === "cadrage" && <><FeasFieldHost /><FeasSectionHost /><RequiredBanner state={state} id={id} /><AdoptionNotice projectId={id} editable={editable} /><SectionsToolbar projectId={id} editable={editable} /><CadrageSections projectId={id} editable={editable} fragments={fragments} standard={{ project: [cadrageSummary.project, <CanonProject {...common} />], existing: [cadrageSummary.existing, <CanonDrivers {...common} />], sites: [cadrageSummary.sites, <CanonSites {...common} />], regulatory: [cadrageSummary.regulatory, <CanonRegulatory {...common} />], framework: [cadrageSummary.framework, <CanonFramework {...common} />] }} />{legacy?.renderExtras?.({ nature: state.project.project_nature, occupied: state.project.occupied_site, asbestos: state.project.cadrage_drivers?.asbestos_status })}</>}
     {view === "estimation" && <CanonEstimation {...common} extra={<details className="canon-card" data-canon-scenarios-details><summary>Scénarios et options</summary><CanonScenarios {...common} /></details>} />}
     {view === "points" && legacy && <PointsToTreat legacy={legacy} state={state} update={update} />}
     {view === "notice" && <NoticeScreen {...common} legacy={legacy} />}
@@ -118,14 +121,22 @@ export function FeasibilityCanonical({ id, editable, view, goTab, legacy, extraE
 }
 
 /** FEAS-SECTIONS-001 : sections du cadrage dans l'ordre configuré (Standard, agence, projet), sections masquées retirées, sections ajoutées avec leurs questions. */
-function CadrageSections({ projectId, editable, standard }) {
-  const config = useSectionConfig(projectId);
+const SUMMARY_FIELDS = { project: ["project_nature", "occupied_site"], existing: ["structural_knowledge", "asbestos_status"] };
+function CadrageSections({ projectId, editable, standard, fragments = {} }) {
+  const config = useSectionConfig(projectId), ov = useFeasOverrides(projectId), moves = movesOf(ov);
+  // Résumé d'une section : ses propres champs de résumé (sans ceux affichés ailleurs) + ceux qui y ont été déplacés
+  const summaryFor = (key, base) => {
+    const own = (SUMMARY_FIELDS[key] || []).filter((field) => !(moves[field] && moves[field] !== key));
+    const incoming = Object.keys(fragments).filter((field) => moves[field] === key && !(SUMMARY_FIELDS[key] || []).includes(field));
+    const parts = [...own, ...incoming].map((field) => fragments[field]).filter(Boolean);
+    return SUMMARY_FIELDS[key] ? parts.join(" · ") : [base, ...parts].filter(Boolean).join(" · ");
+  };
   const sections = config?.sections || ["project", "existing", "sites", "regulatory", "framework"].map((key, i) => ({ key, title: { project: "Projet et programme", existing: "Existant et surfaces", sites: "Sites, foncier et servitudes", regulatory: "Contraintes", framework: "Cadre financier" }[key], description: "", hidden: false, custom: false, origin: "standard", standardTitle: "", position: i }));
   const visible = sections.filter((s) => !s.hidden), keys = sections.map((s) => s.key);
   return <>{visible.map((section) => {
     const index = keys.indexOf(section.key), menu = <SectionMenu section={section} index={index} total={keys.length} keys={keys} projectId={projectId} editable={editable} />;
     const [summary, body] = standard[section.key] || [section.description || "Questions ajoutées", null];
-    return <CadrageSection key={section.key} id={section.key} projectId={projectId} editable={editable} title={section.title} summary={section.description || summary} menu={menu} showPencil={section.key === "project" || section.key === "existing"}>{body}</CadrageSection>;
+    return <CadrageSection key={section.key} id={section.key} projectId={projectId} editable={editable} title={section.title} summary={section.description || summaryFor(section.key, summary)} menu={menu} showPencil={section.key === "project" || section.key === "existing"}>{body}</CadrageSection>;
   })}</>;
 }
 
