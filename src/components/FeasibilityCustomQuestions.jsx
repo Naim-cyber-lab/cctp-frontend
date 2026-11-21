@@ -4,7 +4,7 @@ import { reloadSectionConfig, useSectionConfig } from "./FeasibilitySections";
 import { FieldRuleEditor } from "./FeasibilityFieldRuleEditor";
 import { reloadOverrides } from "./FeasibilityFieldDrawer";
 
-const RULE_TYPES = ["yes_no", "yes_no_unknown", "single_choice", "dropdown"];   // réponses simples : seules utilisables comme condition d'une règle
+const RULE_TYPES = ["yes_no", "yes_no_unknown", "single_choice", "dropdown", "multi_choice", "number", "amount_eur", "area_m2", "short_text", "long_text"];   // types utilisables comme condition d'une règle
 
 /** FEAS-CUSTOM-QUESTIONS-001 : questions ajoutées par l'agence (réutilisées dans tous ses projets) ou pour un seul projet, dans chaque section du cadrage.
  *  Elles n'ont aucun effet sur les règles tant qu'aucune règle ne s'y rattache : ce sont des informations de plus dans le questionnaire. */

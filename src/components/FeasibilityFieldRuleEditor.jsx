@@ -11,7 +11,9 @@ const VISIBILITY =[["UNTIL_RESOLVED", "Tant que le point n’est pas résolu"], 
 const OPERATORS = [["IN", "est l’un de"], ["NOT_IN", "n’est aucun de"]];
 const OPERATOR_TEXT = { EQ: "est", NEQ: "n’est pas", IN: "est", NOT_IN: "n’est pas" };
 /** Type d'une donnée : « enum » (liste de réponses), « number » ou « text » (saisie libre). */
-const kindOf = (fields, key) => fields.find((f) => f.key === key)?.kind || "enum";
+const kindOf = (fields, key) => { const kind = fields.find((f) => f.key === key)?.kind || "enum"; return kind === "multi" ? "enum" : kind; };   // un choix multiple se saisit comme une liste de réponses
+const isMulti = (fields, key) => fields.find((f) => f.key === key)?.kind === "multi";
+const MULTI_OPS = [["IN", "contient l’un de"], ["NOT_IN", "ne contient aucun de"]];
 const COMPARATOR_TEXT = { GT: "est supérieur à", GTE: "est supérieur ou égal à", LT: "est inférieur à", LTE: "est inférieur ou égal à", CONTAINS: "contient", NOT_CONTAINS: "ne contient pas" };
 const NUMBER_OPS = [["GT", "est supérieur à"], ["GTE", "est supérieur ou égal à"], ["LT", "est inférieur à"], ["LTE", "est inférieur ou égal à"]];
 const TEXT_OPS = [["CONTAINS", "contient"], ["NOT_CONTAINS", "ne contient pas"]];
@@ -32,7 +34,7 @@ export function FieldRuleEditor({ fieldKey, code, rulesData, rule, onDone, onCan
   const def = (key) => fields.find((f) => f.key === key);
   const valueLabel = (key, c) => def(key)?.values.find((v) => v.code === c)?.label || c;
   const filled = (c) => (kindOf(fields, c.field) === "enum" ? c.value.length > 0 : String(c.text || "").trim() !== "");
-  const sentence = draft.conds.filter(filled).map((c) => (kindOf(fields, c.field) === "enum" ? `${def(c.field)?.label || c.field} ${OPERATOR_TEXT[c.operator]} ${c.value.map((v) => valueLabel(c.field, v)).join(" ou ")}` : `${def(c.field)?.label || c.field} ${COMPARATOR_TEXT[c.operator]} ${kindOf(fields, c.field) === "text" ? `« ${c.text.trim()} »` : c.text.trim()}`)).join(draft.group === "OR" ? " OU " : " ET ");
+  const sentence = draft.conds.filter(filled).map((c) => (kindOf(fields, c.field) === "enum" ? `${def(c.field)?.label || c.field} ${isMulti(fields, c.field) ? (c.operator === "NOT_IN" ? "ne contient aucun de" : "contient") : OPERATOR_TEXT[c.operator]} ${c.value.map((v) => valueLabel(c.field, v)).join(" ou ")}` : `${def(c.field)?.label || c.field} ${COMPARATOR_TEXT[c.operator]} ${kindOf(fields, c.field) === "text" ? `« ${c.text.trim()} »` : c.text.trim()}`)).join(draft.group === "OR" ? " OU " : " ET ");
   const name = draft.name.trim() || sentence || `${field.label} : …`;
   const setAction = (index, patch) => setDraft({ ...draft, actions: draft.actions.map((a, i) => (i === index ? { ...a, ...patch } : a)) });
   const setCond = (index, patch) => setDraft({ ...draft, conds: draft.conds.map((c, i) => (i === index ? { ...c, ...patch } : c)) });
@@ -65,7 +67,7 @@ export function FieldRuleEditor({ fieldKey, code, rulesData, rule, onDone, onCan
         {index > 0 && <span style={{ fontSize: 12 }}><b>{draft.group === "OR" ? "OU" : "ET"}</b></span>}
         <span style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
           {index === 0 && c.field === fieldKey ? <b>« {field.label} »</b> : <select aria-label="Champ de la condition" data-feas-rule-field value={c.field} onChange={(e) => setCond(index, { field: e.target.value, ...freshCond(kindOf(fields, e.target.value)) })}>{[def(c.field), ...remaining].filter(Boolean).map((f) => <option key={f.key} value={f.key}>{f.label}</option>)}</select>}
-          <select aria-label="Comparaison" data-feas-rule-operator value={c.operator} onChange={(e) => setCond(index, { operator: e.target.value })}>{(kindOf(fields, c.field) === "number" ? NUMBER_OPS : kindOf(fields, c.field) === "text" ? TEXT_OPS : OPERATORS).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>
+          <select aria-label="Comparaison" data-feas-rule-operator value={c.operator} onChange={(e) => setCond(index, { operator: e.target.value })}>{(kindOf(fields, c.field) === "number" ? NUMBER_OPS : kindOf(fields, c.field) === "text" ? TEXT_OPS : isMulti(fields, c.field) ? MULTI_OPS : OPERATORS).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>
           {index > 0 && <button type="button" className="link-button" data-feas-rule-remove-condition onClick={() => setDraft({ ...draft, conds: draft.conds.filter((_, i) => i !== index) })}>Retirer</button>}</span>
         {kindOf(fields, c.field) !== "enum" && <input data-feas-rule-value aria-label="Valeur de la comparaison" type={kindOf(fields, c.field) === "number" ? "number" : "text"} maxLength={100} placeholder={kindOf(fields, c.field) === "number" ? "Nombre" : "Texte recherché"} value={c.text || ""} onChange={(e) => setCond(index, { text: e.target.value })} style={{ maxWidth: 220 }} />}
         <span>{(def(c.field)?.values || []).map((v) => <label key={v.code} className="inline-check" style={{ display: "inline-flex", gap: 4, marginRight: 10 }}><input type="checkbox" {...(index === 0 && c.field === fieldKey ? { "data-feas-rule-answer": v.code } : {})} checked={c.value.includes(v.code)} onChange={(e) => setCond(index, { value: e.target.checked ? [...c.value, v.code] : c.value.filter((x) => x !== v.code) })} /> {v.label}</label>)}</span></div>)}
