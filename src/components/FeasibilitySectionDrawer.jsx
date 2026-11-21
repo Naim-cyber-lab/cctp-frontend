@@ -3,7 +3,7 @@ import { X } from "lucide-react";
 import { apiFetch } from "../api/client";
 import { InlinePersonalizationTrigger } from "./InlinePersonalization";
 
-/** FEAS-CADRAGE-010 (étape 1) : « Personnaliser cette section » — masquer, réordonner et marquer « à renseigner » les champs d'une section du cadrage,
+/** FEAS-CADRAGE-010 (étape 1) : « Personnaliser cette section » — masquer, réordonner et marquer « à compléter » les champs d'une section du cadrage,
  *  pour ce projet seulement ou pour l'agence. Affichage seulement : les valeurs saisies et les règles ne changent pas ; « à renseigner » ne bloque jamais rien. */
 let cache = null, cacheProject = null;
 const reload = (projectId) => apiFetch(`/feasibility-fields/sections${projectId ? `?cctp_id=${projectId}` : ""}`).then((data) => { cache = data; cacheProject = projectId || null; window.dispatchEvent(new CustomEvent("calepin:feas-sections")); return data; });
@@ -28,7 +28,7 @@ export function placeFields(data, sectionId, entries) {
     const node = entries.find(([k]) => k === key)[1], required = (layout.required || []).includes(key);
     if (!required) return cloneElementKeyed(key, node);
     const kids = Children.toArray(node.props.children);
-    return cloneElement(node, { key, "data-field-key": key, "data-feas-required": "true" }, kids[0], <abbr key="req" title="À renseigner" aria-label="à renseigner" style={{ color: "#b45309", textDecoration: "none" }}> *</abbr>, ...kids.slice(1));
+    return cloneElement(node, { key, "data-field-key": key, "data-feas-required": "true" }, kids[0], <abbr key="req" title="À compléter" aria-label="à compléter" style={{ color: "#b45309", textDecoration: "none" }}> *</abbr>, ...kids.slice(1));
   });
 }
 const cloneElementKeyed = (key, node) => cloneElement(node, { key, "data-field-key": key });
@@ -58,14 +58,14 @@ function SectionDrawer({ sectionId, projectId, onClose }) {
       <button type="button" className="secondary" aria-label="Fermer" data-feas-section-close onClick={onClose}><X size={14} /></button></header>
     <div style={{ display: "grid", gap: 6 }}>
       <span className="canon-badge" style={{ fontSize: 11, justifySelf: "start" }} data-feas-section-origin>{origin === "project" ? "Personnalisé pour ce projet" : origin === "agency" ? "Personnalisé par votre agence" : "Standard Calepin"}</span>
-      {projectId && <fieldset data-feas-section-scope style={{ border: "1px solid #e2e6dd", borderRadius: 10, margin: 0, padding: "4px 10px", display: "flex", gap: 14, flexWrap: "wrap" }}><legend style={{ fontSize: 12 }}>Portée de la modification</legend>
-        <label className="inline-check"><input type="radio" name="feas-section-scope" data-feas-section-scope-option="project" checked={scope === "project"} onChange={() => switchScope("project")} /> Ce projet uniquement</label>
-        <label className="inline-check"><input type="radio" name="feas-section-scope" data-feas-section-scope-option="agency" checked={scope === "agency"} onChange={() => switchScope("agency")} /> Standard de mon agence</label></fieldset>}
-      <small className="muted">Un champ masqué garde sa valeur et ses règles ; il n’est simplement plus affiché. « À renseigner » est un simple repère : rien n’est jamais obligatoire pour continuer.</small></div>
+      {projectId && <fieldset data-feas-section-scope style={{ border: 0, borderBottom: "1px solid #eef0ec", margin: 0, padding: "0 0 6px", display: "flex", gap: 14, flexWrap: "wrap", alignItems: "center" }}><legend style={{ fontSize: 12, float: "left", padding: 0, marginRight: 8 }}>Appliquer la modification à :</legend>
+        <label className="inline-check"><input type="radio" name="feas-section-scope" data-feas-section-scope-option="project" checked={scope === "project"} onChange={() => switchScope("project")} /> Ce projet</label>
+        <label className="inline-check"><input type="radio" name="feas-section-scope" data-feas-section-scope-option="agency" checked={scope === "agency"} onChange={() => switchScope("agency")} /> Mon agence</label><small className="muted" style={{ flexBasis: "100%" }}>{scope === "project" ? "Ce projet : ne modifie pas les autres projets." : "Mon agence : devient le comportement par défaut des futurs projets."}</small></fieldset>}
+      <small className="muted">Un champ masqué garde sa valeur et ses règles ; il n’est simplement plus affiché. « À compléter » est un simple repère : rien n’est jamais obligatoire pour continuer.</small></div>
     <div data-feas-section-fields style={{ display: "grid", gap: 6, alignContent: "start", overflowY: "auto" }}>
       {order.map((key, index) => <div key={key} data-feas-section-field={key} style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
         <label className="inline-check" style={{ flex: 1, minWidth: 160 }}><input type="checkbox" data-feas-section-show checked={!hidden.includes(key)} onChange={(e) => patch({ hidden: e.target.checked ? hidden.filter((k) => k !== key) : [...hidden, key], required: e.target.checked ? required : required.filter((k) => k !== key) })} /> {label(key)}</label>
-        <label className="inline-check"><input type="checkbox" data-feas-section-required disabled={hidden.includes(key)} checked={required.includes(key)} onChange={(e) => patch({ required: e.target.checked ? [...required, key] : required.filter((k) => k !== key) })} /> à renseigner</label>
+        <label className="inline-check"><input type="checkbox" data-feas-section-required disabled={hidden.includes(key)} checked={required.includes(key)} onChange={(e) => patch({ required: e.target.checked ? [...required, key] : required.filter((k) => k !== key) })} /> À compléter</label>
         <button type="button" className="secondary" aria-label="Monter" data-feas-section-up disabled={index === 0} onClick={() => move(key, -1)} style={{ padding: "2px 7px" }}>↑</button>
         <button type="button" className="secondary" aria-label="Descendre" data-feas-section-down disabled={index === order.length - 1} onClick={() => move(key, 1)} style={{ padding: "2px 7px" }}>↓</button></div>)}
       {error && <div className="err" role="alert" data-feas-section-error>{error}</div>}</div>
