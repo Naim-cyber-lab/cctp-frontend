@@ -1,4 +1,5 @@
 import { Children, cloneElement, useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 import { X } from "lucide-react";
 import { apiFetch } from "../api/client";
 import { InlinePersonalizationTrigger } from "./InlinePersonalization";
@@ -19,17 +20,35 @@ export function useSectionLayouts(projectId) {
   return data;
 }
 
-/** Champs de la section dans l'ordre choisi, sans les champs masqués ; un champ « à renseigner » reçoit un astérisque. entries : [[clé, élément]]. */
-export function placeFields(data, sectionId, entries) {
+// FEAS-SECTIONS-MOVE-001 : un champ affiché dans une autre section est rendu par son composant d'origine (état, saisie, règles inchangés) mais placé, par un portail React,
+// dans l'emplacement « champs déplacés » de la section cible. Les emplacements s'enregistrent ici dès qu'ils sont montés.
+const movedSlots = {};
+export function MovedFieldsSlot({ sectionId }) {
+  return <div className="canon-row" data-moved-fields={sectionId} ref={(element) => { if (element) movedSlots[sectionId] = element; else delete movedSlots[sectionId]; window.dispatchEvent(new CustomEvent("calepin:moved-slots")); }} />;
+}
+/** Se met à jour quand les emplacements de champs déplacés sont montés ou démontés. */
+export function useMovedSlots() {
+  const [, setTick] = useState(0);
+  useEffect(() => { const bump = () => setTick((n) => n + 1); window.addEventListener("calepin:moved-slots", bump); return () => window.removeEventListener("calepin:moved-slots", bump); }, []);
+}
+
+/** Champs de la section dans l'ordre choisi, sans les champs masqués ; un champ « à renseigner » reçoit un astérisque. entries : [[clé, élément]].
+ *  moves : { clé de champ: section cible } ; un champ déplacé vers une autre section (dont l'emplacement existe) est rendu dans cette section. */
+export function placeFields(data, sectionId, entries, moves = {}) {
   const layout = data?.layouts?.[sectionId];
-  if (!layout) return entries.map(([key, node]) => cloneElementKeyed(key, node));
-  const keys = entries.map(([key]) => key), known = (layout.order || []).filter((key) => keys.includes(key)), order = [...known, ...keys.filter((key) => !known.includes(key))];
-  return order.filter((key) => !(layout.hidden || []).includes(key)).map((key) => {
-    const node = entries.find(([k]) => k === key)[1], required = (layout.required || []).includes(key);
+  const decorate = (key, node) => {
+    const required = (layout?.required || []).includes(key);
     if (!required) return cloneElementKeyed(key, node);
     const kids = Children.toArray(node.props.children);
     return cloneElement(node, { key, "data-field-key": key, "data-feas-required": "true" }, kids[0], <abbr key="req" title="À compléter" aria-label="à compléter" style={{ color: "#b45309", textDecoration: "none" }}> *</abbr>, ...kids.slice(1));
-  });
+  };
+  const place = (key, node) => {
+    const target = moves[key];
+    return target && target !== sectionId && movedSlots[target] ? createPortal(decorate(key, node), movedSlots[target], key) : decorate(key, node);
+  };
+  if (!layout) return entries.map(([key, node]) => place(key, node));
+  const keys = entries.map(([key]) => key), known = (layout.order || []).filter((key) => keys.includes(key)), order = [...known, ...keys.filter((key) => !known.includes(key))];
+  return order.filter((key) => !(layout.hidden || []).includes(key)).map((key) => place(key, entries.find(([k]) => k === key)[1]));
 }
 const cloneElementKeyed = (key, node) => cloneElement(node, { key, "data-field-key": key });
 
