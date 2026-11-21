@@ -75,3 +75,17 @@
 .est-header h4 { margin: 0; }
 .est-current { margin: 0; font-size: 15px; }
 .est-clean .est-sub.warn { color: #9a5b00; }
+
+/* Notice : actions groupées, statut séparé des boutons, menu d'export ancré sous son bouton */
+.notice-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; flex-wrap: wrap; }
+.notice-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.notice-actions .notice-export { position: relative; }
+.notice-actions .row-menu-list { top: calc(100% + 6px); right: 0; left: auto; max-width: calc(100vw - 32px); }
+.notice-btn { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
+.notice-export > summary.notice-btn { padding: 8px 14px; border-radius: 8px; }
+.notice-export > summary::-webkit-details-marker { display: none; }
+.notice-export[open] > summary { filter: brightness(.95); }
+.notice-toolbar { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 8px; }
+.notice-uptodate { font-size: 13px; color: #3d6b50; background: #eaf3ee; padding: 3px 10px; border-radius: 999px; }
+.notice-tools { display: inline-flex; gap: 8px; flex-wrap: wrap; }
+.notice-export-hint { flex-basis: 100%; }

@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { createPriceReference, getEconomicsLibrary, getPlanningProjection } from "../api/client";
 import { CircleAlert, ExternalLink, Info, Plus, Trash2, X } from "lucide-react";
 import { InlinePersonalizationDrawer, InlinePersonalizationTrigger } from "./InlinePersonalization";
@@ -200,7 +200,16 @@ function PriceOrigin({ line, editable, devis }) {
     : !origin || origin === "MANUAL" ? "Prix projet" : origin === "AWARDED_OFFER" ? "Historique" : "Référence agence";
   const suggestion = agencyRefs.find((item) => Number(item.unitPrice) > 0 && Number(item.unitPrice) !== Number(line.unitPrice));
   const useSuggestion = (item) => devis.patchLine(line, { unitPrice: item.unitPrice, _provenance: provenance(item), _origin: item.sourceType === "AWARDED_OFFER" ? { kind: "AWARDED", project: item.project } : { kind: "LIBRARY", file: item.file, sheet: item.sheet, row: item.row } });
-  return <div className="price-origin" data-devis-price-origin={source}>
+  // Popover contextuelle : un clic ailleurs ou Échap la ferme ; un clic à l'intérieur ne la ferme pas ; pas d'overlay.
+  const wrap = useRef(null);
+  useEffect(() => {
+    if (!detail) return undefined;
+    const onDown = (event) => { if (wrap.current && !wrap.current.contains(event.target)) setDetail(false); };
+    const onKey = (event) => { if (event.key === "Escape") setDetail(false); };
+    document.addEventListener("mousedown", onDown, true); document.addEventListener("keydown", onKey);
+    return () => { document.removeEventListener("mousedown", onDown, true); document.removeEventListener("keydown", onKey); };
+  }, [detail]);
+  return <div className="price-origin" data-devis-price-origin={source} ref={wrap}>
     {line.priceProvenance && source === "CUSTOM"
       ? <span className="tag provenance" data-devis-price-provenance data-full-provenance={provenanceText({ sourceType: origin, file: line.priceProvenance.document, project: line.priceProvenance.project, date: line.priceProvenance.date, author: line.priceProvenance.author })} title={`D'où vient ce prix — ${provenanceText({ sourceType: origin, file: line.priceProvenance.document, project: line.priceProvenance.project, date: line.priceProvenance.date, author: line.priceProvenance.author })}`}>Repris de · {origin === "MANUAL" ? "Saisi manuellement" : SOURCE[origin] || "Devis importé"}</span>
       : <span className="price-source" data-devis-price-source={shortLabel}>{shortLabel}</span>}

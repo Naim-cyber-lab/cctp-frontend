@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { Download, Eye, Info, Pencil } from "lucide-react";
 import { apiFetch, downloadCanonicalNotice } from "../api/client";
 import { PointsToTreat } from "./FeasibilityPoints";
 import { InlinePersonalizationTrigger } from "./InlinePersonalization";
@@ -469,6 +470,24 @@ function NoticeScreen({ id, state, update, editable, enums, labels, issues, lega
   useEffect(() => { const timer = setTimeout(() => load("DRAFT"), 250); return () => clearTimeout(timer); }, [id, JSON.stringify(state.decision), JSON.stringify(state.scenarios), JSON.stringify(state.investigations), JSON.stringify(state.financial_framework), JSON.stringify(state.project)]); // eslint-disable-line react-hooks/exhaustive-deps
   const notice = result?.notice;
   const download = async (format) => { setError(""); try { await downloadCanonicalNotice(id, format); } catch (e) { setError(errorText(e)); } };
+  // Menu d'export : se referme au clic à l'extérieur ou sur Échap ; une notice incomplète demande confirmation ; un seul export à la fois.
+  const exportMenu = useRef(null);
+  const [exporting, setExporting] = useState(false);
+  const closeExport = () => { if (exportMenu.current) exportMenu.current.open = false; };
+  const missingCount = (notice?.readiness?.items || []).filter((item) => !item.ok).length;
+  const exportAs = async (format) => {
+    closeExport();
+    if (exporting) return;
+    if (notice?.readiness && !notice.readiness.ready && !window.confirm(`La Notice contient encore ${missingCount} élément${missingCount > 1 ? "s" : ""} à vérifier.\nVoulez-vous tout de même l’exporter ?`)) return;
+    setExporting(true);
+    try { await download(format); } finally { setExporting(false); }
+  };
+  useEffect(() => {
+    const onDown = (event) => { if (exportMenu.current?.open && !exportMenu.current.contains(event.target)) closeExport(); };
+    const onKey = (event) => { if (event.key === "Escape") closeExport(); };
+    document.addEventListener("mousedown", onDown); document.addEventListener("keydown", onKey);
+    return () => { document.removeEventListener("mousedown", onDown); document.removeEventListener("keydown", onKey); };
+  }, []);
   const saveSection = async (sectionId, text) => { try { await apiFetch(`/cctps/${id}/feasibility/canonical/notice/sections/${sectionId}`, { method: "PUT", body: JSON.stringify({ text }) }); await load("DRAFT"); setDrafts((d) => { const next = { ...d }; delete next[sectionId]; return next; }); } catch (e) { setError(errorText(e)); } };
   const reviewSection = async (sectionId, action) => { try { await apiFetch(`/cctps/${id}/feasibility/canonical/notice/sections/${sectionId}/review`, { method: "POST", body: JSON.stringify({ action }) }); await load("DRAFT"); } catch (e) { setError(errorText(e)); } };
   const flat = (section) => section.blocks.flatMap((block) => (block.type === "table" ? [...(block.title ? [block.title] : []), ...block.rows.map((row) => `• ${row.join(" — ")}`)] : block.type === "list" ? [...(block.title ? [block.title] : []), ...block.items.map((item) => `• ${item}`)] : [block.text || ""])).join("\n");
@@ -488,12 +507,14 @@ function NoticeScreen({ id, state, update, editable, enums, labels, issues, lega
   </section>;
   return <div className="notice-screen" data-notice-screen>
     <header className="notice-head"><div><h2>Notice de faisabilité</h2><p className="muted">Synthèse de l’étude initiale du projet.</p></div>
-      <div className="notice-actions">
-        <button type="button" className="secondary" data-notice-preview aria-pressed={moaPreview} onClick={() => { setMoaPreview(!moaPreview); setEditing(false); doc.current?.scrollIntoView({ behavior: "smooth", block: "start" }); }}>{moaPreview ? "Retour à l’édition" : "Aperçu MOA"}</button>
-        <details className="row-menu notice-export" data-notice-export-menu><summary className="primary" role="button">Exporter</summary><div className="row-menu-list" role="menu">
-          <button type="button" role="menuitem" data-notice-export="docx" onClick={() => download("docx")}>Exporter Word</button>
-          <button type="button" role="menuitem" data-notice-export="pdf" onClick={() => download("pdf")}>Exporter PDF</button>
-          {editable && <button type="button" role="menuitem" data-canon-notice-validated onClick={() => load("VALIDATED")}>Contrôler la version validée</button>}</div></details></div></header>
+      <div className="notice-actions" data-notice-actions>
+        <button type="button" className="secondary notice-btn" data-notice-preview aria-pressed={moaPreview} onClick={() => { setMoaPreview(!moaPreview); setEditing(false); doc.current?.scrollIntoView({ behavior: "smooth", block: "start" }); }}><Eye size={16} aria-hidden="true" /> {moaPreview ? "Retour à l’édition" : "Aperçu MOA"}</button>
+        <details className="row-menu notice-export" data-notice-export-menu ref={exportMenu}><summary className="primary notice-btn" role="button" aria-haspopup="menu"><Download size={16} aria-hidden="true" /> Exporter <span aria-hidden="true">▾</span></summary><div className="row-menu-list" role="menu">
+          <button type="button" role="menuitem" data-notice-export="docx" onClick={() => exportAs("docx")}>Exporter Word</button>
+          <button type="button" role="menuitem" data-notice-export="pdf" onClick={() => exportAs("pdf")}>Exporter PDF</button>
+          {editable && <button type="button" role="menuitem" data-canon-notice-validated onClick={() => { closeExport(); load("VALIDATED"); }}>Contrôler la version validée</button>}</div></details>
+        {exporting && <small className="muted" role="status" data-notice-exporting>Génération de la notice…</small>}
+        {notice?.readiness && !notice.readiness.ready && !exporting && <small className="muted notice-export-hint" data-notice-export-hint>{missingCount} critère{missingCount > 1 ? "s" : ""} à vérifier avant l’envoi.</small>}</div></header>
     {error && <div className="err" role="alert">{error}</div>}
     <section className="notice-decision-card canon-card" data-notice-decision>
       {legacy?.renderDecision?.()}
@@ -506,8 +527,8 @@ function NoticeScreen({ id, state, update, editable, enums, labels, issues, lega
     <div ref={doc} className="notice-doc-wrap" data-feasibility-panel="notice" data-notice-status={notice ? "UP_TO_DATE" : "LOADING"}>
       {!notice ? <p className="muted" data-notice-loading>Préparation de la notice…</p> : <article className="canon-notice" data-canon-notice-document data-canon-notice data-mode={notice.mode}>
         {!moaPreview && <div className="notice-toolbar"><span className="notice-uptodate" data-notice-uptodate>✓ Notice à jour</span>
-          <span className="notice-tools">{editable && <button type="button" className="link-button" data-notice-edit-toggle aria-pressed={editing} onClick={() => setEditing(!editing)}>{editing ? "Terminer la modification" : "Modifier la Notice"}</button>}
-            <button type="button" className="link-button" data-notice-sources-toggle aria-pressed={sources} onClick={() => setSources(!sources)}>{sources ? "Masquer les sources" : "Afficher les sources"}</button></span></div>}
+          <span className="notice-tools">{editable && <button type="button" className="primary notice-btn" data-notice-edit-toggle aria-pressed={editing} onClick={() => setEditing(!editing)}><Pencil size={15} aria-hidden="true" /> {editing ? "Terminer la modification" : "Modifier la Notice"}</button>}
+            <button type="button" className="secondary notice-btn" data-notice-sources-toggle aria-pressed={sources} onClick={() => setSources(!sources)}><Info size={15} aria-hidden="true" /> {sources ? "Masquer les sources" : "Voir les sources"}</button></span></div>}
         <h4>{notice.title}</h4>
         {!moaPreview && notice.draft_notice && <p className="canon-draft" data-canon-draft-banner>{notice.draft_notice}</p>}
         {(notice.key_figures || []).length > 0 && <dl className="feas-keyfigures notice-figures" data-notice-keyfigures>{notice.key_figures.map((f) => <div key={f.label}><dd>{f.value}</dd><dt>{f.label}</dt></div>)}</dl>}
