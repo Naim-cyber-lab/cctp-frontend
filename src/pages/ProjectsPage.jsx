@@ -508,12 +508,13 @@ export function ProjectsPage({
                   </small>
                   {project.shared && <ProjectMembers project={project}/>}
                   {portfolio ? (() => {
-                    const pulse = summarizeProject({ project, progress, estimate: facts[project.id]?.estimate, consultations: facts[project.id]?.consultations || [], feasibility: facts[project.id]?.feasibility });
+                    const pulse = summarizeProject({ project, progress, estimate: facts[project.id]?.estimate, consultations: facts[project.id]?.consultations || [], feasibility: facts[project.id]?.feasibility, planning: facts[project.id]?.planning });
                     const loaded = Boolean(facts[project.id]) || project.archived;
                     return <ul className="project-bricks" data-project-bricks>
                       <li data-brick="feasibility"><b>Faisabilité</b><span>{loaded ? pulse.feasibility.label : "…"}</span></li>
                       <li data-brick="cctp"><b>CCTP</b><span>{pulse.cctp.ready} / {pulse.cctp.total} lot{pulse.cctp.total > 1 ? "s" : ""} prêt{pulse.cctp.ready > 1 ? "s" : ""}</span></li>
                       <li data-brick="estimate"><b>DPGF</b><span>{loaded ? (pulse.estimate.total ? `${pulse.estimate.documentImported ? `${pulse.estimate.documentImported} poste${pulse.estimate.documentImported > 1 ? "s" : ""} importé${pulse.estimate.documentImported > 1 ? "s" : ""} · ` : ""}${pulse.estimate.done} / ${pulse.estimate.total} chiffré${pulse.estimate.total > 1 ? "s" : ""}` : "Pas encore chiffrée") : "…"}</span></li>
+                      <li data-brick="planning"><b>Planning</b><span>{loaded ? pulse.planning.label : "…"}</span></li>
                       <li data-brick="consultation"><b>Consultation</b><span>{loaded ? (pulse.consultations.total ? `${pulse.consultations.open} ouverte${pulse.consultations.open > 1 ? "s" : ""} · ${pulse.consultations.received} offre${pulse.consultations.received > 1 ? "s" : ""} reçue${pulse.consultations.received > 1 ? "s" : ""}` : "Aucune consultation") : "…"}</span></li>
                       {loaded && pulse.attention > 0 && <li className="attention" data-brick-attention><b>{pulse.attention} point{pulse.attention > 1 ? "s" : ""} à traiter</b></li>}
                       {loaded && <li className="next" data-brick-next><b>Prochaine action</b><span>{pulse.next.label}</span></li>}

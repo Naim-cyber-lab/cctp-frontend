@@ -4,7 +4,7 @@ const CLOSED = new Set(["CLOSED", "AWARDED", "CANCELLED", "ARCHIVED"]);
 const clamp = (value) => Math.max(0, Math.min(100, Math.round(value || 0)));
 const plural = (count, one, many) => (count > 1 ? many : one);
 
-export function summarizeProject({ project, progress = 0, estimate = null, consultations = [], documents = [], feasibility = null }) {
+export function summarizeProject({ project, progress = 0, estimate = null, consultations = [], documents = [], feasibility = null, planning = null }) {
   const cctpTotal = project.selected?.length || 0;
   const cctpReady = Math.min(cctpTotal, Math.round(cctpTotal * clamp(progress) / 100));
   const estimateTotal = estimate?.total || 0;
@@ -42,8 +42,22 @@ export function summarizeProject({ project, progress = 0, estimate = null, consu
     consultations: { open: open.length, received, toReview, total: consultations.length },
     documents: documents.length,
     feasibility: feasibilityLine(feasibility),
+    planning: planningLine(planning),
     points, attention: points.reduce((sum, point) => sum + point.count, 0),
   };
+}
+
+/** Ligne « Planning » d'un projet : état du planning (non commencé, tâches à compléter, prérequis à confirmer, prêt), déterministe. */
+export function planningLine(planning) {
+  if (!planning) return { loaded: false, exists: false, label: "…" };
+  if (!planning.exists) return { loaded: true, exists: false, label: "Non commencé", action: "Créer le planning" };
+  const tasks = (planning.rows || []).filter((row) => row.row_type === "TASK");
+  if (!tasks.length) return { loaded: true, exists: true, label: "Non commencé", action: "Compléter le planning" };
+  const planned = tasks.filter((row) => row.start || row.finish || Number(row.duration_team_days) > 0).length;
+  const toConfirm = (planning.holdpoints || []).filter((item) => item.status !== "RESOLVED").length;
+  const label = planned < tasks.length ? `${planned} / ${tasks.length} tâche${tasks.length > 1 ? "s" : ""} planifiée${tasks.length > 1 ? "s" : ""}` : toConfirm > 0 ? `${toConfirm} prérequis à confirmer` : "Prêt";
+  const action = planned < tasks.length ? "Compléter le planning" : toConfirm > 0 ? "Confirmer les prérequis" : "";
+  return { loaded: true, exists: true, label, planned, total: tasks.length, toConfirm, action };
 }
 
 /** Ligne « Faisabilité » d'un projet : état de l'étude (ou invitation à la créer), données à confirmer, conflits. */

@@ -575,11 +575,22 @@ function HoldpointPanel({ plan, busy, onToggle }) {
   const items = plan.holdpoints || [];
   if (!items.length) return null; // aucune interface externe : aucun panneau (carte 693)
   return <div className="pln-card" data-planning-holdpoints>
-    <b>Hold-points externes ({items.filter((h) => h.status !== "RESOLVED").length} ouverts)</b>
-    <ul>{items.map((h) => <li key={h.holdpoint_id} data-planning-holdpoint={h.holdpoint_id} data-status={h.status}>
-      <label><input type="checkbox" checked={h.status === "RESOLVED"} disabled={busy} onChange={() => onToggle(h)} /> <span><b>{h.holdpoint_id}</b> — {h.label}</span></label>
-      <small>{h.status === "RESOLVED" ? "Levé" : h.blocking_mode === "BLOCKING_RELEASE" ? "Bloquant : tâche non datable tant que non levé" : "Dates provisoires tant que non levé"}</small></li>)}</ul>
-    <p className="pln-muted">Calepin ne date jamais le lot d’un tiers : il signale le prérequis.</p>
+    <b data-planning-holdpoints-title>Prérequis avant démarrage — {items.filter((h) => h.status !== "RESOLVED").length} à confirmer</b>
+    <p className="pln-muted" style={{ margin: "2px 0 6px" }} title="Calepin signale les dépendances externes sans imposer la date d’intervention des autres lots.">Conditions dépendant d’un autre lot ou d’un tiers avant le démarrage de certaines tâches.</p>
+    <ul>{items.map((h) => {
+      const task = (plan.rows || []).find((r) => r.task_id === h.task_id);
+      const done = h.status === "RESOLVED", blocking = !done && h.blocking_mode === "BLOCKING_RELEASE";
+      const goToTask = () => { const row = document.querySelector(`[data-planning-row="${h.task_id}"]`); row?.scrollIntoView({ behavior: "smooth", block: "center" }); row?.classList.add("pln-row-pulse"); setTimeout(() => row?.classList.remove("pln-row-pulse"), 1800); };
+      return <li key={h.holdpoint_id} data-planning-holdpoint={h.holdpoint_id} data-status={h.status} style={{ display: "grid", gap: 2, padding: "6px 0", borderTop: "1px solid #eef0ec" }}>
+        <b>{h.label}</b>
+        {task && <small>Prérequis pour : <b>{task.label}</b></small>}
+        <small>Dépend de : un autre lot ou un tiers</small>
+        <small data-planning-holdpoint-status>Statut : <b>{done ? "Levé" : blocking ? "Bloquant" : "À confirmer"}</b>{!done && (blocking ? " — la tâche n’est pas datable tant que ce n’est pas levé" : " — dates provisoires tant que ce n’est pas confirmé")}</small>
+        <span style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+          {task && <button type="button" className="secondary" data-planning-holdpoint-goto onClick={goToTask}>Voir dans le planning</button>}
+          <label className="inline-check"><input type="checkbox" checked={done} disabled={busy} onChange={() => onToggle(h)} /> Marquer comme confirmé</label></span>
+        <details><summary className="pln-muted">Détails techniques</summary><small className="pln-muted">Référence : {h.holdpoint_id}</small></details></li>;
+    })}</ul>
   </div>;
 }
 
