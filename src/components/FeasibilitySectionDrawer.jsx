@@ -41,7 +41,7 @@ async function reorderInSection({ dragged, target, sectionId, nativeOrder, layou
 export async function moveFieldToSection({ key, targetSection, projectId, overrides, getScope, reloadOverrides }) {
   if (!(overrides?.movable || []).includes(key)) throw new Error("Ce champ reste dans sa section.");
   const base = overrides?.overrides?.[key] || {}, scope = getScope();
-  await apiFetch(`/feasibility-fields/${key}${scope === "project" && projectId ? `?cctp_id=${projectId}` : ""}`, { method: "PUT", body: JSON.stringify({ label: base.label || "", help: base.help || "", required: base.required ?? null, hidden: base.hidden || [], order: base.order || [], answers: base.answers || {}, custom: scope === "agency" ? (base.custom || []) : [], section: targetSection === NATIVE_SECTION[key] ? null : targetSection }) });
+  await apiFetch(`/feasibility-fields/${key}${scope === "project" && projectId ? `?cctp_id=${projectId}` : ""}`, { method: "PUT", body: JSON.stringify({ label: base.label || "", help: base.help || "", required: base.required ?? null, hidden: base.hidden || [], order: base.order || [], answers: base.answers || {}, custom: scope === "agency" ? (base.custom || []) : [], display: base.display || null, section: targetSection === NATIVE_SECTION[key] ? null : targetSection }) });
   await reloadOverrides(projectId);
 }
 export const dragFieldKey = (event) => event.dataTransfer?.getData(DRAG_TYPE) || "";
