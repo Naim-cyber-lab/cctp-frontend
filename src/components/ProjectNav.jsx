@@ -1,3 +1,4 @@
+import { FeasibilityAttention } from "./FeasibilityAttention";
 import { ArrowLeft, BookOpenCheck, CalendarRange, ClipboardCheck, FileSpreadsheet, FileText, FolderOpen, LayoutDashboard, Send } from "lucide-react";
 
 const ITEMS = [
@@ -14,12 +15,13 @@ const ITEMS = [
  *  le nom du projet n'est pas répété ici (il figure dans l'en-tête de la page). */
 export function ProjectNav({ project, active, onNavigate, onBack, planningEnabled = false }) {
   if (!project) return null;
-  return <nav className="project-nav" aria-label={`Navigation du projet ${project.name}`} data-project-nav>
+  return <><nav className="project-nav" aria-label={`Navigation du projet ${project.name}`} data-project-nav>
     <div className="project-nav-identity project-breadcrumb" data-breadcrumb>
       <button type="button" data-breadcrumb-projects onClick={onBack} title="Retour à tous les projets"><ArrowLeft size={14}/> Projets</button>
     </div>
     <div className="project-nav-items">
       {ITEMS.filter(([id]) => id !== "planning" || planningEnabled).map(([id, label, Icon]) => <button key={id} type="button" className={active === id ? "active" : ""} aria-current={active === id ? "page" : undefined} data-project-section={id} onClick={() => onNavigate(id)}><Icon size={15}/><span>{label}</span></button>)}
     </div>
-  </nav>;
+  </nav>
+  <FeasibilityAttention projectId={project.id} active={active} onOpenFeasibility={() => onNavigate("feasibility")} /></>;
 }

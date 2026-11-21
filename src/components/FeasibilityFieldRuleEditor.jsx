@@ -16,6 +16,7 @@ const COMPARATOR_TEXT = { GT: "est supérieur à", GTE: "est supérieur ou égal
 const NUMBER_OPS = [["GT", "est supérieur à"], ["GTE", "est supérieur ou égal à"], ["LT", "est inférieur à"], ["LTE", "est inférieur ou égal à"]];
 const TEXT_OPS = [["CONTAINS", "contient"], ["NOT_CONTAINS", "ne contient pas"]];
 const freshCond = (kind) => (kind === "number" ? { operator: "GT", value: [], text: "" } : kind === "text" ? { operator: "CONTAINS", value: [], text: "" } : { operator: "IN", value: [] });
+const MODULES = [["CCTP", "CCTP"], ["DPGF", "DPGF"], ["PLANNING", "Planning"]];
 const errorText = (error) => error?.detail?.message || error?.message || "Une erreur est survenue";
 
 /** La règle tient-elle dans cet éditeur ? (mode « ajouter » qui s'appuie sur ce champ) : les règles qui remplacent ou désactivent une règle du Standard restent dans la Bibliothèque. */
@@ -36,7 +37,7 @@ export function FieldRuleEditor({ fieldKey, code, rulesData, rule, onDone, onCan
   const setAction = (index, patch) => setDraft({ ...draft, actions: draft.actions.map((a, i) => (i === index ? { ...a, ...patch } : a)) });
   const setCond = (index, patch) => setDraft({ ...draft, conds: draft.conds.map((c, i) => (i === index ? { ...c, ...patch } : c)) });
   const payload = () => ({ rule_key: draft.rule_key, name, description: draft.description || "", category: draft.category, mode: "ADD", base_rule_id: null, priority: draft.priority,
-    conditions: { operator: draft.group, children: draft.conds.filter(filled).map((c) => ({ field: c.field, operator: c.operator, value: kindOf(fields, c.field) === "enum" ? c.value : c.text.trim() })) }, actions: draft.actions.filter((a) => (a.type === "ADD_COMPONENT" ? a.component_id : (a.label || "").trim())).map((a) => (a.type === "ADD_COMPONENT" ? { type: "ADD_COMPONENT", component_id: a.component_id, include: a.include || "SUGGEST" } : { type: a.type, label: a.label.trim(), item_type: a.item_type || "STUDY" })),
+    conditions: { operator: draft.group, children: draft.conds.filter(filled).map((c) => ({ field: c.field, operator: c.operator, value: kindOf(fields, c.field) === "enum" ? c.value : c.text.trim() })) }, actions: draft.actions.filter((a) => (a.type === "ADD_COMPONENT" ? a.component_id : (a.label || "").trim())).map((a) => (a.type === "ADD_COMPONENT" ? { type: "ADD_COMPONENT", component_id: a.component_id, include: a.include || "SUGGEST" } : a.type === "ADD_PROJECT_INFO" ? { type: "ADD_PROJECT_INFO", label: a.label.trim(), text: (a.text || "").trim(), modules: a.modules || [] } : { type: a.type, label: a.label.trim(), item_type: a.item_type || "STUDY", modules: a.modules || [] })),
     notice_wording: draft.notice_wording.trim(), notice_visibility: draft.notice_visibility });
   const run = async (publish) => {
     setBusy(true); setError(""); setNote("");
@@ -73,12 +74,20 @@ export function FieldRuleEditor({ fieldKey, code, rulesData, rule, onDone, onCan
         {draft.conds.length > 1 && <label>Les conditions sont liées par <select data-feas-rule-group value={draft.group} onChange={(e) => setDraft({ ...draft, group: e.target.value })}><option value="AND">ET (toutes)</option><option value="OR">OU (au moins une)</option></select></label>}</span></fieldset>
     <div data-feas-rule-then style={{ display: "grid", gap: 8 }}><b>ALORS</b>
     <div data-feas-rule-points style={{ display: "grid", gap: 4 }}><b>Points à traiter</b>
-      {draft.actions.map((a, index) => a.type !== "ADD_COMPONENT" && <div key={index} data-feas-rule-action="points" style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+      {draft.actions.map((a, index) => a.type !== "ADD_COMPONENT" && a.type !== "ADD_PROJECT_INFO" && <div key={index} data-feas-rule-action="points" style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
         <select aria-label="Type de point" value={a.type} onChange={(e) => setAction(index, { type: e.target.value })}>{POINT_TYPES.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>
         {a.type === "ADD_STUDY_OR_ACTION" && <select aria-label="Nature de l’étude ou de l’action" data-feas-rule-item-type value={a.item_type || "STUDY"} onChange={(e) => setAction(index, { item_type: e.target.value })}>{ITEM_TYPES.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>}
         <input aria-label="Intitulé du point" placeholder="Intitulé (ex. Étude géotechnique à confirmer)" value={a.label || ""} onChange={(e) => setAction(index, { label: e.target.value })} style={{ flex: 1, minWidth: 140 }} />
+        <span data-feas-rule-modules style={{ flexBasis: "100%", fontSize: 13 }}>Visible aussi dans : {MODULES.map(([m, l]) => <label key={m} className="inline-check" style={{ display: "inline-flex", gap: 4, marginRight: 10 }}><input type="checkbox" checked={(a.modules || []).includes(m)} onChange={(e) => setAction(index, { modules: e.target.checked ? [...(a.modules || []), m] : (a.modules || []).filter((x) => x !== m) })} /> {l}</label>)}</span>
         <button type="button" className="link-button" onClick={() => setDraft({ ...draft, actions: draft.actions.filter((_, i) => i !== index) })}>Supprimer</button></div>)}
       <button type="button" className="secondary" data-feas-rule-add-point onClick={() => setDraft({ ...draft, actions: [...draft.actions, { type: "ADD_STUDY_OR_ACTION", label: "", item_type: "STUDY" }] })} style={{ justifySelf: "start" }}>+ Point à traiter</button></div>
+    <div data-feas-rule-info style={{ display: "grid", gap: 4 }}><b>Informations retenues pour le projet</b>
+      {draft.actions.map((a, index) => a.type === "ADD_PROJECT_INFO" && <div key={index} data-feas-rule-action="info" style={{ display: "grid", gap: 4, border: "1px solid #eef0ec", borderRadius: 8, padding: 8 }}>
+        <input aria-label="Titre de l'information" data-feas-rule-info-label placeholder="Titre (ex. Site occupé en continu)" maxLength={200} value={a.label || ""} onChange={(e) => setAction(index, { label: e.target.value })} />
+        <textarea aria-label="Texte de l'information" data-feas-rule-info-text rows={2} maxLength={600} placeholder="Ce qu'il faut retenir (ex. Prévoir un phasage par zones)" value={a.text || ""} onChange={(e) => setAction(index, { text: e.target.value })} />
+        <span data-feas-rule-modules style={{ fontSize: 13 }}>Visible dans : {MODULES.map(([m, l]) => <label key={m} className="inline-check" style={{ display: "inline-flex", gap: 4, marginRight: 10 }}><input type="checkbox" checked={(a.modules || []).includes(m)} onChange={(e) => setAction(index, { modules: e.target.checked ? [...(a.modules || []), m] : (a.modules || []).filter((x) => x !== m) })} /> {l}</label>)}</span>
+        <button type="button" className="link-button" onClick={() => setDraft({ ...draft, actions: draft.actions.filter((_, i) => i !== index) })} style={{ justifySelf: "start" }}>Supprimer</button></div>)}
+      <button type="button" className="secondary" data-feas-rule-add-info onClick={() => setDraft({ ...draft, actions: [...draft.actions, { type: "ADD_PROJECT_INFO", label: "", text: "", modules: [] }] })} style={{ justifySelf: "start" }}>+ Information retenue</button></div>
     <div data-feas-rule-estimation style={{ display: "grid", gap: 4 }}><b>Estimation</b>
       {draft.actions.map((a, index) => a.type === "ADD_COMPONENT" && <div key={index} data-feas-rule-action="estimation" style={{ display: "flex", gap: 6 }}>
         <select aria-label="Poste d’estimation" value={a.component_id || ""} onChange={(e) => setAction(index, { component_id: e.target.value })} style={{ flex: 1 }}><option value="">— poste —</option>{components.map((c) => <option key={c.id} value={c.id}>{c.label}</option>)}</select>
