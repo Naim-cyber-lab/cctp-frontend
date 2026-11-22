@@ -23,5 +23,9 @@ export function ProjectNav({ project, active, onNavigate, onBack, planningEnable
       {ITEMS.filter(([id]) => id !== "planning" || planningEnabled).map(([id, label, Icon]) => <button key={id} type="button" className={active === id ? "active" : ""} aria-current={active === id ? "page" : undefined} data-project-section={id} onClick={() => onNavigate(id)}><Icon size={15}/><span>{label}</span></button>)}
     </div>
   </nav>
-  {active === "cctp" && <FeasibilityAttention projectId={project.id} active={active} onOpenFeasibility={() => onNavigate("feasibility")} />}</>;   {/* Planning et DPGF affichent leur propre carte, avec le bouton d'ajout */}
+  {active === "cctp" && <FeasibilityAttention projectId={project.id} active={active} addInfo addLabel="Ajouter au CCTP" onAdd={async (item) => {
+    const detail = { id: item.id, label: item.label, summary: item.summary || "", handled: false };
+    window.dispatchEvent(new CustomEvent("calepin:cctp-insert", { detail }));
+    if (!detail.handled) throw new Error("Ouvrez d’abord le chapitre Plâtrerie du CCTP pour y ajouter ce point.");
+  }} onOpenFeasibility={() => onNavigate("feasibility")} />}</>;   {/* Planning et DPGF affichent leur propre carte, avec le bouton d'ajout */}
 }

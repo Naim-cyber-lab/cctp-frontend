@@ -1313,6 +1313,27 @@ export function AssistantPage({
       setError(reason.message);
     }
   };
+  // FEAS-MODULES-USE-001 : reprise explicite d'un point de la faisabilité dans le chapitre (bouton « Ajouter au CCTP » de la carte des points) : un paragraphe à la fin, modifiable et annulable
+  const feasibilityInsertRef = useRef(null);
+  feasibilityInsertRef.current = (detail) => {
+    const root = previewRef.current;
+    if (!root || !detail?.label) return false;
+    const paragraph = document.createElement("p");
+    paragraph.setAttribute("data-feasibility-item", String(detail.id || ""));
+    const title = document.createElement("strong");
+    title.textContent = detail.label;
+    paragraph.appendChild(title);
+    if (detail.summary) paragraph.appendChild(document.createTextNode(` — ${detail.summary}`));
+    root.appendChild(paragraph);
+    recordEdit(root.innerHTML, root.innerText.trim());
+    setNotice("Point de la faisabilité ajouté à la fin du chapitre. Vous pouvez le déplacer ou le retoucher (Ctrl+Z pour annuler).");
+    return true;
+  };
+  useEffect(() => {
+    const onInsert = (event) => { if (event.detail && feasibilityInsertRef.current?.(event.detail)) event.detail.handled = true; };
+    window.addEventListener("calepin:cctp-insert", onInsert);
+    return () => window.removeEventListener("calepin:cctp-insert", onInsert);
+  }, []);
   // quitter l'éditeur pour la bibliothèque : on enregistre d'abord ce qui est en cours (rien ne se perd)
   const openLibraryFlushed = async (section) => {
     if (previewRef.current) await persistSilently(previewRef.current.innerText?.trim() || generated, previewRef.current.innerHTML || editedHtml);

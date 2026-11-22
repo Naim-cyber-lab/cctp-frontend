@@ -6,7 +6,7 @@ import { apiFetch } from "../api/client";
 const MODULE_OF = { cctp: "CCTP", estimate: "DPGF", planning: "PLANNING" };
 const STATUS_TEXT = { AVAILABLE: "Résolu", TO_DO: "À faire", TO_ORDER: "À commander", ORDERED: "Commandé", IN_PROGRESS: "En cours", BLOCKED: "Bloqué", NOT_REQUIRED: "Non nécessaire" };
 
-export function FeasibilityAttention({ projectId, active, onOpenFeasibility, onAdd, addLabel = "Ajouter" }) {
+export function FeasibilityAttention({ projectId, active, onOpenFeasibility, onAdd, addLabel = "Ajouter", addInfo = false }) {
   const module = MODULE_OF[active];
   const [items, setItems] = useState([]), [added, setAdded] = useState({}), [busy, setBusy] = useState(""), [error, setError] = useState(""), [tick, setTick] = useState(0);
   useEffect(() => {
@@ -27,7 +27,7 @@ export function FeasibilityAttention({ projectId, active, onOpenFeasibility, onA
     <ul style={{ margin: "6px 0 0", paddingLeft: 18, display: "grid", gap: 6 }}>{items.map((item) => <li key={item.id} data-feasibility-attention-item={item.id}>
       <b>{item.label}</b> <small className="muted">· {item.info ? "Information retenue" : STATUS_TEXT[item.status] || item.status}</small>
       {item.summary && <div style={{ fontSize: 13 }}>{item.summary}</div>}
-      {onAdd && !item.info && (item.done || added[item.id]
+      {onAdd && (addInfo || !item.info) && (item.done || added[item.id]
         ? <small data-feasibility-attention-done className="muted" style={{ display: "block" }}>✓ Déjà repris dans ce module</small>
         : <button type="button" className="secondary" data-feasibility-attention-add={item.id} disabled={busy === item.id} onClick={() => add(item)} style={{ marginTop: 4 }}>{addLabel}</button>)}</li>)}</ul>
     {error && <div className="err" role="alert" data-feasibility-attention-error>{error}</div>}
