@@ -122,6 +122,7 @@ export async function deleteOrganizationTask(id){return apiFetch(`/organization/
 export async function listOrganizationTaskColumns(){return apiFetch('/organization/tasks/columns')}
 export async function createOrganizationTaskColumn(name){return apiFetch('/organization/tasks/columns',{method:'POST',body:JSON.stringify({name})})}
 export async function renameOrganizationTaskColumn(id,name){return apiFetch(`/organization/tasks/columns/${id}`,{method:'PATCH',body:JSON.stringify({name})})}
+export async function reorderOrganizationTaskColumns(order){return apiFetch('/organization/tasks/columns/order',{method:'PUT',body:JSON.stringify({order})})}
 export async function deleteOrganizationTaskColumn(id,moveTo){return apiFetch(`/organization/tasks/columns/${id}?move_to=${encodeURIComponent(moveTo)}`,{method:'DELETE'})}
 export async function listTeamClauses(archived=false){return apiFetch(`/organization/clauses${archived?'?archived=true':''}`)}
 export async function getQuestionnaireCatalog(){return apiFetch('/catalog/questionnaires/platrerie-06')}
