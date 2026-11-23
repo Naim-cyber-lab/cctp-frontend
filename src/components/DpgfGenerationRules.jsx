@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { StandardEmptyState } from "./StandardEmptyState";
-import { archiveDpgfRule, detectDpgfRuleCandidates, dismissDpgfRuleCandidate, draftDpgfRuleCandidate, getDpgfRuleImpact, getDpgfStructure, listDpgfRuleCandidates, listDpgfRules, publishDpgfRule, saveDpgfRule } from "../api/client";
+import { archiveDpgfRule, getDpgfCatalog, detectDpgfRuleCandidates, dismissDpgfRuleCandidate, draftDpgfRuleCandidate, getDpgfRuleImpact, getDpgfStructure, listDpgfRuleCandidates, listDpgfRules, publishDpgfRule, saveDpgfRule } from "../api/client";
 
 import { RuleCard } from "./RuleCard";
 
@@ -15,6 +15,9 @@ const RESULT_OF = {
   CREATE_ADMIN_LINE: (t) => `Un poste administratif ${t ? `« ${t} » ` : ""}apparaît dans la DPGF.`,
   DISABLE_LINE: (t) => `${t ? `« ${t} » ` : "La ligne "}n'est pas créée dans la DPGF.`,
 };
+// Postes du Standard Calepin : ce que Calepin fait de chacun, en français (jamais de code technique).
+const EFFECT_OF_KIND = { MAIN: "CREATE_MAIN_LINE", PLUS_VALUE: "CREATE_PLUS_VALUE", ACCESSORY: "CREATE_ACCESSORY_LINE", OPTION: "CREATE_OPTION_LINE", ADMIN: "CREATE_ADMIN_LINE" };
+const KIND_GROUP = { MAIN: "Lignes principales", PLUS_VALUE: "Plus-values", ACCESSORY: "Postes accessoires", OPTION: "Options", ADMIN: "Postes administratifs", ALLOWANCE: "Prestations forfaitaires", PROJECT: "Postes généraux du projet", DEPOSE: "Dépose", REPRISE: "Reprises" };
 const NEEDS_TARGET = new Set(["CREATE_MAIN_LINE", "CREATE_PLUS_VALUE", "CREATE_ACCESSORY_LINE", "CREATE_OPTION_LINE", "CREATE_ADMIN_LINE"]);
 const EMPTY = { name: "", effect: "CREATE_PLUS_VALUE", target_catalog_item: "", quantity_policy: "FROM_QUESTIONNAIRE", description: "" };
 
@@ -29,6 +32,13 @@ export function DpgfGenerationRules({ canPublish = true, focusKey = "", onOpenPr
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
+  const [standard, setStandard] = useState(null);      // { loading, error, items } : panneau « Règles Standard Calepin » (lecture seule)
+  const openStandard = async () => {
+    setStandard((s) => ({ items: s?.items || [], loading: !s?.items?.length, error: "" }));
+    setTimeout(() => document.querySelector("[data-dpgf-standard-panel]")?.scrollIntoView?.({ behavior: "smooth", block: "start" }), 50);
+    try { const result = await getDpgfCatalog(); setStandard({ items: (result.items || []).filter((i) => i.origin === "CALEPIN_STANDARD" || i.standard), loading: false, error: "" }); }
+    catch { setStandard({ items: [], loading: false, error: "Impossible de charger les règles Standard. Réessayez." }); }
+  };
   const [impact, setImpact] = useState(null);          // { rule_key, version, data, projectId } : aperçu d'impact ouvert
   const [conflictPrompt, setConflictPrompt] = useState(null);   // { rule, conflicts } : publication bloquée par un conflit
   const openImpact = async (rule, projectId = "") => {
@@ -101,7 +111,20 @@ export function DpgfGenerationRules({ canPublish = true, focusKey = "", onOpenPr
         <li>{impact.data.adoptionSummary.frozen} projet{impact.data.adoptionSummary.frozen > 1 ? "s" : ""} déjà envoyé{impact.data.adoptionSummary.frozen > 1 ? "s" : ""} en consultation : non modifié{impact.data.adoptionSummary.frozen > 1 ? "s" : ""}.</li></ul>}
       <small className="pln-muted">{impact.data.inProgressNote}</small>
     </aside>}
-    {!data.agency.length && <StandardEmptyState data-dpgf-rules-empty subject="règle de génération DPGF" standardSelector="[data-dpgf-rules-priority]" createSelector="[data-dpgf-rule-new]" />}
+    {!data.agency.length && <StandardEmptyState data-dpgf-rules-empty subject="règle de génération DPGF" onStandard={openStandard} createSelector="[data-dpgf-rule-new]" />}
+    {standard && <section className="card" data-dpgf-standard-panel style={{ margin: "10px 0", display: "grid", gap: 8 }}>
+      <div style={{ display: "flex", justifyContent: "space-between", gap: 8 }}><b>Règles Standard Calepin — CCTP → DPGF</b><button type="button" className="link-button" data-dpgf-standard-close onClick={() => setStandard(null)}>Fermer</button></div>
+      <p className="pln-muted" style={{ margin: 0 }}>Ce que Calepin crée par défaut dans la DPGF à partir des ouvrages du CCTP. Le Standard n’est pas modifiable : pour votre agence, partez d’un poste avec « Adapter pour mon agence ».</p>
+      {standard.loading && <p className="pln-muted" data-dpgf-standard-loading>Chargement des règles Standard…</p>}
+      {standard.error && <div className="err" role="alert" data-dpgf-standard-error>{standard.error} <button type="button" className="link-button" onClick={openStandard}>Réessayer</button></div>}
+      {Object.entries((standard.items || []).reduce((groups, item) => { (groups[item.standard?.kind || item.kind] ||= []).push(item); return groups; }, {})).map(([kind, items]) => <section key={kind} data-dpgf-standard-group={kind}>
+        <h4 style={{ margin: "6px 0 4px" }}>{KIND_GROUP[kind] || kind}</h4>
+        <ul className="plain-list" style={{ display: "grid", gap: 6 }}>{items.map((item) => <li key={item.code} data-dpgf-standard-rule={item.code}>
+          <b>{item.standard?.label || item.label}</b>{(item.standard?.unit || item.unit) ? <small className="muted"> · {item.standard?.unit || item.unit}</small> : null}
+          <small className="muted" style={{ display: "block" }}>{RESULT_OF[EFFECT_OF_KIND[kind]] ? RESULT_OF[EFFECT_OF_KIND[kind]](item.standard?.label || item.label) : "Poste général du projet : proposé selon les contraintes du chantier."}</small>
+          {EFFECT_OF_KIND[kind] && <button type="button" className="link-button" data-dpgf-standard-adapt onClick={() => { setEditing(null); setForm({ ...EMPTY, name: item.standard?.label || item.label, effect: EFFECT_OF_KIND[kind], target_catalog_item: item.code }); setOpen(true); setTimeout(() => document.querySelector("[data-dpgf-rule-form]")?.scrollIntoView?.({ behavior: "smooth", block: "center" }), 50); }}>Adapter pour mon agence</button>}
+        </li>)}</ul></section>)}
+    </section>}
     <ul className="plain-list" data-dpgf-rules-list style={{ display: "grid", gap: 12 }}>{data.agency.map((rule) => <li key={rule.rule_key} data-dpgf-rule={rule.rule_key} data-status={rule.status} data-focused={focusKey === rule.rule_key ? "true" : "false"} style={focusKey === rule.rule_key ? { outline: "2px solid var(--accent, #315f51)", borderRadius: 12 } : undefined} ref={focusKey === rule.rule_key ? (node) => node?.scrollIntoView?.({ block: "center" }) : undefined}>
       {(() => { const target = catalog.find((c) => c.code === rule.target_catalog_item)?.label; return <RuleCard name={rule.name} badge={<><span data-dpgf-rule-status>{STATUS[rule.status]}</span> · version {rule.version}</>} origin="Personnalisé par l’agence"
         trigger={target ? `Exigence ou ouvrage du CCTP concernant « ${target} »` : "Exigence ou ouvrage du CCTP"} when={rule.description || "Lorsque cet ouvrage ou cette exigence existe dans le CCTP du projet."} does={rule.effectLabel}
