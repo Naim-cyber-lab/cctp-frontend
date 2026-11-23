@@ -578,3 +578,18 @@ tr.line-highlight td { outline: 2px solid #f59e0b; background: #fef3c7 !importan
 
 /* CCTP-BLOCK-PENCIL-VISIBLE-01 : le crayon d'un bloc de redaction reste bien visible sans selectionner le texte (gris doux), plein au survol. */
 .wb-pencil.inline-pencil{opacity:.8;color:#4b5a54;background:#fff;border-color:#e1e6df;box-shadow:0 1px 3px rgba(23,55,46,.12)}.wb-pencil.inline-pencil:hover,.wb-pencil.inline-pencil:focus-visible{opacity:1;background:#eef3ef;border-color:#cfd9d4}
+
+/* DPGF-RULE-EDITOR-01 : éditeur de règle en panneau latéral */
+.dpgf-drawer-backdrop{position:fixed;inset:0;background:rgba(15,23,42,.35);z-index:60}
+.dpgf-rule-drawer{position:fixed;top:0;right:0;bottom:0;width:min(560px,100vw);background:var(--surface,#fff);z-index:61;display:flex;flex-direction:column;box-shadow:-8px 0 24px rgba(15,23,42,.2)}
+.dpgf-rule-head{display:flex;justify-content:space-between;align-items:flex-start;gap:8px;padding:14px 16px;border-bottom:1px solid var(--border,#e2e8f0)}
+.dpgf-rule-body{flex:1;overflow:auto;padding:12px 16px;display:grid;gap:12px;align-content:start}
+.dpgf-rule-foot{display:flex;justify-content:flex-end;gap:8px;padding:12px 16px;border-top:1px solid var(--border,#e2e8f0)}
+.dpgf-rule-card{border:1px solid var(--border,#e2e8f0);border-radius:10px;padding:10px 12px;display:grid;gap:6px}
+.dpgf-rule-card h4{margin:0}
+.dpgf-rule-summary{background:var(--surface-soft,#f1f5f9)}
+.dpgf-radio{display:flex;gap:8px;align-items:flex-start;border:1px solid var(--border,#e2e8f0);border-radius:8px;padding:8px;cursor:pointer}
+.dpgf-radio[data-selected="true"]{border-color:var(--accent,#2563eb);background:rgba(37,99,235,.06)}
+.dpgf-post-list{max-height:220px;overflow:auto;border:1px solid var(--border,#e2e8f0);border-radius:8px;padding:4px 8px}
+.dpgf-post-option{display:flex;justify-content:space-between;gap:8px;width:100%;text-align:left;background:none;border:0;padding:5px 6px;border-radius:6px;cursor:pointer}
+.dpgf-post-option:hover,.dpgf-post-option[data-selected="true"]{background:rgba(37,99,235,.1)}

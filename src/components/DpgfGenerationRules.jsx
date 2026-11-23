@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { StandardEmptyState } from "./StandardEmptyState";
-import { archiveDpgfRule, getDpgfCatalog, detectDpgfRuleCandidates, dismissDpgfRuleCandidate, draftDpgfRuleCandidate, getDpgfRuleImpact, getDpgfStructure, listDpgfRuleCandidates, listDpgfRules, publishDpgfRule, saveDpgfRule } from "../api/client";
+import { archiveDpgfRule, getDpgfCatalog, detectDpgfRuleCandidates, dismissDpgfRuleCandidate, draftDpgfRuleCandidate, getDpgfRuleImpact, listDpgfRuleCandidates, listDpgfRules, publishDpgfRule, saveDpgfCatalogItem, saveDpgfRule } from "../api/client";
 
 import { RuleCard } from "./RuleCard";
 
@@ -18,8 +18,52 @@ const RESULT_OF = {
 // Postes du Standard Calepin : ce que Calepin fait de chacun, en français (jamais de code technique).
 const EFFECT_OF_KIND = { MAIN: "CREATE_MAIN_LINE", PLUS_VALUE: "CREATE_PLUS_VALUE", ACCESSORY: "CREATE_ACCESSORY_LINE", OPTION: "CREATE_OPTION_LINE", ADMIN: "CREATE_ADMIN_LINE" };
 const KIND_GROUP = { MAIN: "Lignes principales", PLUS_VALUE: "Plus-values", ACCESSORY: "Postes accessoires", OPTION: "Options", ADMIN: "Postes administratifs", ALLOWANCE: "Prestations forfaitaires", PROJECT: "Postes généraux du projet", DEPOSE: "Dépose", REPRISE: "Reprises" };
+const EFFECT_HELP = {
+  CREATE_MAIN_LINE: "Une ligne spécifique est créée dans la DPGF, avec sa propre quantité et son propre prix.",
+  CREATE_PLUS_VALUE: "Une ligne économique distincte est créée en complément de l’ouvrage principal.",
+  CREATE_ACCESSORY_LINE: "Une ligne complémentaire est rattachée à l’ouvrage principal.",
+  CREATE_OPTION_LINE: "Proposée en option au maître d’ouvrage, hors montant de base.",
+  CREATE_ADMIN_LINE: "Un poste administratif ou général (installation, études…) apparaît dans la DPGF.",
+  INCLUDE_IN_MAIN: "Aucune ligne séparée : le prix est compris dans l’ouvrage principal.",
+  DISABLE_LINE: "Cette prestation n’apparaît pas dans la DPGF.",
+};
+const QUANTITY_HELP = {
+  FROM_QUESTIONNAIRE: "La quantité est celle renseignée dans le questionnaire du CCTP pour cet ouvrage.",
+  TO_FILL: "Calepin crée la ligne sans quantité : elle est à renseigner à la main dans la DPGF.",
+  SUM_OF_LOCATIONS: "La quantité est la somme des quantités de chaque localisation (RDC, R+1…).",
+};
 const NEEDS_TARGET = new Set(["CREATE_MAIN_LINE", "CREATE_PLUS_VALUE", "CREATE_ACCESSORY_LINE", "CREATE_OPTION_LINE", "CREATE_ADMIN_LINE"]);
 const EMPTY = { name: "", effect: "CREATE_PLUS_VALUE", target_catalog_item: "", quantity_policy: "FROM_QUESTIONNAIRE", description: "" };
+
+/** Choix du poste concerné : recherche, groupes par type de ligne, origine Standard / Agence, et création d'un poste propre à l'agence (jamais limité aux postes du Standard). */
+function PostPicker({ catalog, value, onPick, onCreated }) {
+  const [query, setQuery] = useState(""), [creating, setCreating] = useState(false), [draft, setDraft] = useState({ label: "", unit: "forfait", kind: "MAIN" }), [error, setError] = useState(""), [busy, setBusy] = useState(false);
+  const needle = query.trim().toLowerCase();
+  const shown = catalog.filter((item) => !needle || `${item.label} ${item.code}`.toLowerCase().includes(needle));
+  const groups = Object.entries(shown.reduce((acc, item) => { (acc[item.kind] ||= []).push(item); return acc; }, {}));
+  const current = catalog.find((item) => item.code === value);
+  const create = async () => {
+    setBusy(true); setError("");
+    try { const item = await saveDpgfCatalogItem({ mode: "ADD", label: draft.label.trim(), unit: draft.unit.trim() || "forfait", kind: draft.kind }); await onCreated(item); setCreating(false); setDraft({ label: "", unit: "forfait", kind: "MAIN" }); }
+    catch (reason) { setError(reason?.detail?.message || reason?.message || "Création impossible."); } finally { setBusy(false); }
+  };
+  return <div data-dpgf-post-picker style={{ display: "grid", gap: 6 }}>
+    {current && <p data-dpgf-post-current style={{ margin: 0 }}>Poste choisi : <b>{current.label}</b> <span className="tpl-badge" style={{ marginLeft: 4 }}>{current.origin === "AGENCY" ? "Agence" : "Standard Calepin"}</span></p>}
+    <input type="search" data-dpgf-post-search aria-label="Rechercher un poste" placeholder="🔍 Rechercher un poste…" value={query} onChange={(e) => setQuery(e.target.value)} />
+    <div className="dpgf-post-list" data-dpgf-post-list>
+      {!groups.length && <p className="muted" style={{ margin: 6 }}>Aucun poste ne correspond : vous pouvez le créer ci-dessous.</p>}
+      {groups.map(([kind, items]) => <details key={kind} open={Boolean(needle) || items.some((item) => item.code === value)} data-dpgf-post-group={kind}><summary><b>{KIND_GROUP[kind] || kind}</b> <small className="muted">({items.length})</small></summary>
+        <ul style={{ listStyle: "none", margin: "4px 0", padding: 0, display: "grid", gap: 2 }}>{items.map((item) => <li key={item.code}><button type="button" className="dpgf-post-option" data-dpgf-post-option={item.code} data-selected={item.code === value ? "true" : "false"} onClick={() => onPick(item.code)}><span>{item.label}</span> <small className="muted">{item.unit ? `${item.unit} · ` : ""}{item.origin === "AGENCY" ? "Agence" : "Standard"}</small></button></li>)}</ul></details>)}
+    </div>
+    {!creating ? <button type="button" className="link-button" data-dpgf-post-new onClick={() => setCreating(true)} style={{ justifySelf: "start" }}>+ Créer un nouveau poste</button>
+      : <div data-dpgf-post-form className="dpgf-rule-card" style={{ display: "grid", gap: 6 }}><b>Nouveau poste DPGF de l’agence</b>
+        <label>Désignation<input data-dpgf-post-label value={draft.label} maxLength={200} onChange={(e) => setDraft({ ...draft, label: e.target.value })} placeholder="Ex. Protection spécifique des locaux occupés" /></label>
+        <label>Type de ligne<select data-dpgf-post-kind value={draft.kind} onChange={(e) => setDraft({ ...draft, kind: e.target.value })}>{Object.entries(KIND_GROUP).map(([k, label]) => <option key={k} value={k}>{label}</option>)}</select></label>
+        <label>Unité<input data-dpgf-post-unit value={draft.unit} maxLength={20} onChange={(e) => setDraft({ ...draft, unit: e.target.value })} placeholder="forfait, m², ml…" /></label>
+        {error && <div className="err" role="alert">{error}</div>}
+        <span style={{ display: "flex", gap: 8 }}><button type="button" className="secondary" onClick={() => setCreating(false)}>Annuler</button><button type="button" className="primary" data-dpgf-post-create disabled={busy || !draft.label.trim()} onClick={create}>Créer et utiliser ce poste</button></span></div>}
+  </div>;
+}
 
 /** Bibliothèque › DPGF › Règles de génération CCTP → DPGF : ce que Calepin fait d'une exigence du CCTP dans la DPGF. Brouillon, publication, archivage ; les projets existants ne changent jamais seuls. */
 export function DpgfGenerationRules({ canPublish = true, focusKey = "", onOpenPrices }) {
@@ -53,7 +97,8 @@ export function DpgfGenerationRules({ canPublish = true, focusKey = "", onOpenPr
     finally { setBusy(false); }
   };
   const load = useCallback(async () => { try { setData(await listDpgfRules()); } catch (e) { setError(e.message || "Lecture impossible."); } }, []);
-  useEffect(() => { load(); getDpgfStructure("").then((r) => setCatalog(r.items || [])).catch(() => {}); }, [load]);
+  const reloadCatalog = useCallback(async () => { try { const r = await getDpgfCatalog(); setCatalog((r.items || []).filter((i) => i.state !== "DISABLED" && i.code)); } catch { /* la liste reste vide : le poste peut être créé */ } }, []);
+  useEffect(() => { load(); reloadCatalog(); }, [load, reloadCatalog]);
   const act = async (fn, done) => { setBusy(true); setError(""); setMessage(""); try { await fn(); await load(); setMessage(done); } catch (e) { setError(e.message || "Action impossible."); } finally { setBusy(false); } };
   const needsTarget = NEEDS_TARGET.has(form.effect);
   const edit = (rule) => { setEditing(rule.rule_key); setForm({ name: rule.name, effect: rule.effect, target_catalog_item: rule.target_catalog_item || "", quantity_policy: rule.quantity_policy, description: rule.description || "" }); setOpen(true); };
@@ -76,14 +121,30 @@ export function DpgfGenerationRules({ canPublish = true, focusKey = "", onOpenPr
     {error && <div className="err" role="alert" data-dpgf-rules-error>{error}</div>}
     {message && <p className="ok" role="status" data-dpgf-rules-message>{message}</p>}
     <button type="button" className="primary" data-dpgf-rule-new onClick={() => { setEditing(null); setForm(EMPTY); setOpen(true); }}>+ Nouvelle règle</button>
-    {open && <div className="card" data-dpgf-rule-form>
-      <label>Nom de la règle<input data-dpgf-rule-name value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="Ex. Parement hydrofuge en plus-value" /></label>
-      <label>Ce que fait Calepin<select data-dpgf-rule-effect value={form.effect} onChange={(e) => setForm({ ...form, effect: e.target.value })}>{data.effects.map((x) => <option key={x.code} value={x.code}>{x.label}</option>)}</select></label>
-      {needsTarget && <label>Poste concerné<select data-dpgf-rule-target value={form.target_catalog_item} onChange={(e) => setForm({ ...form, target_catalog_item: e.target.value })}><option value="">Choisir un poste…</option>{catalog.map((c) => <option key={c.code} value={c.code}>{c.label}</option>)}</select></label>}
-      <label>Quantité<select data-dpgf-rule-quantity value={form.quantity_policy} onChange={(e) => setForm({ ...form, quantity_policy: e.target.value })}>{data.quantityPolicies.map((x) => <option key={x.code} value={x.code}>{x.label}</option>)}</select></label>
-      <label>Description (facultatif)<textarea rows={2} value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} /></label>
-      <div><button type="button" className="secondary" onClick={() => { setOpen(false); setEditing(null); }}>Annuler</button> <button type="button" className="primary" data-dpgf-rule-save disabled={busy || !form.name.trim() || (needsTarget && !form.target_catalog_item)} onClick={save}>Enregistrer le brouillon</button></div>
-    </div>}
+    {open && <>
+      <div className="dpgf-drawer-backdrop" onMouseDown={() => { setOpen(false); setEditing(null); }} />
+      <aside className="dpgf-rule-drawer" role="dialog" aria-modal="true" aria-label="Règle de génération DPGF" data-dpgf-rule-form>
+        {/* DPGF-RULE-EDITOR-01 : la règle se compose en panneau dédié, en blocs métier : nom, poste (recherchable ou créé par l'agence), façon de chiffrer, quantité, description, résumé */}
+        <header className="dpgf-rule-head"><div><small className="muted">{editing ? "Modifier la règle" : "Nouvelle règle de l’agence"}</small><h3 style={{ margin: 0 }}>{form.name.trim() || "Sans nom"}</h3></div><button type="button" className="link-button" aria-label="Fermer" data-dpgf-rule-close onClick={() => { setOpen(false); setEditing(null); }}>✕</button></header>
+        <div className="dpgf-rule-body">
+          <section className="dpgf-rule-card"><h4>1. Nom de la règle</h4>
+            <input data-dpgf-rule-name aria-label="Nom de la règle" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="Ex. Parement hydrofuge en plus-value" />
+            <small className="muted">Ce nom sert à identifier la règle dans votre Bibliothèque.</small></section>
+          <section className="dpgf-rule-card"><h4>2. Quand s’applique-t-elle ?</h4>
+            <p className="muted" style={{ margin: 0 }}>La règle s’applique lorsque le CCTP du projet contient l’ouvrage ou l’exigence qui correspond au poste choisi ci-dessous. Les conditions détaillées sur les questions du CCTP (ET / OU) ne sont pas encore modifiables ici.</p></section>
+          {needsTarget && <section className="dpgf-rule-card"><h4>3. Poste concerné</h4>
+            <PostPicker catalog={catalog} value={form.target_catalog_item} onPick={(code) => setForm({ ...form, target_catalog_item: code })} onCreated={async (item) => { await reloadCatalog(); setForm((current) => ({ ...current, target_catalog_item: item.item_key })); }} /></section>}
+          <section className="dpgf-rule-card"><h4>{needsTarget ? "4" : "3"}. Comment chiffrer cette prestation ?</h4>
+            <div data-dpgf-rule-effect role="radiogroup" style={{ display: "grid", gap: 6 }}>{data.effects.map((x) => <label key={x.code} className="dpgf-radio" data-dpgf-rule-effect-option={x.code} data-selected={form.effect === x.code ? "true" : "false"}><input type="radio" name="dpgf-effect" checked={form.effect === x.code} onChange={() => setForm({ ...form, effect: x.code })} /> <span><b>{x.label}</b><small className="muted" style={{ display: "block" }}>{EFFECT_HELP[x.code] || ""}</small></span></label>)}</div></section>
+          <section className="dpgf-rule-card"><h4>{needsTarget ? "5" : "4"}. Quelle quantité utiliser ?</h4>
+            <div data-dpgf-rule-quantity role="radiogroup" style={{ display: "grid", gap: 6 }}>{data.quantityPolicies.map((x) => <label key={x.code} className="dpgf-radio" data-dpgf-rule-quantity-option={x.code} data-selected={form.quantity_policy === x.code ? "true" : "false"}><input type="radio" name="dpgf-quantity" checked={form.quantity_policy === x.code} onChange={() => setForm({ ...form, quantity_policy: x.code })} /> <span><b>{x.label}</b><small className="muted" style={{ display: "block" }}>{QUANTITY_HELP[x.code] || ""}</small></span></label>)}</div></section>
+          <section className="dpgf-rule-card"><h4>{needsTarget ? "6" : "5"}. Description <small className="muted">(facultatif)</small></h4>
+            <textarea rows={3} aria-label="Description de la règle" value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} placeholder="Ex. Traitement des ébrasements et raccords de menuiseries, y compris profilés, renforts et finitions." /></section>
+          <section className="dpgf-rule-card dpgf-rule-summary" data-dpgf-rule-summary><h4>Résumé</h4>
+            <p style={{ margin: 0 }}>{(() => { const target = catalog.find((c) => c.code === form.target_catalog_item)?.label; const what = RESULT_OF[form.effect] ? RESULT_OF[form.effect](target || form.name.trim()) : (data.effects.find((x) => x.code === form.effect)?.label || ""); return <>Lorsque le CCTP contient {target ? <>« {target} »</> : "le poste concerné"} : {what} <span className="muted">Quantité : {(data.quantityPolicies.find((x) => x.code === form.quantity_policy)?.label || "").toLowerCase()}.</span></>; })()}</p></section>
+        </div>
+        <footer className="dpgf-rule-foot"><button type="button" className="secondary" onClick={() => { setOpen(false); setEditing(null); }}>Annuler</button> <button type="button" className="primary" data-dpgf-rule-save disabled={busy || !form.name.trim() || (needsTarget && !form.target_catalog_item)} onClick={save}>Enregistrer le brouillon</button></footer>
+      </aside></>}
     {conflictPrompt && <div className="err" role="alert" data-dpgf-rule-conflict>
       <b>Conflit avec une autre règle de l’agence</b>
       <ul>{conflictPrompt.conflicts.map((c, i) => <li key={i} data-dpgf-conflict={c.code}>{c.message}</li>)}</ul>
