@@ -181,3 +181,9 @@
 .doc-menu>summary{cursor:pointer;list-style:none;padding:2px 10px;border-radius:8px;font-size:1.2rem}
 .doc-menu>summary:hover{background:#f3f4f6}
 .doc-menu-panel{position:absolute;right:0;top:100%;z-index:5;background:#fff;border:1px solid #e5e7eb;border-radius:10px;box-shadow:0 8px 24px rgba(0,0,0,.1);padding:8px;display:flex;flex-direction:column;gap:6px;min-width:200px}
+
+/* DOC-INGEST-TAB-01 : le compteur d'un onglet de modules (Faisabilite / CCTP / DPGF) ne recouvre plus la fin du libelle : il se place a sa suite. */
+.dr-modules button { gap: 6px; flex-wrap: nowrap; white-space: nowrap; }
+.dr-modules button > span { position: static; top: auto; right: auto; margin-left: 2px; padding: 1px 7px; border-radius: 999px; background: rgb(23 63 52 / 10%); min-width: 0; }
+.dr-modules button.active > span { background: rgb(255 255 255 / 22%); }
+.dr-modules button > span:empty { display: none; }

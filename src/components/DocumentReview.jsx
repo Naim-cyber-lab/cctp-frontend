@@ -191,9 +191,18 @@ export function DocumentReview({ project, documents = [], onOpenCctpQuestionnair
   const toggle = (id) => setSelected((current) => { const next = new Set(current); next.has(id) ? next.delete(id) : next.add(id); return next; });
   const conflictExplanation = (candidate) => {
     const values = (candidate.alternatives || []).map((item) => item.display ?? item.value).filter(Boolean);
-    const excerpts = (candidate.alternatives || []).flatMap((item) => (item.evidence || []).map((evidence) => evidence.excerpt).filter(Boolean));
+    // DOC-INGEST-EXCERPT-01 : l'extrait cité est la PHRASE qui contient la valeur (la fenêtre brute de la source commence et finit au milieu d'une phrase), jamais un morceau de phrase collé à la suivante.
+    const tidyExcerpt = (raw, value) => {
+      const text = String(raw || "").replace(/\s+/g, " ").trim();
+      const sentences = text.split(/(?<=[.!?])\s+/).filter(Boolean);
+      const digits = String(value ?? "").replace(/[^\d,.\s]/g, "").trim().split(/[,.]/)[0].replace(/\s/g, "");
+      const hit = digits && sentences.find((sentence) => sentence.replace(/[\s  ]/g, "").includes(digits));
+      const pick = hit || sentences.find((sentence) => /^[A-ZÀ-ÝÉ0-9]/.test(sentence)) || text;
+      return pick.length > 130 ? `${pick.slice(0, 130).replace(/\s+\S*$/, "")}…` : pick;
+    };
+    const excerpts = (candidate.alternatives || []).map((item) => (item.evidence || []).find((evidence) => evidence.excerpt)?.excerpt ? tidyExcerpt(item.evidence.find((evidence) => evidence.excerpt).excerpt, item.display ?? item.value) : "").filter(Boolean);
     if (values.length < 2) return "Plusieurs réponses ont été trouvées pour cette question ; vérifiez l’extrait source avant de confirmer.";
-    const short = excerpts.slice(0, 2).map((item) => `«${String(item).slice(0, 130)}${String(item).length > 130 ? "…" : ""}»`);
+    const short = excerpts.slice(0, 2).map((item) => `«${item}»`);
     return `Cette question reçoit ${values.map((value) => `«${value}»`).join(" et ")} dans les documents${short.length ? ` : ${short.join(" / ")}` : ""}. Vérifiez si ces extraits parlent du même ouvrage, de la même zone et de la même exigence ; sinon, ce sont deux prescriptions distinctes.`;
   };
   const conflictVerdict = (candidate) => {
