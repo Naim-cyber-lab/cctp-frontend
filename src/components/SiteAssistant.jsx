@@ -240,7 +240,7 @@ export function SiteAssistant({ project, view, chapterId = null, onNavigate, onR
       return;
     }
     const destination = action?.arguments?.destination;
-    if (destination) onNavigate?.(destination, action.arguments.project_id || project?.id || null, action.arguments.section || null);
+    if (destination) onNavigate?.(destination, action.arguments.project_id || project?.id || null, action.arguments.section || null, action.arguments.focus || null);
   };
   const navigate = runAction;
 
