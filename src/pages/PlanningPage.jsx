@@ -48,7 +48,7 @@ const STATUS = {
 const SOURCE = { GENERIC_PRODUCTIVITY_V1: "Rendement générique", USER_PLAN_EDIT: "Modifiée par vous", HISTORY_BASELINE_ACCEPTED: "Baseline de votre historique retenue", USER_PROFILE: "Votre historique", PROJECT_EXPLICIT: "Imposée au projet", GATE_ZERO_DURATION: "Jalon", UNRESOLVED: "Non résolue" };
 const CONFIDENCE = { HIGH: "Haute", MEDIUM: "Moyenne", LOW_MEDIUM: "Basse à moyenne", LOW: "Basse", UNRESOLVED: "—", STRUCTURAL: "Structurelle" };
 const EVENT_LABEL = { TASK_RESIZE: "Durée modifiée", TASK_MOVE: "Tâche déplacée", PIN_START: "Début imposé", UNPIN_START: "Imposition retirée", DEPENDENCY_ADD: "Lien ajouté", DEPENDENCY_REMOVE: "Lien retiré",
-  RESOURCE_SCENARIO_CHANGE: "Scénario changé", TEAM_COUNT_CHANGE: "Équipes modifiées", HOLDPOINT_STATUS_CHANGE: "Hold-point mis à jour", REVERT_EVENT: "Annulation", ACCEPT_BASELINE: "Durée historique retenue", DURATION_MODE_CHANGE: "Mode de durée modifié", SCHEDULE_CONSTRAINT_CHANGE: "Date cible modifiée", ACTUAL_UPDATE: "Réalisé saisi", ANCHOR_CHANGE: "Date d’ancrage" };
+  RESOURCE_SCENARIO_CHANGE: "Scénario changé", TEAM_COUNT_CHANGE: "Équipes modifiées", HOLDPOINT_STATUS_CHANGE: "Prérequis mis à jour", REVERT_EVENT: "Annulation", ACCEPT_BASELINE: "Durée historique retenue", DURATION_MODE_CHANGE: "Mode de durée modifié", SCHEDULE_CONSTRAINT_CHANGE: "Date cible modifiée", ACTUAL_UPDATE: "Réalisé saisi", ANCHOR_CHANGE: "Date d’ancrage" };
 const fmt = (iso) => (iso ? new Date(`${iso}T00:00:00`).toLocaleDateString("fr-FR", { day: "2-digit", month: "short" }) : "—");
 const errorText = (error) => error?.detail?.message || error?.message || "Une erreur est survenue";
 
@@ -431,7 +431,7 @@ export function PlanningPage({ project, onNavigate }) {
       {showJournal && <JournalPanel events={events} onClose={() => setShowJournal(false)} onSelectTask={selectFromHistory} />}
       <div className="pln-below">
         <FeasibilityAttention projectId={project.id} active="planning" addLabel="Ajouter au planning" onAdd={(item) => createPlanningTask(project.id, { label: item.label, source: `FEASIBILITY:${item.id}`, expected_revision: plan.revision }).then(() => load())} onOpenFeasibility={() => onNavigate?.("feasibility")} />
-        <HoldpointPanel plan={plan} busy={busy} onToggle={(h) => run(() => patchPlanningHoldpoint(project.id, h.holdpoint_id, { status: h.status === "RESOLVED" ? "UNRESOLVED" : "RESOLVED", expected_revision: plan.revision }))} />
+        <HoldpointPanel plan={plan} events={events} busy={busy} onToggle={(h) => run(() => patchPlanningHoldpoint(project.id, h.holdpoint_id, { status: h.status === "RESOLVED" ? "UNRESOLVED" : "RESOLVED", expected_revision: plan.revision }))} />
         {selectedTask && detailsOpen ? <TaskDetail onClose={() => setDetailsOpen(false)} history={events.filter((e) => e.history?.task_id === selectedTask.task_id)} task={selectedTask} todoReason={todo.find((item) => item.id === selectedTask.task_id)?.reason} plan={plan} busy={busy} dated={dated}
           onResize={(days) => sendEvent({ event_type: "TASK_RESIZE", target_id: selectedTask.task_id, payload: { days } }, "Durée prévue modifiée.")}
           onPin={(date) => sendEvent({ event_type: "PIN_START", target_id: selectedTask.task_id, payload: { date } }, "Date de début imposée : la tâche ne sera plus déplacée automatiquement.")}
@@ -573,24 +573,29 @@ function GanttRow({ onDelete = () => {}, onSaveTemplate, row, number, gridWidth,
   </div>;
 }
 
-function HoldpointPanel({ plan, busy, onToggle }) {
+function HoldpointPanel({ plan, busy, onToggle, events = [] }) {
   const items = plan.holdpoints || [];
   if (!items.length) return null; // aucune interface externe : aucun panneau (carte 693)
   return <div className="pln-card" data-planning-holdpoints>
     <b data-planning-holdpoints-title>Prérequis avant démarrage — {items.filter((h) => h.status !== "RESOLVED").length} à confirmer</b>
-    <p className="pln-muted" style={{ margin: "2px 0 6px" }} title="Calepin signale les dépendances externes sans imposer la date d’intervention des autres lots.">Conditions dépendant d’un autre lot ou d’un tiers avant le démarrage de certaines tâches.</p>
+    <p className="pln-muted" style={{ margin: "2px 0 6px" }} title="Calepin signale les prérequis externes sans imposer la date d’intervention des autres lots.">Un prérequis externe est une condition qui dépend d’un autre lot, d’un tiers ou d’un événement hors du planning Calepin (par exemple « chape terminée »). Ce n’est pas un lien entre deux tâches du planning : Calepin ne planifie pas ce prérequis, il vous demande de confirmer qu’il est satisfait.</p>
     <ul>{items.map((h) => {
       const task = (plan.rows || []).find((r) => r.task_id === h.task_id);
       const done = h.status === "RESOLVED", blocking = !done && h.blocking_mode === "BLOCKING_RELEASE";
       const goToTask = () => { const row = document.querySelector(`[data-planning-row="${h.task_id}"]`); row?.scrollIntoView({ behavior: "smooth", block: "center" }); row?.classList.add("pln-row-pulse"); setTimeout(() => row?.classList.remove("pln-row-pulse"), 1800); };
       return <li key={h.holdpoint_id} data-planning-holdpoint={h.holdpoint_id} data-status={h.status} style={{ display: "grid", gap: 2, padding: "6px 0", borderTop: "1px solid #eef0ec" }}>
         <b>{h.label}</b>
-        {task && <small>Prérequis pour : <b>{task.label}</b></small>}
-        <small>Dépend de : un autre lot ou un tiers</small>
-        <small data-planning-holdpoint-status>Statut : <b>{done ? "Levé" : blocking ? "Bloquant" : "À confirmer"}</b>{!done && (blocking ? " — la tâche n’est pas datable tant que ce n’est pas levé" : " — dates provisoires tant que ce n’est pas confirmé")}</small>
+        {task && <small>Condition nécessaire avant : <b>{task.label}</b></small>}
+        <small>Responsable externe : un autre lot ou un tiers</small>
+        <small data-planning-holdpoint-status>Statut : <b>{done ? "Prérequis satisfait" : blocking ? "Bloquant" : "À confirmer"}</b></small>
+        {!done && <small className="pln-muted" data-planning-holdpoint-effect>{blocking ? `La tâche${task ? ` « ${task.label} »` : ""} ne peut pas être datée tant que ce prérequis n’est pas confirmé.` : `Les dates de la tâche${task ? ` « ${task.label} »` : ""} restent provisoires tant que ce prérequis n’est pas confirmé.`}</small>}
+        {done && (() => {
+          const last = [...events].reverse().find((e) => e.event_type === "HOLDPOINT_STATUS_CHANGE" && e.target_id === h.holdpoint_id && e.history);
+          return <small data-planning-holdpoint-confirmed style={{ color: "#1f5a46" }}>✓ Prérequis satisfait{task ? ` — la tâche « ${task.label} » peut être planifiée normalement.` : "."}{last?.history?.when ? ` Confirmé le ${last.history.when}${last.history.actor ? ` par ${last.history.actor}` : ""}.` : ""}</small>;
+        })()}
         <span style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
           {task && <button type="button" className="secondary" data-planning-holdpoint-goto onClick={goToTask}>Voir dans le planning</button>}
-          <label className="inline-check"><input type="checkbox" checked={done} disabled={busy} onChange={() => onToggle(h)} /> Marquer comme confirmé</label></span>
+          <button type="button" className={done ? "link-button" : "primary"} data-planning-holdpoint-toggle disabled={busy} onClick={() => onToggle(h)}>{done ? "Annuler la confirmation" : "Confirmer que le prérequis est satisfait"}</button></span>
         <details><summary className="pln-muted">Détails techniques</summary><small className="pln-muted">Référence : {h.holdpoint_id}</small></details></li>;
     })}</ul>
   </div>;

@@ -144,12 +144,16 @@ export function FeasibilityPage({ project, onNavigate, initialTab }) {
   </main>;
 }
 
+// FEAS-PROVENANCE-01 : le badge décrit la valeur ACTUELLE. « MOE_INPUT » (saisie ou correction du MOE), « USER » et « MANUAL » sont des saisies manuelles : jamais « Trouvé dans les documents ». L'origine documentaire passée reste visible en secondaire.
+const MANUAL_SOURCES = ["USER", "MANUAL", "MOE_INPUT"];
+const isManualSource = (sourceType) => MANUAL_SOURCES.includes(sourceType);
 function Provenance({ fact }) {
   if (!fact) return null;
-  const extracted = fact.sourceType && !["USER", "MANUAL"].includes(fact.sourceType);
-  if (fact.status === "CONFIRMED" && !extracted) return null;
-  const label = fact.status === "PROPOSED" ? "À confirmer" : extracted ? "Trouvé dans les documents" : FACT_STATUS[fact.status];
-  return <small className={`feas-provenance s-${fact.status}`} data-fact-provenance><span className={`feas-badge s-${fact.status}`}>{label}</span>{extracted && fact.sourceLabel ? ` · ${fact.sourceLabel}` : ""}</small>;
+  const manual = isManualSource(fact.sourceType), extracted = Boolean(fact.sourceType) && !manual;
+  const hadDocument = manual && (fact.alternatives || []).some((item) => item?.sourceType && !isManualSource(item.sourceType));
+  if (fact.status === "CONFIRMED" && !extracted && !(manual && fact.sourceLabel)) return null;
+  const label = fact.status === "PROPOSED" ? "À confirmer" : extracted ? "Trouvé dans les documents" : manual && fact.sourceLabel ? (hadDocument ? "Modifié manuellement" : "Saisi manuellement") : FACT_STATUS[fact.status];
+  return <small className={`feas-provenance s-${fact.status}`} data-fact-provenance data-fact-source={manual ? "MANUAL" : extracted ? "DOCUMENT" : ""}><span className={`feas-badge s-${fact.status}`}>{label}</span>{(extracted || manual) && fact.sourceLabel ? ` · ${fact.sourceLabel}` : ""}{hadDocument ? " · valeur initiale trouvée dans les documents" : ""}</small>;
 }
 
 function Cadrage({ data, id, editable, run, onNavigate, register, ctx = {} }) {
@@ -206,7 +210,7 @@ function Cadrage({ data, id, editable, run, onNavigate, register, ctx = {} }) {
       {definition.type === "text" && (LONG_TEXT.includes(key) ? <textarea id={`fact-${key}`} rows={2} value={state.value} disabled={disabled} data-fact-input={key} onChange={(event) => set(key, { value: event.target.value })} /> : <input id={`fact-${key}`} value={state.value} disabled={disabled} data-fact-input={key} onChange={(event) => set(key, { value: event.target.value })} />)}
       {definition.type === "number" && <input id={`fact-${key}`} type="number" min="0" step="any" value={state.value} disabled={disabled} data-fact-input={key} onChange={(event) => set(key, { value: event.target.value })} />}
       {definition.type === "multi" && <span className="feas-multi">{options.map((option) => <label key={option} className="inline-check"><input type="checkbox" disabled={disabled} data-fact-option={option} checked={(state.value || []).includes(option)} onChange={(event) => set(key, { value: event.target.checked ? [...(state.value || []), option] : (state.value || []).filter((item) => item !== option) })} /> {option}</label>)}</span>}
-      <span className="feas-field-foot"><label className="inline-check"><input type="checkbox" data-fact-unknown={key} disabled={!editable} checked={state.unknown} onChange={(event) => set(key, { unknown: event.target.checked })} /> Non connu à ce stade</label><Provenance fact={byKey[key]} />{byKey[key]?.sourceType && !["USER", "MANUAL"].includes(byKey[key].sourceType) && <FieldDetails fact={byKey[key]} id={id} />}</span>
+      <span className="feas-field-foot"><label className="inline-check"><input type="checkbox" data-fact-unknown={key} disabled={!editable} checked={state.unknown} onChange={(event) => set(key, { unknown: event.target.checked })} /> Non connu à ce stade</label><Provenance fact={byKey[key]} />{byKey[key]?.sourceType && !isManualSource(byKey[key].sourceType) && <FieldDetails fact={byKey[key]} id={id} />}</span>
       {byKey[key]?.needsClarification && <small className="feas-clarify" data-fact-clarify role="status">{byKey[key].clarification}</small>}
     </div>;
   };
