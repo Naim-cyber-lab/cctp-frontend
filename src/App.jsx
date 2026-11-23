@@ -571,7 +571,7 @@ function AuthenticatedApp({ user, onLogout }) {
       <NotificationToasts toasts={notifications.toasts} onDismiss={notifications.dismissToast} onOpen={(toast) => { notifications.dismissToast(toast.id); openNotification(toast); }} />
       <ShareToasts toasts={shareToasts} onDismiss={(id) => setShareToasts((items) => items.filter((item) => item.id !== id))} onOpen={(toast) => { setShareToasts((items) => items.filter((item) => item.id !== toast.id)); openProject(toast.cctpId); }} />
       <MentionToasts toasts={realtime.toasts} onOpen={(toast) => { realtime.dismissToast(toast.id); openChatRef.current?.(toast.conversationId); }} onDismiss={realtime.dismissToast} />
-      <PageErrorBoundary key={`${view}:${activeProjectId}:${activeChapterId}`} onHome={goHome}>
+      <PageErrorBoundary key={`${view}:${activeProjectId}:${activeChapterId}`} {...(view === "project-feasibility" ? { homeLabel: "Revenir à la Faisabilité", onHome: () => navigateProject("feasibility") } : view === "project-planning" ? { homeLabel: "Revenir au Planning", onHome: () => navigateProject("planning") } : view === "quotes" ? { homeLabel: "Revenir à la DPGF", onHome: () => navigateProject("estimate") } : { onHome: goHome })}>
       <Suspense fallback={<RouteLoader label="Ouverture de la page…" />}>
       {view === "projects" && (<div className="cctp-home layout-portfolio" data-cctp-home>
         <div className="cctp-home-bar" data-cctp-subnav>

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { Component, useEffect, useMemo, useState } from "react";
 import { X } from "lucide-react";
 import { apiFetch } from "../api/client";
 import { InlinePersonalizationTrigger, openLibraryAt } from "./InlinePersonalization";
@@ -11,6 +11,17 @@ import { useSectionConfig } from "./FeasibilitySections";
 let overridesCache = null, cacheProject = null;
 export const reloadOverrides = (projectId) => apiFetch(`/feasibility-fields${projectId ? `?cctp_id=${projectId}` : ""}`).then((data) => { overridesCache = data; cacheProject = projectId || null; window.dispatchEvent(new CustomEvent("calepin:feas-overrides")); return data; });
 /** Personnalisations d'affichage de l'agence (libellés, réponses masquées) ; se recharge après chaque enregistrement. */
+/** FEAS-IMPACT-CRASH-01 : un échec de l'éditeur d'impact ne doit jamais faire tomber toute la page : le cadrage reste ouvert, avec un message local et « Réessayer ». */
+class LocalBoundary extends Component {
+  state = { failed: false };
+  static getDerivedStateFromError() { return { failed: true }; }
+  componentDidCatch(error) { console.error("Faisabilité : erreur locale d’éditeur", error); }
+  render() {
+    if (!this.state.failed) return this.props.children;
+    return <div className="err" role="alert" data-feas-editor-failed>{this.props.message || "Impossible d’ouvrir l’éditeur."} <button type="button" className="link-button" onClick={() => { this.setState({ failed: false }); this.props.onRetry?.(); }}>Réessayer</button></div>;
+  }
+}
+
 export function useFeasOverrides(projectId) {
   const [data, setData] = useState(cacheProject === (projectId || null) ? overridesCache : null);
   useEffect(() => { let alive = true; const sync = () => alive && cacheProject === (projectId || null) && setData(overridesCache); window.addEventListener("calepin:feas-overrides", sync); if (!overridesCache || cacheProject !== (projectId || null)) reloadOverrides(projectId).catch(() => {}); return () => { alive = false; window.removeEventListener("calepin:feas-overrides", sync); }; }, [projectId]);
@@ -70,7 +81,8 @@ export function FeasibilityFieldDrawer({ fieldKey, definition, code = "", option
   const componentLabel = (id) => data?.vocabulary?.components?.find((c) => c.id === id)?.label || id;
   /** Impacts affichés comme objets explicites : ceux des règles de l'agence (modifiables ici) et ceux du Standard (lecture seule). */
   const impacts = useMemo(() => [
-    ...rules.standard.map((item) => ({ kind: item.kind === "COMPONENT" ? "estimation" : "point", label: item.name, rule: null })),
+    // FEAS-IMPACT-CHAIN-01 : un poste d'estimation alimente aussi la Notice (section « Travaux identifiés ») : l'impact indirect est montré comme tel, jamais « Aucun ».
+    ...rules.standard.flatMap((item) => [{ kind: item.kind === "COMPONENT" ? "estimation" : "point", label: item.name, rule: null }, ...(item.kind === "COMPONENT" && (item.modules || []).includes("Notice") ? [{ kind: "notice", label: `Ce poste apparaît dans la Notice, section « Travaux identifiés » (via le poste d’estimation « ${item.name} »)`, rule: null }] : [])]),
     ...rules.agency.flatMap((rule) => [...(rule.actions || []).map((action, index) => ({ kind: action.type === "ADD_COMPONENT" ? "estimation" : action.type === "ADD_PROJECT_INFO" ? "info" : "point", modules: action.modules || [], label: action.type === "ADD_COMPONENT" ? componentLabel(action.component_id) : action.label, itemType: action.type === "ADD_STUDY_OR_ACTION" ? ({ STUDY: "Étude", INVESTIGATION: "Investigation", ACTION: "Action à mener", DOCUMENT: "Document à obtenir", VISIT: "Visite", QUOTE: "Devis à demander", VALIDATION: "Validation", OTHER: "Autre" })[action.item_type || "STUDY"] : action.type === "ADD_POINT_TO_SECURE" ? "Point à sécuriser" : action.type === "ADD_PROJECT_INFO" ? "Information retenue" : null, rule, actionIndex: index, removable: true })), ...((rule.notice_wording || "").trim() ? [{ kind: "notice", label: rule.notice_wording.trim(), rule, notice: true, removable: true }] : [])]),
   ], [rules, data]); // eslint-disable-line react-hooks/exhaustive-deps
   const removeImpact = async (item) => {
@@ -108,7 +120,9 @@ export function FeasibilityFieldDrawer({ fieldKey, definition, code = "", option
             <button type="button" className="link-button" data-feas-field-library onClick={library} title="Administration globale du référentiel de règles">Ouvrir la Bibliothèque</button>
             <button type="button" className="secondary" data-feas-field-new-rule onClick={() => setEditing({ rule: null })}>Ajouter une règle ici</button>
             <button type="button" className="secondary" data-feas-field-test disabled={!code} title={code ? undefined : "La valeur de ce champ n’est pas renseignée"} onClick={() => setTested(true)}>Tester sur ce projet</button></div>
-          {editing && <FieldRuleEditor key={editing.rule?.rule_key || "new"} fieldKey={fieldKey} code={code} rulesData={data} rule={editing.rule} onDone={reloadRules} onCancel={() => setEditing(null)} />}
+          {editing && ((data.vocabulary?.fields || []).some((f) => f.key === fieldKey)
+            ? <LocalBoundary message="Impossible d’ouvrir l’éditeur d’impact." onRetry={() => setEditing(null)}><FieldRuleEditor key={editing.rule?.rule_key || "new"} fieldKey={fieldKey} code={code} rulesData={data} rule={editing.rule} onDone={reloadRules} onCancel={() => setEditing(null)} /></LocalBoundary>
+            : <p className="muted" data-feas-field-no-condition style={{ margin: 0 }}>Ce champ ne peut pas encore servir de condition à une règle : on ne peut donc pas lui ajouter d’impact ici. Vous pouvez créer une règle sur un autre champ du cadrage, ou depuis la Bibliothèque.</p>)}
           {tested && <section data-feas-field-test-result style={{ border: "1px solid #e2e6dd", borderRadius: 10, padding: 8 }}><b>Avec la valeur actuelle « {codeLabel(code)} »</b><ul style={{ margin: "4px 0", paddingLeft: 18 }}>{[...rules.standard, ...rules.agency].map((item) => { const state = appliesTo(item, fieldKey, code); return <li key={item.rule_id || item.rule_key} data-feas-field-test-row={state}>{item.name} — {state === "yes" ? "s’applique à ce projet" : state === "partial" ? "dépend aussi d’autres champs" : state === "no" ? "ne s’applique pas" : "à vérifier"}</li>; })}</ul><small className="muted">Rien n’est enregistré : c’est une lecture des règles actuelles sur ce projet.</small></section>}</>}</div>}
       {tab === "impact" && <div data-feas-field-impact style={{ display: "grid", gap: 8 }}><b>Cette réponse déclenche</b>
         {!data ? <p className="muted">Chargement…</p> : <>
@@ -136,5 +150,5 @@ export function FeasFieldPencil({ fieldKey, code = "", label, type = "select", o
 export function FeasFieldHost() {
   const [target, setTarget] = useState(null);
   useEffect(() => { const handler = (event) => setTarget(event.detail || null); window.addEventListener("calepin:feas-field", handler); return () => window.removeEventListener("calepin:feas-field", handler); }, []);
-  return target ? <FeasibilityFieldDrawer key={target.fieldKey} fieldKey={target.fieldKey} definition={{ label: target.label, type: target.type }} code={target.code} options={target.options} projectId={target.projectId} onClose={() => setTarget(null)} /> : null;
+  return target ? <LocalBoundary key={target.fieldKey} message="Impossible d’ouvrir ce panneau." onRetry={() => setTarget(null)}><FeasibilityFieldDrawer key={target.fieldKey} fieldKey={target.fieldKey} definition={{ label: target.label, type: target.type }} code={target.code} options={target.options} projectId={target.projectId} onClose={() => setTarget(null)} /></LocalBoundary> : null;
 }

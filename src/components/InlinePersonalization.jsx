@@ -148,10 +148,10 @@ function WhyLine({ why }) {
   const pairs = parseWhy(why?.text);
   if (!pairs.length) return <details data-inline-why><summary style={{ cursor: "pointer" }}>Pourquoi cette ligne existe ?</summary><p style={{ margin: "6px 0" }}>{String(why?.text || "").replace(/«\s*[A-Z]{2,5}-\d+\s*»/g, "").replace(/\s{2,}/g, " ")}</p></details>;
   return <section data-inline-why style={{ display: "grid", gap: 4 }}><b>Pourquoi cette ligne existe ?</b>
-    <p style={{ margin: 0 }}>Cette prestation a été ajoutée parce que les réponses du questionnaire de ce projet la déclenchent.</p>
-    <small className="muted">Principales caractéristiques</small>
-    <ul data-inline-why-features style={{ margin: 0, paddingLeft: 18 }}>{pairs.map((pair, index) => <li key={index}>{pair.answer}</li>)}</ul>
-    <details data-inline-why-sources><summary style={{ cursor: "pointer", fontSize: 13 }}>Voir les réponses sources</summary><ul style={{ margin: "4px 0", paddingLeft: 18, fontSize: 13 }}>{pairs.map((pair, index) => <li key={index}><span className="muted">{pair.question}</span> : {pair.answer}</li>)}</ul></details></section>;
+    <p style={{ margin: 0 }}>Cette prestation est créée car le questionnaire indique :</p>
+    {/* DPGF-WHY-SOURCE-01 : la question et sa réponse sont visibles d'emblée (jamais une réponse isolée comme « Oui » sans sa question) ; au-delà de 4, le reste se déplie */}
+    <ul data-inline-why-features data-inline-why-sources style={{ margin: 0, paddingLeft: 0, listStyle: "none", display: "grid", gap: 6 }}>{pairs.slice(0, 4).map((pair, index) => <li key={index} data-inline-why-source><b>{pair.question}</b><br /><span>{pair.answer}</span></li>)}</ul>
+    {pairs.length > 4 && <details data-inline-why-more><summary style={{ cursor: "pointer", fontSize: 13 }}>Voir les {pairs.length - 4} autres réponses sources</summary><ul style={{ margin: "4px 0", paddingLeft: 0, listStyle: "none", display: "grid", gap: 6, fontSize: 13 }}>{pairs.slice(4).map((pair, index) => <li key={index}><b>{pair.question}</b><br /><span>{pair.answer}</span></li>)}</ul></details>}</section>;
 }
 function DpgfLineBody({ info, choice, setChoice, canEdit, onChoose, target }) {
   const current = info.options.find((o) => o.current), currentName = current ? DPGF_CHOICES[current.value]?.[0] : null;
