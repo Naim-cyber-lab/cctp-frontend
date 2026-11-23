@@ -270,7 +270,7 @@ export function DocumentReview({ project, documents = [], onOpenCctpQuestionnair
       <div className="dr-summary-text">
         {running ? <><b>{autoAnalysis.label}</b><small>Cela peut prendre quelques instants.</small></>
           : autoAnalysis?.state === "error" ? <><b>Analyse impossible</b><small>Vous pouvez relancer l’analyse.</small></>
-          : liveTotal > 0 ? <><b>{liveTotal} proposition{liveTotal > 1 ? "s" : ""} à vérifier</b><small>Rien n’est modifié avant votre confirmation.</small></>
+          : liveTotal > 0 ? <><b>{liveTotal} proposition{liveTotal > 1 ? "s" : ""} à vérifier</b><small>Rien n’est modifié avant votre confirmation.{Object.values(job?.summary?.documents || {}).some((item) => item.ocr_pending) ? " Des pages scannées sont encore en cours de lecture : relancez l’analyse dans quelques minutes pour les inclure." : ""}</small></>
           : activeDocuments.length === 0 ? <><b>Aucun document à analyser</b><small>Importez d’abord un document.</small></>
           : <><b>Aucune proposition en attente</b><small>Lancez l’analyse pour chercher des informations dans vos documents.</small></>}
         {running && <div className="dr-simple-steps" aria-label="Avancement de l’analyse"><span className={autoAnalysis.done >= 1 ? "on" : ""}>1&nbsp; Lire</span><span className={autoAnalysis.done >= 2 ? "on" : ""}>2&nbsp; Comprendre</span><span className={autoAnalysis.done >= 2.8 ? "on" : ""}>3&nbsp; Préparer</span></div>}
