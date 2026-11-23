@@ -137,6 +137,22 @@ function dpgfPreview(value, info) {
   const kind = value === "CREATE_PLUS_VALUE" ? "Plus-value — " : value === "CREATE_OPTION_LINE" ? "Option — " : "";
   return `${kind}${info.title} · Unité : ${unit} · Quantité : ${quantity.replace(/ \(saisie projet\)$/, "")}`;
 }
+/** DPGF-WHY-LINE-01 : « Pourquoi cette ligne existe ? » en langage métier : une phrase, les réponses du projet en liste, le détail question par question replié, jamais le code de l'ouvrage au premier niveau. */
+function parseWhy(text) {
+  const raw = String(text || "").trim();
+  const body = raw.replace(/^Cette ligne est créée parce que,?\s*/i, "").replace(/^pour l[’']ouvrage\s*«[^»]*»\s*,?\s*/i, "");
+  const pairs = body.split(/\s*;\s*/).map((part) => part.replace(/\s*(etc\.?|…)\s*$/i, "").trim()).filter(Boolean).map((part) => { const at = part.indexOf(" : "); return at > 0 ? { question: part.slice(0, at).trim(), answer: part.slice(at + 3).trim() } : null; }).filter(Boolean);
+  return pairs;
+}
+function WhyLine({ why }) {
+  const pairs = parseWhy(why?.text);
+  if (!pairs.length) return <details data-inline-why><summary style={{ cursor: "pointer" }}>Pourquoi cette ligne existe ?</summary><p style={{ margin: "6px 0" }}>{String(why?.text || "").replace(/«\s*[A-Z]{2,5}-\d+\s*»/g, "").replace(/\s{2,}/g, " ")}</p></details>;
+  return <section data-inline-why style={{ display: "grid", gap: 4 }}><b>Pourquoi cette ligne existe ?</b>
+    <p style={{ margin: 0 }}>Cette prestation a été ajoutée parce que les réponses du questionnaire de ce projet la déclenchent.</p>
+    <small className="muted">Principales caractéristiques</small>
+    <ul data-inline-why-features style={{ margin: 0, paddingLeft: 18 }}>{pairs.map((pair, index) => <li key={index}>{pair.answer}</li>)}</ul>
+    <details data-inline-why-sources><summary style={{ cursor: "pointer", fontSize: 13 }}>Voir les réponses sources</summary><ul style={{ margin: "4px 0", paddingLeft: 18, fontSize: 13 }}>{pairs.map((pair, index) => <li key={index}><span className="muted">{pair.question}</span> : {pair.answer}</li>)}</ul></details></section>;
+}
 function DpgfLineBody({ info, choice, setChoice, canEdit, onChoose, target }) {
   const current = info.options.find((o) => o.current), currentName = current ? DPGF_CHOICES[current.value]?.[0] : null;
   const others = info.options.filter((o) => !MAIN_CHOICES.includes(o.value));
@@ -148,14 +164,14 @@ function DpgfLineBody({ info, choice, setChoice, canEdit, onChoose, target }) {
     <section data-inline-current style={{ display: "grid", gap: 4 }}>
       <b>Élément concerné</b>
       <span data-dpgf-current>Chiffrage actuel : <b>{currentName || "—"}</b></span>
-      <details data-inline-why><summary style={{ cursor: "pointer" }}>Pourquoi cette ligne a-t-elle été créée ?</summary><p style={{ margin: "6px 0" }}>{info.why.text}</p></details></section>
+      <WhyLine why={info.why} /></section>
     {canEdit && <section data-inline-options style={{ display: "grid", gap: 8 }}><b>Comment souhaitez-vous chiffrer cette prestation ?</b>
       {info.options.filter((o) => MAIN_CHOICES.includes(o.value)).map(card)}
       {others.length > 0 && <details data-dpgf-other-choices><summary style={{ cursor: "pointer" }}>Autres possibilités</summary><div style={{ display: "grid", gap: 8, marginTop: 8 }}>{others.map(card)}</div></details>}</section>}
     <section data-dpgf-params><b>Paramètres</b>
       <dl style={{ margin: "4px 0", display: "grid", gridTemplateColumns: "auto 1fr", gap: "2px 12px" }}><dt className="muted">Unité</dt><dd style={{ margin: 0 }}>{row(info, "Unité")}</dd><dt className="muted">Quantité</dt><dd style={{ margin: 0 }}>{row(info, "Quantité")}</dd><dt className="muted">Rattachement</dt><dd style={{ margin: 0 }}>{row(info, "Rattachée à")}</dd></dl>
       <details><summary style={{ cursor: "pointer", fontSize: 13 }}>Afficher les paramètres avancés</summary><dl style={{ margin: "4px 0", display: "grid", gridTemplateColumns: "auto 1fr", gap: "2px 12px" }}><dt className="muted">Localisation</dt><dd style={{ margin: 0 }}>{row(info, "Localisation")}</dd></dl></details></section>
-    <section data-dpgf-scope style={{ background: "#f6f8f5", borderRadius: 10, padding: "8px 10px", fontSize: 13 }}><b>Portée de la modification</b><br />Mon agence : le choix devient le standard des futurs projets. Les projets existants, dont celui-ci, ne changent pas.<br /><span className="muted" data-inline-price>{info.price?.note}</span></section>
+    <section data-dpgf-scope style={{ background: "#f6f8f5", borderRadius: 10, padding: "8px 10px", fontSize: 13 }}><b>Appliquer à : Mon agence</b><br />Ce choix sera utilisé pour les prochains projets. Ce projet ne change pas.<br /><span className="muted" data-inline-price>{info.price?.note}</span></section>
     <details data-dpgf-technical><summary style={{ cursor: "pointer", fontSize: 13 }}>Détails techniques</summary><div style={{ display: "grid", gap: 6, marginTop: 6, fontSize: 13 }}>
       <section data-inline-standard><b>STANDARD CALEPIN</b><p style={{ margin: "2px 0" }}>{info.standard.text}</p></section>
       <section data-inline-agency><b>VERSION DE MON AGENCE</b>{info.agency ? <p style={{ margin: "2px 0" }}>{info.agency.name} — {info.agency.effectLabel} · {info.agency.status === "PUBLISHED" ? "publiée" : "brouillon"} (version {info.agency.version})</p> : <p className="muted" style={{ margin: "2px 0" }}>Aucune personnalisation : le Standard s’applique.</p>}</section>
