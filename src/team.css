@@ -124,3 +124,16 @@
 }
 .template-form>*{min-width:0}
 .template-fields input,.template-fields select{min-width:0;width:100%;box-sizing:border-box}
+
+/* LIBRARY-LAYOUT-STUDIO-01 : mise en page CCTP : en-tete du modele, choix de depart en cartes, actions toujours accessibles. */
+.template-editor-head{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:12px 14px;border:1px solid #dce3de;border-radius:12px;background:#fff}
+.template-editor-head>div{margin-right:auto;min-width:0}.template-editor-head small{color:#64756f;font-size:12px}.template-editor-head h3{margin:2px 0 0;font-size:18px;overflow-wrap:anywhere}
+.tpl-badge{display:inline-flex;align-items:center;border:1px solid #cfe0d6;background:#eaf2ed;color:#2d5d4c;border-radius:999px;padding:3px 11px;font-size:12px;font-weight:700}
+.tpl-badge-default{background:#fff6e0;border-color:#ecd9a3;color:#7a5a00}
+.template-scope-note{display:flex;gap:6px;flex-wrap:wrap;font-size:13px;color:#64756f;margin:4px 0 0}
+.template-origin-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:12px}
+.template-origin-card{display:grid;gap:8px;align-content:start;border:1px solid #dce3de;border-radius:12px;padding:14px;background:#fbfdfb}
+.template-origin-card h4{margin:0;font-size:14px}.template-origin-card p{margin:0;font-size:13px}
+.template-origin-card select,.template-origin-card button{width:100%;box-sizing:border-box}
+.template-origin-card button{min-height:38px}
+.document-template-studio .studio-actions{position:sticky;bottom:0;z-index:5;background:#fff;border-top:1px solid #dce3de;padding:10px 0;display:flex;gap:8px;flex-wrap:wrap}
