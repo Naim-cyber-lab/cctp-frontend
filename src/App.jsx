@@ -365,19 +365,9 @@ function AuthenticatedApp({ user, onLogout }) {
         setView("select");
         return;
       }
-      const chapterId = project.selected.find((id) => id === "06") || (project.selected.includes(activeChapterId) ? activeChapterId : project.selected[0]);
-      if (chapterId) {
-        // CCTP-NAV-001 : un CCTP déjà généré s'ouvre directement (jamais de passage par le questionnaire) ; le questionnaire reste une action explicite
-        const chapterSection = project.sections?.[chapterId] || {};
-        const generated = Boolean(String(chapterSection.content || "").trim() || String(chapterSection.html || "").replace(/<[^>]*>/g, "").trim());
-        setAnswerFocus(generated ? null : { openQuestionnaire: true, at: Date.now() });
-        setActiveChapterId(chapterId);
-        setWorkspaceTab("cctp");
-        setView("assistant");
-      } else {
-        setWorkspaceTab("cctp");
-        setView("draft");
-      }
+      // CCTP-LOTS-ENTRY-01 : le point d'entrée du module CCTP est toujours la liste des lots (jamais l'éditeur du premier lot, même s'il n'y en a qu'un) ; le lot s'ouvre ensuite volontairement.
+      setWorkspaceTab("cctp");
+      setView("draft");
       return;
     }
     if (section === "estimate") { setQuotesOpen({ cctpId: project.id, nonce: Date.now() }); setWorkspaceTab("quotes"); setView("quotes"); return; }
@@ -659,7 +649,14 @@ function AuthenticatedApp({ user, onLogout }) {
           onExample={async () => { const seeded = await apiFetch("/demo-seed/DEMO_MOY_AISNE_CURRENT_STACK_V2", { method: "POST", body: "{}" }); await refresh(); openProject(seeded.projectId); }}
           onCancel={goHome}
           onChoose={async (entry, name, mode = "EMPTY", files = []) => {
-            if (entry === "cctp") { setView("select"); return; }
+            if (entry === "cctp") {
+              // PARCOURS-CCTP-01 : « commencer par le CCTP » crée le projet avec son nom puis ouvre le module CCTP (choix du premier lot) ; avec « À partir de documents », les documents du projet d'abord. L'import d'un CCTP existant n'est jamais imposé.
+              const createdCctp = await createProject(name, [], { initialModule: "cctp", creationMode: mode });
+              try { localStorage.setItem(`calepin.lastModule.${createdCctp.id}`, "cctp"); } catch { /* stockage indisponible */ }
+              openProject(createdCctp.id);
+              if (mode === "FROM_DOCUMENTS") { setDocsStart({ projectId: createdCctp.id, entry, files }); setView("project-documents"); return; }
+              setSelectionProjectId(createdCctp.id); setView("select"); return;
+            }
             const created = await createProject(name, [], { initialModule: entry, creationMode: mode }); // initial_module et project_creation_mode : deux propriétés distinctes, jamais un type de projet
             if (entry === "feasibility") await apiFetch(`/cctps/${created.id}/feasibility`, { method: "POST", body: JSON.stringify({}) });
             try { localStorage.setItem(`calepin.lastModule.${created.id}`, entry); } catch { /* stockage indisponible */ }
@@ -686,6 +683,7 @@ function AuthenticatedApp({ user, onLogout }) {
           getProgress={getProgress}
           onEdit={(id) => editChapter(id)}
           onOpenDocuments={() => navigateProject("documents")}
+          onImportCctp={importAndOpen}
           onArchive={(id, archived) => { archiveProject(id, archived).then(() => changeWorkspaceTab("projects")); }}
           onConsult={() => {
             setConsultProjectId(project.id);

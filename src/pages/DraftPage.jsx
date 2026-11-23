@@ -19,6 +19,8 @@ import {
   Trash2,
   X,
 } from "lucide-react";
+import { FileUp } from "lucide-react";
+import { ImportCctpModal } from "../components/ImportCctpModal";
 import { useEffect, useRef, useState } from "react";
 import { useCatalog } from "../catalog/CatalogContext";
 import { OrganizationTasks } from "../components/OrganizationTasks";
@@ -80,8 +82,10 @@ export function DraftPage({
   onReorder,
   onRemoveLot,
   onInlineSave,
+  onImportCctp,
 }) {
   const { chapters } = useCatalog();
+  const [importingCctp, setImportingCctp] = useState(false);   // PARCOURS-CCTP-01 : l'import d'un CCTP existant est une action volontaire du module CCTP
   const [orderedIds, setOrderedIds] = useState(project.selected);
   const [reorderError, setReorderError] = useState("");
   const projectOrderKey = project.selected.join("\u0000");
@@ -263,12 +267,14 @@ export function DraftPage({
               {moreOpen && <div className="sel-bar-menu draft-more-menu" role="menu" data-draft-menu>
                 <button type="button" role="menuitem" data-cctp-tasks onClick={() => { setMoreOpen(false); setTasksOpen(true); }}><ClipboardList size={14} /> Tâches du CCTP{myTasks.forCctp(project.id) > 0 && <em className="task-badge menu-badge" data-task-badge="cctp-menu" title="Tâches qui vous sont assignées et ne sont pas terminées">{myTasks.forCctp(project.id)}</em>}</button>
                 <button type="button" role="menuitem" data-draft-documents onClick={() => { setMoreOpen(false); onOpenDocuments?.(); }}><FolderOpen size={14} /> Documents du projet</button>
+                {onImportCctp && project.accessRole !== "read" && <button type="button" role="menuitem" data-draft-import-cctp onClick={() => { setMoreOpen(false); setImportingCctp(true); }}><FileUp size={14} /> Importer un CCTP existant</button>}
                 <button type="button" role="menuitem" data-draft-export onClick={() => { setMoreOpen(false); onPreview(); }}><Download size={14} /> Exporter (depuis l’aperçu)</button>
                 {project.accessRole !== "read" && onArchive && <button type="button" role="menuitem" data-draft-archive onClick={() => { setMoreOpen(false); onArchive(project.id, true); }}><Archive size={14} /> Archiver</button>}
               </div>}
             </div>
           </div>
         </header>
+        {importingCctp && <ImportCctpModal onClose={() => setImportingCctp(false)} onImport={onImportCctp} />}
         {tasksOpen && <div className="task-modal-backdrop" onMouseDown={(event) => event.target === event.currentTarget && setTasksOpen(false)}><div className="task-modal" role="dialog" aria-modal="true" aria-label="Tâches du CCTP"><OrganizationTasks project={project} projects={projects} onClose={() => setTasksOpen(false)} /></div></div>}
         <div className="document-card">
           <div className="document-title">
