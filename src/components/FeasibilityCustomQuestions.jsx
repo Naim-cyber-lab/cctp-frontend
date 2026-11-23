@@ -50,7 +50,7 @@ function QuestionForm({ sectionId: initialSection, projectId, types, initial, on
   const body = { sectionId, label, help, answerType: type, options: options.split("\n").map((x) => x.trim()).filter(Boolean), required, allowUnknown, defaultValue, scope, cctpId: projectId || null, alsoThisProject: scope === "agency" && also };
   const save = async () => {
     setBusy(true); setError("");
-    try { const result = await apiFetch(editing ? `/feasibility-fields/custom-questions/${initial.id}` : "/feasibility-fields/custom-questions", { method: editing ? "PUT" : "POST", body: JSON.stringify(body) }); await reload(projectId); onDone(result.note); }
+    try { const result = await apiFetch(editing ? `/feasibility-fields/custom-questions/${initial.id}` : "/feasibility-fields/custom-questions", { method: editing ? "PUT" : "POST", body: JSON.stringify(body) }); await reload(projectId); onDone(result.note, result.question); }
     catch (reason) { setError(errorText(reason)); } finally { setBusy(false); }
   };
   return <section className="canon-card" data-custom-question-form style={{ display: "grid", gap: 8, border: "1px dashed #b9cfc2", borderRadius: 10, padding: 12 }}>
@@ -108,7 +108,7 @@ export function AdoptionNotice({ projectId, editable }) {
 export function CustomQuestions({ sectionId, projectId, editable }) {
   const data = useCustomQuestions(projectId);
   const [form, setForm] = useState(null), [message, setMessage] = useState(""), [error, setError] = useState("");
-  const [ruleFor, setRuleFor] = useState(null), [rulesData, setRulesData] = useState(null);
+  const [ruleFor, setRuleFor] = useState(null), [rulesData, setRulesData] = useState(null), [nextStep, setNextStep] = useState(null);
   const openRule = async (question) => { setError(""); try { setRulesData(await apiFetch("/feasibility-rules")); setRuleFor(question.id); } catch (reason) { setError(errorText(reason)); } };
   const questions = (data?.questions || []).filter((q) => q.sectionId === sectionId);
   const answer = useCallback(async (question, value) => {
@@ -136,7 +136,14 @@ export function CustomQuestions({ sectionId, projectId, editable }) {
         {editable && <span style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>{question.scope === "agency" && RULE_TYPES.includes(question.answerType) && <button type="button" className="link-button" data-custom-question-rule onClick={() => openRule(question)} title="Créer une règle qui se déclenche selon la réponse à cette question">Créer une règle</button>}<button type="button" className="link-button" data-custom-question-edit onClick={() => setForm(question)}>Modifier la question</button><button type="button" className="link-button" data-custom-question-archive onClick={() => archive(question)}>Archiver</button><button type="button" className="link-button" data-custom-question-up aria-label="Monter la question" disabled={questions.indexOf(question) === 0} onClick={() => reorder(question, -1)}>↑</button><button type="button" className="link-button" data-custom-question-down aria-label="Descendre la question" disabled={questions.indexOf(question) === questions.length - 1} onClick={() => reorder(question, 1)}>↓</button></span>}</div>)}
     {error && <div className="err" role="alert">{error}</div>}
     {message && <small className="muted" role="status" data-custom-question-note>{message}</small>}
-    {form?.id === "new" ? <QuestionForm sectionId={sectionId} projectId={projectId} types={data?.types || []} onDone={(note) => { setForm(null); setMessage(note); }} onCancel={() => setForm(null)} />
+    {nextStep && <section className="canon-card" data-custom-question-next style={{ display: "grid", gap: 6, border: "1px solid #cfe0d5", background: "#f4f9f5", borderRadius: 10, padding: 12 }}>
+      <b>Question ajoutée : à quoi sert-elle ?</b>
+      <span className="muted">Seule, « {nextStep.label} » renseigne le contexte du projet. Vous pouvez aussi lui associer une règle : selon la réponse, Calepin crée un point à traiter, une étude, un poste à l’estimation…</span>
+      <span style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+        {nextStep.canRule && <button type="button" className="primary" data-custom-question-next-rule onClick={() => { const question = nextStep; setNextStep(null); openRule(question); }}>Ajouter une règle et un impact</button>}
+        <button type="button" className="secondary" data-custom-question-next-info onClick={() => setNextStep(null)}>Cette question sert uniquement à renseigner le contexte</button></span>
+      {!nextStep.canRule && <small className="muted">Les règles se rattachent aux questions de l’agence à choix, nombre ou texte court : cette question reste une information de plus dans le questionnaire.</small>}</section>}
+    {form?.id === "new" ? <QuestionForm sectionId={sectionId} projectId={projectId} types={data?.types || []} onDone={(note, created) => { setForm(null); setMessage(note); if (created) setNextStep({ id: created.id, label: created.label, canRule: created.scope === "agency" && RULE_TYPES.includes(created.answerType) }); }} onCancel={() => setForm(null)} />
       : editable && data && <button type="button" className="secondary" data-custom-question-add onClick={() => { setMessage(""); setForm({ id: "new" }); }} style={{ justifySelf: "start" }}>+ Ajouter une question</button>}
   </div>;
 }

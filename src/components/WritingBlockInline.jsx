@@ -142,7 +142,7 @@ export function WritingBlockDrawer({ blockId, projectId, onClose }) {
         <ul style={{ margin: "4px 0", paddingLeft: 18 }}>
           <li>{savedConds.length ? <>{describe(savedConds, saved?.condition?.operator === "OR" ? "OR" : "AND")} → afficher ce texte</> : "Aucune condition : ce texte est proposé dans tous les cas où le Standard l’est."}</li>
           <li>{saved?.scope?.families?.length ? <>Ouvrages : {saved.scope.families.map((f) => FAMILY[f] || f).join(", ")}</> : "Tous les ouvrages du lot Plâtrerie."}</li></ul>
-        {!readOnly && <button type="button" className="link-button" data-writing-block-edit-rule onClick={() => document.querySelector("[data-writing-block-condition]")?.scrollIntoView({ block: "center" })}>Personnaliser la règle</button>}</section>
+        {!readOnly && <small className="muted" data-writing-block-edit-hint style={{ display: "block" }}>Pour modifier cette règle, changez directement « Dans quels cas ? » et « Pour quels ouvrages ? » ci-dessus : le résumé se met à jour au fur et à mesure.</small>}</section>
       {diff.length > 0 && <section data-writing-block-changes style={{ fontSize: 13 }}><b>Ce qui change par rapport à la version enregistrée</b><ul style={{ margin: "4px 0", paddingLeft: 18 }}>{diff.map((line) => <li key={line}>{line}</li>)}</ul></section>}
       <details data-writing-block-compare><summary>Voir les différences</summary><section data-writing-block-diff style={{ fontSize: 13, display: "grid", gap: 4 }}><div><b>AVANT</b><p style={{ margin: 0, whiteSpace: "pre-line" }} className="muted">{toPlain(block.text)}</p></div><div><b>APRÈS</b><p style={{ margin: 0, whiteSpace: "pre-line" }}>{after || "…"}</p></div></section></details>
       {projectId && <div>
