@@ -5,6 +5,7 @@ import { DecisionForm, GlobalEstimation } from "../components/FeasibilityV2";
 import { UseDocuments } from "../components/UseDocuments";
 import { DemoNotice } from "../components/DemoNotice";
 import { FeasibilityCanonical } from "../components/FeasibilityCanonical";
+import { FeasFieldPencil, fieldLabel, useFeasOverrides } from "../components/FeasibilityFieldDrawer";
 import "../feasibility-canonical.css";
 
 const STATUS_LABEL = { DRAFT: "En cours", TO_REVIEW: "À relire", VALIDATED: "Validée", ARCHIVED: "Archivée" };
@@ -153,6 +154,7 @@ function Provenance({ fact }) {
 
 function Cadrage({ data, id, editable, run, onNavigate, register, ctx = {} }) {
   const byKey = useMemo(() => Object.fromEntries(data.facts.map((fact) => [fact.key, fact])), [data.facts]);
+  const feasOverrides = useFeasOverrides(id);   // FEAS-ALL-FIELDS-001 : libellé, aide et caractère obligatoire de chaque question complémentaire sont ceux de l'agence ou du projet
   const initial = useMemo(() => Object.fromEntries(Object.keys(data.definitions).filter((key) => data.definitions[key].category && !MIRRORED_KEYS.includes(key)).map((key) => [key, { value: byKey[key]?.status === "MISSING" ? "" : (byKey[key]?.value ?? (data.definitions[key].type === "multi" ? [] : "")), unknown: byKey[key]?.status === "MISSING" }])), [data.facts]); // eslint-disable-line react-hooks/exhaustive-deps
   const [factsOpen, setFactsOpen] = useState(() => data.facts.some((fact) => ["PROPOSED", "CONFLICT"].includes(fact.status)));
   useEffect(() => { if (data.facts.some((fact) => ["PROPOSED", "CONFLICT"].includes(fact.status))) setFactsOpen(true); }, [data.facts]);
@@ -199,7 +201,7 @@ function Cadrage({ data, id, editable, run, onNavigate, register, ctx = {} }) {
   const field = (key) => {
     const definition = data.definitions[key], state = form[key] || { value: "", unknown: false }, options = key === "constraints" ? data.options[key].filter((option) => option !== "Site occupé") : data.options[key]; // « Site occupé » = carte Projet
     const disabled = !editable || state.unknown;
-    return <div key={key} className={`feas-field${byKey[key]?.needsClarification ? " needs-clarification" : ""}`} data-feasibility-field={key}><label htmlFor={`fact-${key}`}>{definition.label}</label>
+    return <div key={key} className={`feas-field${byKey[key]?.needsClarification ? " needs-clarification" : ""}`} data-feasibility-field={key}><label htmlFor={`fact-${key}`}>{fieldLabel(feasOverrides, `info_${key}`, definition.label)}</label><FeasFieldPencil fieldKey={`info_${key}`} label={definition.label} type={definition.type} options={[]} projectId={id} />
       {definition.type === "select" && <select id={`fact-${key}`} value={state.value} disabled={disabled} data-fact-input={key} onChange={(event) => set(key, { value: event.target.value })}><option value="">—</option>{options.map((option) => <option key={option}>{option}</option>)}</select>}
       {definition.type === "text" && (LONG_TEXT.includes(key) ? <textarea id={`fact-${key}`} rows={2} value={state.value} disabled={disabled} data-fact-input={key} onChange={(event) => set(key, { value: event.target.value })} /> : <input id={`fact-${key}`} value={state.value} disabled={disabled} data-fact-input={key} onChange={(event) => set(key, { value: event.target.value })} />)}
       {definition.type === "number" && <input id={`fact-${key}`} type="number" min="0" step="any" value={state.value} disabled={disabled} data-fact-input={key} onChange={(event) => set(key, { value: event.target.value })} />}
