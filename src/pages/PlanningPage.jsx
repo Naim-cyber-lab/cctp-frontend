@@ -47,7 +47,7 @@ const STATUS = {
 };
 const SOURCE = { GENERIC_PRODUCTIVITY_V1: "Rendement générique", USER_PLAN_EDIT: "Modifiée par vous", HISTORY_BASELINE_ACCEPTED: "Baseline de votre historique retenue", USER_PROFILE: "Votre historique", PROJECT_EXPLICIT: "Imposée au projet", GATE_ZERO_DURATION: "Jalon", UNRESOLVED: "Non résolue" };
 const CONFIDENCE = { HIGH: "Haute", MEDIUM: "Moyenne", LOW_MEDIUM: "Basse à moyenne", LOW: "Basse", UNRESOLVED: "—", STRUCTURAL: "Structurelle" };
-const EVENT_LABEL = { TASK_RESIZE: "Durée modifiée", TASK_MOVE: "Tâche déplacée", PIN_START: "Début épinglé", UNPIN_START: "Début libéré", DEPENDENCY_ADD: "Lien ajouté", DEPENDENCY_REMOVE: "Lien retiré",
+const EVENT_LABEL = { TASK_RESIZE: "Durée modifiée", TASK_MOVE: "Tâche déplacée", PIN_START: "Début imposé", UNPIN_START: "Imposition retirée", DEPENDENCY_ADD: "Lien ajouté", DEPENDENCY_REMOVE: "Lien retiré",
   RESOURCE_SCENARIO_CHANGE: "Scénario changé", TEAM_COUNT_CHANGE: "Équipes modifiées", HOLDPOINT_STATUS_CHANGE: "Hold-point mis à jour", REVERT_EVENT: "Annulation", ACCEPT_BASELINE: "Durée historique retenue", DURATION_MODE_CHANGE: "Mode de durée modifié", SCHEDULE_CONSTRAINT_CHANGE: "Date cible modifiée", ACTUAL_UPDATE: "Réalisé saisi", ANCHOR_CHANGE: "Date d’ancrage" };
 const fmt = (iso) => (iso ? new Date(`${iso}T00:00:00`).toLocaleDateString("fr-FR", { day: "2-digit", month: "short" }) : "—");
 const errorText = (error) => error?.detail?.message || error?.message || "Une erreur est survenue";
@@ -417,7 +417,7 @@ export function PlanningPage({ project, onNavigate }) {
               <div className="pln-track">{groupSpan(row, rows, startOffset, finishOffset) && <div className="pln-summary-bar" data-planning-summary={row.row_id} style={{ left: groupSpan(row, rows, startOffset, finishOffset)[0] * DAY_WIDTH, width: (groupSpan(row, rows, startOffset, finishOffset)[1] - groupSpan(row, rows, startOffset, finishOffset)[0] + 1) * DAY_WIDTH }} />}</div></div>
             : <GanttRow key={row.row_id} row={row} number={numberOf[row.task_id]} gridWidth={GRID_W} template={gridTemplate} showCols={showCols} dayWidth={DAY_WIDTH} dated={dated} cal={cal} predecessors={predecessorText(row.task_id)} onPredecessors={(text) => commitPredecessors(row, text)}
                 onDuration={(days) => sendEvent({ event_type: "TASK_RESIZE", target_id: row.task_id, payload: { days } }, `Durée de « ${row.label} » modifiée (prévu, pas réalisé).`)}
-                onStart={(date) => (date ? sendEvent({ event_type: "PIN_START", target_id: row.task_id, payload: { date } }, "Début épinglé : contrainte du projet.") : sendEvent({ event_type: "UNPIN_START", target_id: row.task_id, payload: {} }))}
+                onStart={(date) => (date ? sendEvent({ event_type: "PIN_START", target_id: row.task_id, payload: { date } }, "Date de début imposée : la tâche ne sera plus déplacée automatiquement.") : sendEvent({ event_type: "UNPIN_START", target_id: row.task_id, payload: {} }))}
                 onDelete={() => { const used = (plan?.dependencies || []).filter((l) => l.predecessor_task_id === row.task_id || l.successor_task_id === row.task_id).length; if (!window.confirm(`Supprimer cette tâche du planning ?\n\nCette action supprimera uniquement la tâche du planning.${used ? `\n\nCette tâche est utilisée dans ${used} dépendance${used > 1 ? "s" : ""}. Sa suppression supprimera également ${used > 1 ? "ces liens" : "ce lien"} de dépendance.` : ""}`)) return; if (selected === row.task_id) setSelected(null); sendEvent({ event_type: "TASK_REMOVE", target_id: row.task_id, payload: {} }, `Tâche « ${row.label} » supprimée du planning.`); }}
                 onOpenDetails={() => { setSelected(row.task_id); setDetailsOpen(true); window.setTimeout(() => document.querySelector("[data-planning-detail]")?.scrollIntoView({ behavior: "smooth", block: "start" }), 80); }}
                 flash={flash && flash.id === row.task_id ? flash.cell : null} dropMark={drag && drag.overId === row.task_id ? drag.pos : null} onDragStart={(e) => startDrag(row, e)} onReorder={(where) => moveTask(row.task_id, where)} onSaveTemplate={() => openTemplateDraft(row)}
@@ -434,7 +434,7 @@ export function PlanningPage({ project, onNavigate }) {
         <HoldpointPanel plan={plan} busy={busy} onToggle={(h) => run(() => patchPlanningHoldpoint(project.id, h.holdpoint_id, { status: h.status === "RESOLVED" ? "UNRESOLVED" : "RESOLVED", expected_revision: plan.revision }))} />
         {selectedTask && detailsOpen ? <TaskDetail onClose={() => setDetailsOpen(false)} history={events.filter((e) => e.history?.task_id === selectedTask.task_id)} task={selectedTask} todoReason={todo.find((item) => item.id === selectedTask.task_id)?.reason} plan={plan} busy={busy} dated={dated}
           onResize={(days) => sendEvent({ event_type: "TASK_RESIZE", target_id: selectedTask.task_id, payload: { days } }, "Durée prévue modifiée.")}
-          onPin={(date) => sendEvent({ event_type: "PIN_START", target_id: selectedTask.task_id, payload: { date } }, "Début épinglé : contrainte du projet.")}
+          onPin={(date) => sendEvent({ event_type: "PIN_START", target_id: selectedTask.task_id, payload: { date } }, "Date de début imposée : la tâche ne sera plus déplacée automatiquement.")}
           onUnpin={() => sendEvent({ event_type: "UNPIN_START", target_id: selectedTask.task_id, payload: {} })}
           onRemoveLink={(link) => sendEvent({ event_type: "DEPENDENCY_REMOVE", target_id: link.link_id, payload: {} })}
           onAddLink={(predecessor, successor) => sendEvent({ event_type: "DEPENDENCY_ADD", payload: { predecessor, successor } }, "Relation ajoutée pour ce projet.")}
@@ -648,7 +648,15 @@ function TaskDetail({ todoReason, onClose, history = [], task, plan, busy, dated
       </div>
     </details>
     {task.missing_components?.length > 0 && <div className="pln-warn" data-planning-missing><b>Durée partielle</b> — non chiffrable : {task.missing_components.map((m) => m.label || m.component).join(", ")}. {task.missing_components[0].note}</div>}
-    {task.conflict && <div className="pln-warn" role="alert" data-planning-conflict>{task.conflict.message} (au plus tôt : {fmt(task.conflict.earliest)}, cause : {task.conflict.cause === "RESOURCE_CAPACITY" ? "capacité des équipes" : "dépendances"})</div>}
+    {task.conflict && <div className="pln-warn" role="alert" data-planning-conflict>
+      <b>Impossible : cette tâche ne peut pas démarrer avant le {fmt(task.conflict.earliest)}.</b>
+      <div data-planning-conflict-why>{task.conflict.cause === "RESOURCE_CAPACITY" ? "Les équipes disponibles ne permettent pas de la placer plus tôt." : (() => {
+        const before = links.filter((l) => l.successor_task_id === task.task_id && l.strength !== "RESOURCE_CAPACITY_ONLY").map((l) => (plan.rows || []).find((r) => r.task_id === l.predecessor_task_id)).filter(Boolean);
+        return before.length ? <>Elle dépend de : {before.map((r) => `« ${r.label} »${r.finish ? ` (fin prévue le ${fmt(r.finish)})` : ""}`).join(", ")}, qui doit être terminée avant son démarrage.</> : "Une dépendance l’empêche de démarrer plus tôt.";
+      })()}</div>
+      <small className="pln-muted">{task.conflict.message}</small>
+      {task.conflict.earliest && <div><button type="button" className="secondary" data-planning-use-earliest disabled={busy} onClick={() => commitPin(task.conflict.earliest)}>Utiliser le {fmt(task.conflict.earliest)}</button></div>}
+    </div>}
     {task.warnings?.map((w, i) => <p key={i} className="pln-muted">{w}</p>)}
     {task.technical_waits?.length > 0 && <p className="pln-muted">Attente technique (hors travail productif) : {task.technical_waits.map((w) => `${w.label} (${w.min_hours}–${w.max_hours} h)`).join(" ; ")}</p>}
     <DurationBlock task={task} busy={busy} onAcceptBaseline={onAcceptBaseline} onMode={onMode} />
@@ -657,10 +665,12 @@ function TaskDetail({ todoReason, onClose, history = [], task, plan, busy, dated
       <label className="pln-field">Durée prévue (jours-équipe)<span className="pln-inline"><input type="number" min="1" max="2000" data-planning-days value={days} onChange={(e) => setDays(e.target.value)}
           onBlur={() => { if (days && !busy && Number(days) !== task.duration_team_days) commitDays(Number(days)); }} onKeyDown={(e) => { if (e.key === "Enter" && days && !busy && Number(days) !== task.duration_team_days) commitDays(Number(days)); }} />
         <button type="button" className="secondary" data-planning-apply-days disabled={busy || !days || Number(days) === task.duration_team_days} onClick={() => commitDays(Number(days))}>Appliquer</button></span></label>
-      {dated && <label className="pln-field">Épingler le début<span className="pln-inline"><input type="date" data-planning-pin value={pinDate} onChange={(e) => setPinDate(e.target.value)}
+      {dated && <label className="pln-field">Imposer la date de début<span className="pln-inline"><input type="date" data-planning-pin value={pinDate} onChange={(e) => setPinDate(e.target.value)}
           onBlur={() => { if (pinDate && !busy && pinDate !== (task.pinned_start || "")) commitPin(pinDate); }} />
-        <button type="button" className="secondary" data-planning-apply-pin disabled={busy || !pinDate} onClick={() => commitPin(pinDate)}>Épingler</button>
-        {task.pinned_start && <button type="button" className="link-button" data-planning-unpin onClick={onUnpin}>Libérer</button>}</span></label>}
+        <button type="button" className="secondary" data-planning-apply-pin disabled={busy || !pinDate} onClick={() => commitPin(pinDate)}>Imposer</button>
+        {task.pinned_start && <button type="button" className="link-button" data-planning-unpin onClick={onUnpin}>Retirer l’imposition</button>}</span>
+        <small className="pln-muted" data-planning-pin-help>Cette tâche ne sera plus déplacée automatiquement, sauf si une contrainte la rend impossible.</small>
+        {task.pinned_start && <small data-planning-pin-state className="pln-muted">Début imposé : {fmt(task.pinned_start)}{task.start && task.start !== task.pinned_start ? ` · début retenu : ${fmt(task.start)}` : ""}</small>}</label>}
       <div className="pln-field" data-planning-actual><b>Réalisé</b> <small>(séparé du prévu ; début et fin réels alimentent votre historique)</small>
         <span className="pln-inline"><input type="date" aria-label="Début réel" data-planning-actual-start value={actual.actual_start} onChange={(e) => setActual({ ...actual, actual_start: e.target.value })} />
           <input type="date" aria-label="Fin réelle" data-planning-actual-finish value={actual.actual_finish} onChange={(e) => setActual({ ...actual, actual_finish: e.target.value })} /></span>

@@ -5,7 +5,9 @@ import { apiFetch, getDpgfCatalog, getPlanningHistory, restorePlanningTaskTempla
 /** « Créée à partir de » (LIB-PLANNING-01) : d'où vient la tâche type — ligne DPGF (motifs de poste), lot, ou ajout manuel. Calculé à partir du catalogue, jamais saisi. */
 export function templateSource(item) {
   const provenance = item.provenance || { source_label: "Ajout manuel uniquement", dpgf_match_label: null };
-  return <span>{provenance.source_label}{provenance.dpgf_match_label && <small className="muted" data-planning-template-dpgf-match style={{ display: "block" }}>{provenance.dpgf_match_label}</small>}</span>;
+  const manual = provenance.source_type === "MANUAL_ONLY" || !provenance.source_type;
+  return <span>{provenance.source_label}{provenance.dpgf_match_label && <small className="muted" data-planning-template-dpgf-match style={{ display: "block" }}>{provenance.dpgf_match_label}{manual ? " (simple repère : cette reconnaissance ne crée pas la tâche)" : ""}</small>}
+    {manual && provenance.dpgf_match_label && <small className="muted" data-planning-template-dpgf-hint style={{ display: "block" }}>Pour qu’elle soit créée automatiquement avec les postes DPGF : Personnaliser, puis « Quand un poste DPGF est présent ».</small>}</span>;
 }
 export const templateWhen = (item) => item.provenance?.when || "Jamais automatiquement : à ajouter depuis la bibliothèque du Planning";
 
