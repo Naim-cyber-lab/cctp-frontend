@@ -20,6 +20,17 @@ export function PlanningLibrary({ query = "", origin = "all", focusKey = "" }) {
     searchPlanningTaskTemplates(params).then((result) => setTemplates(result.templates || [])).catch((reason) => setError(reason?.detail?.message || reason?.message || "Bibliothèque de tâches indisponible"));
     getPlanningHistory().then(setHistory).catch(() => setHistory({ entries: [] }));
   }, [query, origin, reload]);
+  // PLANNING-LIB-CUSTOMIZE-01 : « Personnaliser » ouvre un formulaire placé en haut de la bibliothèque, alors que le bouton est en bas de la liste : sans défilement, le clic paraît ne rien faire. On amène le formulaire à l'écran et on place le curseur dans le nom de la tâche.
+  const editingOpen = Boolean(editing);
+  useEffect(() => {
+    if (!editingOpen) return;
+    const timer = window.setTimeout(() => {
+      const form = document.querySelector("[data-planning-template-form]");
+      form?.scrollIntoView?.({ behavior: "smooth", block: "start" });
+      form?.querySelector("[data-template-label]")?.focus?.({ preventScroll: true });
+    }, 30);
+    return () => window.clearTimeout(timer);
+  }, [editingOpen, editing?.base_template_id, editing?.id]);
   useEffect(() => { getDpgfCatalog().then((result) => setCatalog(result.items || [])).catch(() => setCatalog([])); }, []);
   useEffect(() => { apiFetch("/cctps?summary=true").then((list) => setProjects((list || []).filter((p) => (p.selected || []).includes("06")))).catch(() => setProjects([])); }, []);
   const runPreview = () => apiFetch("/planning-v1/task-templates/preview", { method: "POST", body: JSON.stringify({ project_id: previewProject, label: editing.label || "Tâche", trigger_source_type: SOURCE_OF[editing.when] || "", trigger_catalog_codes: editing.when === "DPGF" ? editing.triggers || [] : [], trigger_works: editing.when === "CCTP_WORK" ? editing.works || [] : [], trigger_condition: editing.when === "PROJECT_CONTEXT" ? { question_id: editing.condQuestion || "", contains: editing.condValue || "" } : {}, generation_policy: ["DPGF", "CCTP_WORK"].includes(editing.when) ? editing.policy || "" : "", duration_method: editing.method || "", duration_value: editing.value ? Number(editing.value) : null, duration_unit: editing.unit || "" }) }).then(setPreview).catch((reason) => setPreview({ text: reason?.detail?.message || reason?.message || "Aperçu impossible" }));
