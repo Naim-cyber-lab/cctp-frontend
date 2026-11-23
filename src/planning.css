@@ -251,3 +251,7 @@
 .pln-customize-standard ul { margin: 6px 0; padding-left: 18px; }
 .pln-customize-preview { display: grid; gap: 8px; border-top: 1px dashed #d4ddd7; padding-top: 10px; }
 .pln-customize-foot { display: flex; justify-content: flex-end; gap: 8px; padding: 12px 16px; border-top: 1px solid #e8ece8; background: #fff; }
+
+.pln-customize-policies { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.pln-customize-policies li { border: 1px solid #e2e6dd; border-radius: 10px; padding: 8px 10px; background: #fff; font-size: 13px; }
+.pln-customize-policies li[data-selected="true"] { border-color: #315f51; background: #f4f9f5; }
