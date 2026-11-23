@@ -395,11 +395,11 @@ function AuthenticatedApp({ user, onLogout }) {
     if (!project || project.id !== projectId) setActiveProjectId(null);
     setView("consult");
   };
-  const assistantNavigate = (destination, projectId = null) => {
+  const assistantNavigate = (destination, projectId = null, section = null) => {
     if (destination === "projects") { goHome(); return; }
     if (destination === "tasks") { openTasksPage("mine"); return; }
     if (destination === "discussion") { setTasksOpen(false); setDiscussionOpen(true); return; }
-    if (destination === "library") { openAgencyLibrary(); return; }
+    if (destination === "library") { openAgencyLibrary(null, section || null, null); return; }   // section : ouvre directement la bonne rubrique (ex. « prices » = Bibliothèque › DPGF › Prix)
     if (destination === "profile") { openSettings("account"); return; }
     if (projectId && projectId !== project?.id) { openProject(projectId); return; }
     navigateProject(destination);
