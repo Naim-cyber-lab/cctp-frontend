@@ -593,3 +593,5 @@ tr.line-highlight td { outline: 2px solid #f59e0b; background: #fef3c7 !importan
 .dpgf-post-list{max-height:220px;overflow:auto;border:1px solid var(--border,#e2e8f0);border-radius:8px;padding:4px 8px}
 .dpgf-post-option{display:flex;justify-content:space-between;gap:8px;width:100%;text-align:left;background:none;border:0;padding:5px 6px;border-radius:6px;cursor:pointer}
 .dpgf-post-option:hover,.dpgf-post-option[data-selected="true"]{background:rgba(37,99,235,.1)}
+
+.inline-drawer select,.inline-drawer input[type=search],.inline-drawer textarea{max-width:100%;box-sizing:border-box;width:100%}.inline-drawer .inline-check{min-width:0}

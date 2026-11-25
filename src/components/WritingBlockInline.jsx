@@ -22,19 +22,22 @@ export function WritingBlockPencils({ rootRef, projectId, signature, document = 
   const timer = useRef(null);
   const compute = useCallback(() => {
     const root = rootRef.current;
-    if (!root || !blocks.length) { setMarks([]); return; }
+    if (!root) { setMarks([]); return; }
     const frame = root.getBoundingClientRect();
     const found = [], used = new Set();
-    root.querySelectorAll("p, li").forEach((element) => {
+    // Paragraphes : p, li, et les div « feuilles » (le chapitre généré écrit souvent ses paragraphes en div).
+    root.querySelectorAll("p, li, div").forEach((element) => {
+      if (element.tagName === "DIV" && element.querySelector("p, li, div, table, ul, ol, h1, h2, h3, h4, h5, h6")) return;
+      if (element.closest("table, [data-writing-block-pencils]")) return;
       const isNotice = document === "notice";
       const text = isNotice ? norm(element.textContent).replace(/\.$/, "") : norm(element.textContent);   // Notice : une puce se termine par un point ajouté à l'assemblage
       if (text.length < 30) return;
       const block = blocks.find((item) => (isNotice || !used.has(item.id)) && (isNotice ? [text, norm(element.textContent)].some((candidate) => norm(item.text) === candidate || norm(item.standardText) === candidate) : (norm(item.text) === text || norm(item.standardText) === text)));   // Notice : le même texte revient pour chaque ouvrage, chaque occurrence a son crayon
-      if (!block) return;
       const rect = element.getBoundingClientRect();
       if (rect.bottom < frame.top || rect.top > frame.bottom || rect.height === 0) return;
-      used.add(block.id);
-      found.push({ id: block.id, key: `${block.id}:${found.length}`, top: rect.top + 2, left: Math.min(rect.right + 6, window.innerWidth - 34) });
+      // Sans bloc exact : le crayon reste visible et ouvre le volet « Pourquoi ce paragraphe ? » (le serveur retrouve le bloc par proximité, ou dit qu'il n'y en a pas).
+      if (block) used.add(block.id);
+      found.push({ id: block ? block.id : null, text: block ? "" : element.innerText.trim(), key: `${block ? block.id : "passage"}:${found.length}`, top: rect.top + 2, left: Math.min(rect.right + 6, window.innerWidth - 34) });
     });
     setMarks(found);
   }, [blocks, rootRef, document]);
@@ -48,7 +51,7 @@ export function WritingBlockPencils({ rootRef, projectId, signature, document = 
     return () => { observer?.disconnect(); window.removeEventListener("scroll", schedule, true); window.removeEventListener("resize", schedule); window.clearTimeout(timer.current); };
   }, [schedule, signature, rootRef]);
   return <>
-    <div className="wb-pencil-layer" data-writing-block-pencils aria-hidden={false}>{marks.map((mark) => <button key={mark.key || mark.id} type="button" className="inline-pencil wb-pencil" data-writing-block-pencil={mark.id} title="Personnaliser ce texte pour mon agence" aria-label="Personnaliser ce texte pour mon agence" style={{ position: "fixed", top: mark.top, left: mark.left, zIndex: 30 }} onMouseDown={(event) => event.preventDefault()} onClick={() => { setOpenId(mark.id); window.dispatchEvent(new CustomEvent("calepin:writing-block", { detail: { id: mark.id } })); }}><Pencil size={14} /></button>)}</div>
+    <div className="wb-pencil-layer" data-writing-block-pencils aria-hidden={false}>{marks.map((mark) => <button key={mark.key || mark.id} type="button" className="inline-pencil wb-pencil" data-writing-block-pencil={mark.id || "passage"} title={mark.id ? "Personnaliser ce texte pour mon agence" : "Voir d’où vient ce paragraphe"} aria-label={mark.id ? "Personnaliser ce texte pour mon agence" : "Voir d’où vient ce paragraphe"} style={{ position: "fixed", top: mark.top, left: mark.left, zIndex: 30 }} onMouseDown={(event) => event.preventDefault()} onClick={() => { if (!mark.id) { window.dispatchEvent(new CustomEvent("calepin:passage-edit", { detail: { text: mark.text } })); return; } setOpenId(mark.id); window.dispatchEvent(new CustomEvent("calepin:writing-block", { detail: { id: mark.id } })); }}><Pencil size={14} /></button>)}</div>
     {openId && <WritingBlockDrawer blockId={openId} projectId={projectId} onClose={() => setOpenId(null)} />}
   </>;
 }
@@ -90,7 +93,7 @@ export function WritingBlockDrawer({ blockId, projectId, onClose }) {
   const requestClose = () => { if (dirty && !window.confirm("Des modifications n’ont pas été enregistrées.\nQuitter sans enregistrer ?")) return; onClose(); };
   const closeRef = useRef(requestClose); closeRef.current = requestClose;
   useEffect(() => { const onKey = (event) => { if (event.key === "Escape") closeRef.current(); }; document.addEventListener("keydown", onKey); return () => document.removeEventListener("keydown", onKey); }, []);
-  return <><div data-writing-block-backdrop aria-hidden="true" onClick={requestClose} style={{ position: "fixed", inset: 0, background: "rgba(20,30,25,.28)", zIndex: 59 }} /><aside className="inline-drawer" role="dialog" aria-label="Personnaliser ce bloc" data-writing-block-drawer style={{ position: "fixed", top: 0, right: 0, bottom: 0, width: "min(480px, 100vw)", boxSizing: "border-box", background: "var(--paper, #fff)", boxShadow: "-4px 0 24px rgba(0,0,0,.18)", padding: 16, overflowY: "auto", zIndex: 60, display: "grid", gap: 10, alignContent: "start" }}>
+  return <><div data-writing-block-backdrop aria-hidden="true" onClick={requestClose} style={{ position: "fixed", inset: 0, background: "rgba(20,30,25,.28)", zIndex: 59 }} /><aside className="inline-drawer" role="dialog" aria-label="Personnaliser ce bloc" data-writing-block-drawer style={{ position: "fixed", top: 0, right: 0, bottom: 0, width: "min(480px, 100vw)", boxSizing: "border-box", background: "var(--paper, #fff)", boxShadow: "-4px 0 24px rgba(0,0,0,.18)", padding: 16, overflowY: "auto", zIndex: 60, display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: 10, alignContent: "start" }}>
     <header style={{ position: "sticky", top: -16, background: "var(--paper, #fff)", margin: "-16px -16px 0", padding: "16px 16px 8px", zIndex: 2, display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 8 }}><div style={{ minWidth: 0 }}><small className="eyebrow">{readOnly ? "Voir le bloc" : "Modifier le bloc"}</small><h3 style={{ margin: "2px 0" }}>{block?.section || "Texte du CCTP"}</h3>{block && <span className={`canon-badge ${block.origin === "AGENCY" ? "agency" : ""}`} data-writing-block-origin style={{ fontSize: 11 }}>{block.origin === "AGENCY" ? "Version agence" : block.origin === "PROJECT" ? "Version projet" : "Standard Calepin"}</span>}
       {block && !readOnly && projectId && <span role="radiogroup" aria-label="Portée de la modification" data-writing-block-scope style={{ display: "inline-flex", gap: 4, marginLeft: 8 }}>{[["project", "Ce projet"], ["agency", "Mon agence"]].map(([value, label]) => <label key={value} className={scope === value ? "primary" : "secondary"} style={{ cursor: "pointer", padding: "2px 10px", borderRadius: 8, border: "1px solid #cfd9d4" }}><input type="radio" name="wb-scope" data-writing-block-scope-option={value} checked={scope === value} onChange={() => setScope(value)} style={{ display: "none" }} />{label}</label>)}</span>}</div>
       <button type="button" className="secondary" aria-label="Fermer" data-writing-block-drawer-close onClick={requestClose} style={{ flex: "0 0 auto", width: 34, height: 34, padding: 0, display: "grid", placeItems: "center" }}><X size={16} /></button></header>

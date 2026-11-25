@@ -117,7 +117,9 @@
 .template-section{font-size:15px;color:#315f51;border-bottom:1px solid #dce4df;padding-bottom:4px;margin-top:6px!important}
 .template-margin-preset{display:grid;gap:6px;font-weight:650;max-width:320px}
 .template-margin-preset select{min-height:42px;border:1px solid #cfdad4;border-radius:9px;padding:8px 10px}
-@media(min-width:1280px){
+/* La largeur utile dépend de la page (menus, volets), pas de l'écran : on se base sur la largeur réelle de la zone de travail. */
+.template-studio-layout{container-type:inline-size;container-name:tplstudio}
+@container tplstudio (min-width:1180px){
   .template-form{grid-template-columns:minmax(0,1fr) 440px;align-items:start}
   .template-form>*{grid-column:1}
   .template-form>.template-live-column{grid-column:2;grid-row:1 / span 40;position:sticky;top:12px;display:block}

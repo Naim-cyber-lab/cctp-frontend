@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { GenerationReport, MissingDataPrompt, reportMessage } from "../components/MissingDataPrompt";
 import {
   AlignCenter,
@@ -1514,6 +1515,12 @@ export function AssistantPage({
     document.addEventListener("selectionchange", update); window.addEventListener("scroll", update, true); window.addEventListener("resize", update);
     return () => { document.removeEventListener("selectionchange", update); window.removeEventListener("scroll", update, true); window.removeEventListener("resize", update); };
   }, []);
+  // Crayon permanent d'un paragraphe sans bloc exact : ouvre le même volet que le crayon de la sélection.
+  useEffect(() => {
+    const open = (event) => { const text = String(event.detail?.text || "").trim(); setInlinePassage(text || " "); setSelectionPencil(null); };
+    window.addEventListener("calepin:passage-edit", open);
+    return () => window.removeEventListener("calepin:passage-edit", open);
+  }, []);
   const personalizeSelection = () => {
     const live = window.getSelection(); if (live?.rangeCount && previewRef.current?.contains(live.getRangeAt(0).startContainer)) lastRange.current = live.getRangeAt(0).cloneRange();
     const node = lastRange.current?.startContainer, root = previewRef.current;
@@ -1812,6 +1819,8 @@ export function AssistantPage({
               <strong>{chapter.specialty}</strong>.
             </p>
           )}
+          {/* Fenêtres et volets : rendus hors de l'assistant, sinon ils disparaissent avec lui quand il est réduit (display:none). */}
+          {createPortal(<>
           {saveClause && (saveClause.text ? <ClauseEditor mode="create" initial={saveClause} canPublish={canPublishClause} onClose={() => setSaveClause(null)} onSaved={(mode, draft) => { setSaveClause(null); setClauseNotice(canPublishClause ? "Clause ajoutée à la bibliothèque agence." : "Clause proposée : un administrateur de la bibliothèque la validera."); setTimeout(() => setClauseNotice(""), 6000); }} />
             : <div className="confirm-backdrop" role="presentation" onMouseDown={() => setSaveClause(null)}><section className="estimate-documents" role="dialog" aria-modal="true" data-save-clause-empty><p>Sélectionnez d’abord un passage du chapitre, puis choisissez « Enregistrer la sélection comme clause agence ».</p><p className="price-modal-actions"><button type="button" className="primary" onClick={() => setSaveClause(null)}>Compris</button></p></section></div>)}
           {clauseNotice && <div className="price-message clause-notice" role="status" data-clause-notice>{clauseNotice}</div>}
@@ -1824,6 +1833,7 @@ export function AssistantPage({
           {inlinePassage !== null && typeof inlineBlock === "string" && <WritingBlockDrawer blockId={inlineBlock} projectId={projectId} onClose={() => setInlinePassage(null)} />}
           {inlinePassage !== null && inlineBlock === false && <InlinePersonalizationDrawer target={{ entityType: "cctp_passage", entityId: inlinePassage.length < 25 ? "Placez le curseur dans un paragraphe du CCTP avant de cliquer sur le crayon." : inlinePassage.slice(0, 3000), projectId }} onClose={() => setInlinePassage(null)} />}
           {clauseNode && <ClauseProvenance node={clauseNode} root={previewRef.current} onOpenLibrary={() => openLibraryFlushed("clauses")} onClose={() => setClauseNode(null)} />}
+          </>, document.body)}
           <input
             ref={picker}
             type="file"
