@@ -47,14 +47,18 @@ function QuestionForm({ sectionId: initialSection, projectId, types, initial, on
   const [label, setLabel] = useState(initial?.label || ""), [help, setHelp] = useState(initial?.help || ""), [type, setType] = useState(initial?.answerType || "short_text");
   const [options, setOptions] = useState((initial?.options || []).join("\n")), [required, setRequired] = useState(initial?.required || false), [allowUnknown, setAllowUnknown] = useState(initial?.allowUnknown ?? true);
   const [defaultValue, setDefaultValue] = useState(initial?.defaultValue || ""), [also, setAlso] = useState(true), [scope, setScope] = useState(projectId ? "project" : "agency"), [busy, setBusy] = useState(false), [error, setError] = useState("");
+  const [purpose, setPurpose] = useState("info");   // « info » : renseigne le contexte seulement · « rule » : règle et impacts définis dans la foulée
+  const canRule = RULE_TYPES.includes(type) && scope === "agency";
+  const wantsRule = !editing && purpose === "rule" && canRule;
   const body = { sectionId, label, help, answerType: type, options: options.split("\n").map((x) => x.trim()).filter(Boolean), required, allowUnknown, defaultValue, scope, cctpId: projectId || null, alsoThisProject: scope === "agency" && also };
   const save = async () => {
     setBusy(true); setError("");
-    try { const result = await apiFetch(editing ? `/feasibility-fields/custom-questions/${initial.id}` : "/feasibility-fields/custom-questions", { method: editing ? "PUT" : "POST", body: JSON.stringify(body) }); await reload(projectId); onDone(result.note, result.question); }
+    try { const result = await apiFetch(editing ? `/feasibility-fields/custom-questions/${initial.id}` : "/feasibility-fields/custom-questions", { method: editing ? "PUT" : "POST", body: JSON.stringify(body) }); await reload(projectId); onDone(result.note, result.question, wantsRule); }
     catch (reason) { setError(errorText(reason)); } finally { setBusy(false); }
   };
   return <section className="canon-card" data-custom-question-form style={{ display: "grid", gap: 8, border: "1px dashed #b9cfc2", borderRadius: 10, padding: 12 }}>
     <b>{editing ? "Modifier la question" : "Nouvelle question"}</b>
+    {!editing && <ol data-custom-question-steps style={{ display: "flex", gap: 14, listStyle: "none", padding: 0, margin: 0, fontSize: 13 }}><li><b>1. Question</b></li><li className="muted">{purpose === "rule" && canRule ? <b style={{ color: "inherit" }}>2. Règle et impacts</b> : "2. Règle et impacts (facultatif)"}</li></ol>}
     <label>Libellé<input data-custom-question-label maxLength={200} placeholder="Ex. Le site restera-t-il occupé pendant les travaux ?" value={label} onChange={(e) => setLabel(e.target.value)} /></label>
     <label>Description / aide <small className="muted">(facultative)</small><input data-custom-question-help maxLength={400} value={help} onChange={(e) => setHelp(e.target.value)} /></label>
     {editing && sections.length > 1 && <label>Section<select data-custom-question-section value={sectionId} onChange={(e) => setSectionId(e.target.value)}>{sections.map((s) => <option key={s.key} value={s.key}>{s.title}</option>)}</select></label>}
@@ -68,8 +72,13 @@ function QuestionForm({ sectionId: initialSection, projectId, types, initial, on
       {projectId && <label className="inline-check"><input type="radio" name="cq-scope" checked={scope === "project"} onChange={() => setScope("project")} /> Ce projet — cette modification ne concernera que ce projet</label>}
       <label className="inline-check"><input type="radio" name="cq-scope" checked={scope === "agency"} onChange={() => setScope("agency")} /> Mon agence — cette modification deviendra votre standard et sera utilisée sur les prochains projets</label>
       {scope === "agency" && projectId && <label className="inline-check" data-custom-question-also style={{ marginLeft: 22 }}><input type="checkbox" checked={also} onChange={(e) => setAlso(e.target.checked)} /> Appliquer aussi à ce projet</label>}</fieldset>}
+    {!editing && <fieldset data-custom-question-purpose style={{ border: "1px solid #dce5de", borderRadius: 8, padding: 8, margin: 0, display: "grid", gap: 4 }}><legend style={{ fontSize: 12 }}>À quoi sert cette question ?</legend>
+      <label className="inline-check"><input type="radio" name="cq-purpose" data-custom-question-purpose-info checked={purpose === "info" || !canRule} onChange={() => setPurpose("info")} /> Cette question sert uniquement à renseigner le contexte du projet</label>
+      <label className="inline-check" style={canRule ? undefined : { opacity: 0.6 }}><input type="radio" name="cq-purpose" data-custom-question-purpose-rule disabled={!canRule} checked={wantsRule} onChange={() => setPurpose("rule")} /> Selon la réponse, déclencher des conséquences : point à traiter, poste d’estimation, mention dans la Notice</label>
+      {!canRule && <small className="muted" data-custom-question-purpose-hint>{scope !== "agency" ? "Les règles se rattachent aux questions de l’agence : choisissez « Mon agence » dans Destination pour en définir une." : "Les règles se rattachent aux questions à choix, oui/non, nombre ou texte court : ce type de réponse reste une information de plus dans le questionnaire."}</small>}
+      {wantsRule && <small className="muted" data-custom-question-purpose-next>Après l’enregistrement, l’éditeur de règle s’ouvre aussitôt : « SI cette réponse… ALORS créer… », avec résumé et test sur ce projet.</small>}</fieldset>}
     {error && <div className="err" role="alert" data-custom-question-error>{error}</div>}
-    <div style={{ display: "flex", gap: 8, justifyContent: "flex-end" }}><button type="button" className="link-button" onClick={onCancel}>Annuler</button><button type="button" className="primary" data-custom-question-save disabled={busy || !label.trim()} onClick={save}>Enregistrer la question</button></div>
+    <div style={{ display: "flex", gap: 8, justifyContent: "flex-end" }}><button type="button" className="link-button" onClick={onCancel}>Annuler</button><button type="button" className="primary" data-custom-question-save disabled={busy || !label.trim()} onClick={save}>{wantsRule ? "Enregistrer et définir la règle" : "Enregistrer la question"}</button></div>
   </section>;
 }
 
@@ -143,7 +152,7 @@ export function CustomQuestions({ sectionId, projectId, editable }) {
         {nextStep.canRule && <button type="button" className="primary" data-custom-question-next-rule onClick={() => { const question = nextStep; setNextStep(null); openRule(question); }}>Ajouter une règle et un impact</button>}
         <button type="button" className="secondary" data-custom-question-next-info onClick={() => setNextStep(null)}>Cette question sert uniquement à renseigner le contexte</button></span>
       {!nextStep.canRule && <small className="muted">Les règles se rattachent aux questions de l’agence à choix, nombre ou texte court : cette question reste une information de plus dans le questionnaire.</small>}</section>}
-    {form?.id === "new" ? <QuestionForm sectionId={sectionId} projectId={projectId} types={data?.types || []} onDone={(note, created) => { setForm(null); setMessage(note); if (created) setNextStep({ id: created.id, label: created.label, canRule: created.scope === "agency" && RULE_TYPES.includes(created.answerType) }); }} onCancel={() => setForm(null)} />
+    {form?.id === "new" ? <QuestionForm sectionId={sectionId} projectId={projectId} types={data?.types || []} onDone={(note, created, wantsRule) => { setForm(null); setMessage(note); if (created && wantsRule) openRule(created); }} onCancel={() => setForm(null)} />
       : editable && data && <button type="button" className="secondary" data-custom-question-add onClick={() => { setMessage(""); setForm({ id: "new" }); }} style={{ justifySelf: "start" }}>+ Ajouter une question</button>}
   </div>;
 }
