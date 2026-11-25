@@ -1,10 +1,12 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { apiFetch } from "../api/client";
 import { reloadSectionConfig, useSectionConfig } from "./FeasibilitySections";
 import { FieldRuleEditor } from "./FeasibilityFieldRuleEditor";
 import { reloadOverrides } from "./FeasibilityFieldDrawer";
 
 const RULE_TYPES = ["yes_no", "yes_no_unknown", "single_choice", "dropdown", "multi_choice", "number", "amount_eur", "area_m2", "short_text", "long_text"];   // types utilisables comme condition d'une règle
+
+const DRAFT_KEY = "cq:draft", NUMBER_TYPES = ["number", "amount_eur", "area_m2"], TEXT_TYPES = ["short_text", "long_text"];   // champ provisoire de la question en cours de saisie (avant sa création)
 
 /** FEAS-CUSTOM-QUESTIONS-001 : questions ajoutées par l'agence (réutilisées dans tous ses projets) ou pour un seul projet, dans chaque section du cadrage.
  *  Elles n'ont aucun effet sur les règles tant qu'aucune règle ne s'y rattache : ce sont des informations de plus dans le questionnaire. */
@@ -51,14 +53,44 @@ function QuestionForm({ sectionId: initialSection, projectId, types, initial, on
   const canRule = RULE_TYPES.includes(type) && scope === "agency";
   const wantsRule = !editing && purpose === "rule" && canRule;
   const body = { sectionId, label, help, answerType: type, options: options.split("\n").map((x) => x.trim()).filter(Boolean), required, allowUnknown, defaultValue, scope, cctpId: projectId || null, alsoThisProject: scope === "agency" && also };
+  // Étape 2 « Règle et impacts » : saisie dans le même formulaire, SANS enregistrement intermédiaire. La question n'est créée qu'au moment où la règle est enregistrée
+  // (la règle est alors rattachée à la vraie question) ; tant que rien n'est enregistré, « Annuler » ne laisse aucune trace.
+  const [step, setStep] = useState(1), [rulesData, setRulesData] = useState(null), createdRef = useRef(null);
+  const create = async () => {
+    if (createdRef.current) return createdRef.current;
+    const result = await apiFetch("/feasibility-fields/custom-questions", { method: "POST", body: JSON.stringify(body) });
+    await reload(projectId); createdRef.current = result; return result;
+  };
   const save = async () => {
     setBusy(true); setError("");
-    try { const result = await apiFetch(editing ? `/feasibility-fields/custom-questions/${initial.id}` : "/feasibility-fields/custom-questions", { method: editing ? "PUT" : "POST", body: JSON.stringify(body) }); await reload(projectId); onDone(result.note, result.question, wantsRule); }
+    try { const result = editing ? await apiFetch(`/feasibility-fields/custom-questions/${initial.id}`, { method: "PUT", body: JSON.stringify(body) }) : await create(); if (editing) await reload(projectId); onDone(result.note, result.question, false); }
     catch (reason) { setError(errorText(reason)); } finally { setBusy(false); }
   };
+  const goRule = async () => {
+    setError("");
+    if (!label.trim()) { setError("Renseignez d’abord le libellé de la question."); return; }
+    if (CHOICE.includes(type) && body.options.length < 2) { setError("Indiquez au moins deux choix de réponse (un par ligne) pour pouvoir écrire la règle."); return; }
+    setBusy(true);
+    try { if (!rulesData) setRulesData(await apiFetch("/feasibility-rules")); setStep(2); } catch (reason) { setError(errorText(reason)); } finally { setBusy(false); }
+  };
+  const draftField = { key: DRAFT_KEY, label: label.trim() || "Nouvelle question", custom: true, kind: NUMBER_TYPES.includes(type) ? "number" : TEXT_TYPES.includes(type) ? "text" : type === "multi_choice" ? "multi" : "enum",
+    values: type === "yes_no" || type === "yes_no_unknown" ? [{ code: "TRUE", label: "Oui" }, { code: "FALSE", label: "Non" }, ...(type === "yes_no_unknown" ? [{ code: "UNKNOWN", label: "Non connu à ce stade" }] : [])] : CHOICE.includes(type) ? body.options.map((option) => ({ code: option, label: option })) : [] };
+  const draftRules = rulesData ? { ...rulesData, vocabulary: { ...rulesData.vocabulary, fields: [...rulesData.vocabulary.fields.filter((f) => f.key !== DRAFT_KEY), draftField] } } : null;
+  const createWithRule = async (rule) => {
+    const { question } = await create();
+    const rewrite = (key) => (key === DRAFT_KEY ? `cq:${question.id}` : key);
+    return { ...rule, conditions: { ...rule.conditions, children: rule.conditions.children.map((c) => ({ ...c, field: rewrite(c.field) })) } };
+  };
+  const finishRule = () => { const result = createdRef.current; onDone("Question et règle enregistrées. La règle est dans Bibliothèque › Faisabilité › Règles de faisabilité.", result?.question, false); };
   return <section className="canon-card" data-custom-question-form style={{ display: "grid", gap: 8, border: "1px dashed #b9cfc2", borderRadius: 10, padding: 12 }}>
     <b>{editing ? "Modifier la question" : "Nouvelle question"}</b>
-    {!editing && <ol data-custom-question-steps style={{ display: "flex", gap: 14, listStyle: "none", padding: 0, margin: 0, fontSize: 13 }}><li><b>1. Question</b></li><li className="muted">{purpose === "rule" && canRule ? <b style={{ color: "inherit" }}>2. Règle et impacts</b> : "2. Règle et impacts (facultatif)"}</li></ol>}
+    {!editing && <ol data-custom-question-steps style={{ display: "flex", gap: 14, listStyle: "none", padding: 0, margin: 0, fontSize: 13 }}>
+      <li>{step === 2 ? <button type="button" className="link-button" data-custom-question-step-1 onClick={() => setStep(1)}>← 1. Question</button> : <b>1. Question</b>}</li>
+      <li className={step === 2 ? undefined : "muted"}>{step === 2 || (purpose === "rule" && canRule) ? <b style={{ color: "inherit" }}>2. Règle et impacts</b> : "2. Règle et impacts (facultatif)"}</li></ol>}
+    {step === 2 && draftRules && <div data-custom-question-rule-step style={{ display: "grid", gap: 8 }}>
+      <small className="muted">Question : <b>« {label.trim()} »</b>. Rien n’est enregistré tant que vous n’avez pas enregistré la règle ci-dessous (ou « Enregistrer la question seule »).</small>
+      <FieldRuleEditor key={JSON.stringify([label, type, body.options])} fieldKey={DRAFT_KEY} code="" rulesData={draftRules} rule={null} beforeSave={createWithRule} onDone={finishRule} onCancel={() => setStep(1)} /></div>}
+    <div hidden={step === 2} style={{ display: step === 2 ? "none" : "grid", gap: 8 }}>
     <label>Libellé<input data-custom-question-label maxLength={200} placeholder="Ex. Le site restera-t-il occupé pendant les travaux ?" value={label} onChange={(e) => setLabel(e.target.value)} /></label>
     <label>Description / aide <small className="muted">(facultative)</small><input data-custom-question-help maxLength={400} value={help} onChange={(e) => setHelp(e.target.value)} /></label>
     {editing && sections.length > 1 && <label>Section<select data-custom-question-section value={sectionId} onChange={(e) => setSectionId(e.target.value)}>{sections.map((s) => <option key={s.key} value={s.key}>{s.title}</option>)}</select></label>}
@@ -76,9 +108,12 @@ function QuestionForm({ sectionId: initialSection, projectId, types, initial, on
       <label className="inline-check"><input type="radio" name="cq-purpose" data-custom-question-purpose-info checked={purpose === "info" || !canRule} onChange={() => setPurpose("info")} /> Cette question sert uniquement à renseigner le contexte du projet</label>
       <label className="inline-check" style={canRule ? undefined : { opacity: 0.6 }}><input type="radio" name="cq-purpose" data-custom-question-purpose-rule disabled={!canRule} checked={wantsRule} onChange={() => setPurpose("rule")} /> Selon la réponse, déclencher des conséquences : point à traiter, poste d’estimation, mention dans la Notice</label>
       {!canRule && <small className="muted" data-custom-question-purpose-hint>{scope !== "agency" ? "Les règles se rattachent aux questions de l’agence : choisissez « Mon agence » dans Destination pour en définir une." : "Les règles se rattachent aux questions à choix, oui/non, nombre ou texte court : ce type de réponse reste une information de plus dans le questionnaire."}</small>}
-      {wantsRule && <small className="muted" data-custom-question-purpose-next>Après l’enregistrement, l’éditeur de règle s’ouvre aussitôt : « SI cette réponse… ALORS créer… », avec résumé et test sur ce projet.</small>}</fieldset>}
+      {wantsRule && <small className="muted" data-custom-question-purpose-next>Le bouton « Suivant » ouvre l’étape 2 dans ce formulaire : « SI cette réponse… ALORS créer… ». La question et sa règle ne sont enregistrées qu’ensemble, à la fin.</small>}</fieldset>}
+    </div>
     {error && <div className="err" role="alert" data-custom-question-error>{error}</div>}
-    <div style={{ display: "flex", gap: 8, justifyContent: "flex-end" }}><button type="button" className="link-button" onClick={onCancel}>Annuler</button><button type="button" className="primary" data-custom-question-save disabled={busy || !label.trim()} onClick={save}>{wantsRule ? "Enregistrer et définir la règle" : "Enregistrer la question"}</button></div>
+    {step === 2
+      ? <div style={{ display: "flex", gap: 8, justifyContent: "flex-end", flexWrap: "wrap" }}><button type="button" className="link-button" onClick={onCancel}>Annuler</button><button type="button" className="secondary" data-custom-question-save-only disabled={busy} onClick={save}>Enregistrer la question seule</button></div>
+      : <div style={{ display: "flex", gap: 8, justifyContent: "flex-end" }}><button type="button" className="link-button" onClick={onCancel}>Annuler</button><button type="button" className="primary" data-custom-question-save data-custom-question-next-step={wantsRule ? "" : undefined} disabled={busy || !label.trim()} onClick={wantsRule ? goRule : save}>{wantsRule ? "Suivant : définir la règle" : "Enregistrer la question"}</button></div>}
   </section>;
 }
 

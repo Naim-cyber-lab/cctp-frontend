@@ -23,7 +23,12 @@ export function WritingBlockPencils({ rootRef, projectId, signature, document = 
   const compute = useCallback(() => {
     const root = rootRef.current;
     if (!root) { setMarks([]); return; }
-    const frame = root.getBoundingClientRect();
+    // Zone visible : le plus petit cadre défilant qui contient le chapitre (jamais la page entière), pour que les crayons ne passent pas sous/sur l'en-tête.
+    let scroller = root.parentElement;
+    const pageBody = window.document.body;
+    while (scroller && scroller !== pageBody) { const { overflowY } = window.getComputedStyle(scroller); if (/(auto|scroll)/.test(overflowY) && scroller.scrollHeight > scroller.clientHeight + 1) break; scroller = scroller.parentElement; }
+    const own = root.getBoundingClientRect(), box = scroller && scroller !== pageBody ? scroller.getBoundingClientRect() : { top: 0, bottom: window.innerHeight, right: window.innerWidth };
+    const frame = { top: Math.max(own.top, box.top, 0), bottom: Math.min(own.bottom, box.bottom, window.innerHeight) };
     const found = [], used = new Set();
     // Paragraphes : p, li, et les div « feuilles » (le chapitre généré écrit souvent ses paragraphes en div).
     root.querySelectorAll("p, li, div").forEach((element) => {
@@ -34,7 +39,7 @@ export function WritingBlockPencils({ rootRef, projectId, signature, document = 
       if (text.length < 30) return;
       const block = blocks.find((item) => (isNotice || !used.has(item.id)) && (isNotice ? [text, norm(element.textContent)].some((candidate) => norm(item.text) === candidate || norm(item.standardText) === candidate) : (norm(item.text) === text || norm(item.standardText) === text)));   // Notice : le même texte revient pour chaque ouvrage, chaque occurrence a son crayon
       const rect = element.getBoundingClientRect();
-      if (rect.bottom < frame.top || rect.top > frame.bottom || rect.height === 0) return;
+      if (rect.top < frame.top || rect.top + 34 > frame.bottom || rect.height === 0) return;   // le crayon (30 px + marge) doit tenir entièrement dans la zone visible
       // Sans bloc exact : le crayon reste visible et ouvre le volet « Pourquoi ce paragraphe ? » (le serveur retrouve le bloc par proximité, ou dit qu'il n'y en a pas).
       if (block) used.add(block.id);
       found.push({ id: block ? block.id : null, text: block ? "" : element.innerText.trim(), key: `${block ? block.id : "passage"}:${found.length}`, top: rect.top + 2, left: Math.min(rect.right + 6, window.innerWidth - 34) });
@@ -47,8 +52,11 @@ export function WritingBlockPencils({ rootRef, projectId, signature, document = 
     const root = rootRef.current;
     const observer = root && typeof MutationObserver !== "undefined" ? new MutationObserver(schedule) : null;
     observer?.observe(root, { childList: true, subtree: true, characterData: true });
-    window.addEventListener("scroll", schedule, true); window.addEventListener("resize", schedule);
-    return () => { observer?.disconnect(); window.removeEventListener("scroll", schedule, true); window.removeEventListener("resize", schedule); window.clearTimeout(timer.current); };
+    // Défilement : recalcul à chaque image (les crayons suivent leur paragraphe sans décalage) ; le reste est temporisé.
+    let frameId = 0;
+    const follow = () => { if (frameId) return; frameId = window.requestAnimationFrame(() => { frameId = 0; compute(); }); };
+    window.addEventListener("scroll", follow, true); window.addEventListener("resize", schedule);
+    return () => { observer?.disconnect(); window.removeEventListener("scroll", follow, true); window.removeEventListener("resize", schedule); window.clearTimeout(timer.current); if (frameId) window.cancelAnimationFrame(frameId); };
   }, [schedule, signature, rootRef]);
   return <>
     <div className="wb-pencil-layer" data-writing-block-pencils aria-hidden={false}>{marks.map((mark) => <button key={mark.key || mark.id} type="button" className="inline-pencil wb-pencil" data-writing-block-pencil={mark.id || "passage"} title={mark.id ? "Personnaliser ce texte pour mon agence" : "Voir d’où vient ce paragraphe"} aria-label={mark.id ? "Personnaliser ce texte pour mon agence" : "Voir d’où vient ce paragraphe"} style={{ position: "fixed", top: mark.top, left: mark.left, zIndex: 30 }} onMouseDown={(event) => event.preventDefault()} onClick={() => { if (!mark.id) { window.dispatchEvent(new CustomEvent("calepin:passage-edit", { detail: { text: mark.text } })); return; } setOpenId(mark.id); window.dispatchEvent(new CustomEvent("calepin:writing-block", { detail: { id: mark.id } })); }}><Pencil size={14} /></button>)}</div>

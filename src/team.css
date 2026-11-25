@@ -139,3 +139,8 @@
 .template-origin-card select,.template-origin-card button{width:100%;box-sizing:border-box}
 .template-origin-card button{min-height:38px}
 .document-template-studio .studio-actions{position:sticky;bottom:0;z-index:5;background:#fff;border-top:1px solid #dce3de;padding:10px 0;display:flex;gap:8px;flex-wrap:wrap}
+
+.questionnaire-import-test>div{grid-template-columns:minmax(0,1fr);min-width:0}
+.questionnaire-import-test select{width:100%;max-width:100%;min-width:0;box-sizing:border-box;padding:10px 12px;border:1px solid #cfd9d3;border-radius:10px;background:#fff;font:inherit;color:inherit;text-overflow:ellipsis}
+.questionnaire-import-test button{justify-self:start}
+.questionnaire-import-test pre{min-width:0;max-width:100%;overflow:auto;box-sizing:border-box}

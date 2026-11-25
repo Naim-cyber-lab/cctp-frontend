@@ -24,7 +24,8 @@ const errorText = (error) => error?.detail?.message || error?.message || "Une er
 /** La règle tient-elle dans cet éditeur ? (mode « ajouter » qui s'appuie sur ce champ) : les règles qui remplacent ou désactivent une règle du Standard restent dans la Bibliothèque. */
 export const editableHere = (rule, fieldKey) => rule.mode === "ADD" && rule.status !== "ARCHIVED" && (rule.conditions?.children || []).some((child) => child.field === fieldKey);
 
-export function FieldRuleEditor({ fieldKey, code, rulesData, rule, onDone, onCancel }) {
+/** `beforeSave` (facultatif) : appelé avec le corps de la règle juste avant l'enregistrement ; il peut créer ce dont la règle dépend (ex. la question en cours de saisie) et renvoyer le corps corrigé. */
+export function FieldRuleEditor({ fieldKey, code, rulesData, rule, onDone, onCancel, beforeSave }) {
   const fields = rulesData.vocabulary.fields;
   const field = fields.find((f) => f.key === fieldKey);
   const initial = useMemo(() => rule
@@ -45,8 +46,9 @@ export function FieldRuleEditor({ fieldKey, code, rulesData, rule, onDone, onCan
     setBusy(true); setError(""); setNote("");
     try {
       if (!draft.conds.length || draft.conds.some((c) => !filled(c))) throw { message: "Chaque condition doit avoir au moins une réponse, un nombre ou un texte renseigné." };
-      const body = payload();
+      let body = payload();
       if (!body.actions.length && !body.notice_wording) throw { message: "Ajoutez au moins une conséquence : point à traiter, poste d’estimation ou mention dans la Notice." };
+      if (beforeSave) body = await beforeSave(body);
       const saved = await apiFetch("/feasibility-rules", { method: "PUT", body: JSON.stringify(body) });
       if (publish) await apiFetch(`/feasibility-rules/${saved.rule_key}/publish`, { method: "POST", body: JSON.stringify({ propose_existing: false }) });
       setDraft({ ...draft, rule_key: saved.rule_key }); setNote(publish ? "Règle publiée pour les nouveaux projets de l’agence. Elle apparaît aussi dans Bibliothèque › Faisabilité › Règles de faisabilité." : "Brouillon enregistré (il n’est appliqué à aucun projet tant qu’il n’est pas publié).");
