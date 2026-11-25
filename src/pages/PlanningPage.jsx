@@ -417,6 +417,7 @@ export function PlanningPage({ project, onNavigate }) {
               <div className="pln-track">{groupSpan(row, rows, startOffset, finishOffset) && <div className="pln-summary-bar" data-planning-summary={row.row_id} style={{ left: groupSpan(row, rows, startOffset, finishOffset)[0] * DAY_WIDTH, width: (groupSpan(row, rows, startOffset, finishOffset)[1] - groupSpan(row, rows, startOffset, finishOffset)[0] + 1) * DAY_WIDTH }} />}</div></div>
             : <GanttRow key={row.row_id} row={row} number={numberOf[row.task_id]} gridWidth={GRID_W} template={gridTemplate} showCols={showCols} dayWidth={DAY_WIDTH} dated={dated} cal={cal} predecessors={predecessorText(row.task_id)} onPredecessors={(text) => commitPredecessors(row, text)}
                 onDuration={(days) => sendEvent({ event_type: "TASK_RESIZE", target_id: row.task_id, payload: { days } }, `Durée de « ${row.label} » modifiée (prévu, pas réalisé).`)}
+                onFinish={(date) => sendEvent({ event_type: "TASK_SET_FINISH", target_id: row.task_id, payload: { date } }, "Date de fin saisie : la durée de la tâche est recalculée (début et durée restent liés).")}
                 onStart={(date) => (date ? sendEvent({ event_type: "PIN_START", target_id: row.task_id, payload: { date } }, "Date de début imposée : la tâche ne sera plus déplacée automatiquement.") : sendEvent({ event_type: "UNPIN_START", target_id: row.task_id, payload: {} }))}
                 onDelete={() => { const used = (plan?.dependencies || []).filter((l) => l.predecessor_task_id === row.task_id || l.successor_task_id === row.task_id).length; if (!window.confirm(`Supprimer cette tâche du planning ?\n\nCette action supprimera uniquement la tâche du planning.${used ? `\n\nCette tâche est utilisée dans ${used} dépendance${used > 1 ? "s" : ""}. Sa suppression supprimera également ${used > 1 ? "ces liens" : "ce lien"} de dépendance.` : ""}`)) return; if (selected === row.task_id) setSelected(null); sendEvent({ event_type: "TASK_REMOVE", target_id: row.task_id, payload: {} }, `Tâche « ${row.label} » supprimée du planning.`); }}
                 onOpenDetails={() => { setSelected(row.task_id); setDetailsOpen(true); window.setTimeout(() => document.querySelector("[data-planning-detail]")?.scrollIntoView({ behavior: "smooth", block: "start" }), 80); }}
@@ -511,7 +512,7 @@ function AxisHeader({ axis, cal, zoom, dayWidth }) {
   return <div className="pln-axis-days pln-axis-2" data-planning-axis data-planning-axis-zoom={zoom}><div className="pln-axis-row" data-planning-axis-top>{top}</div><div className="pln-axis-row" data-planning-axis-bottom>{bottom}</div></div>;
 }
 
-function GanttRow({ onDelete = () => {}, onSaveTemplate, row, number, gridWidth, template, showCols, flash, dropMark, onDragStart, onReorder, dayWidth, dated, cal, predecessors, onPredecessors, onDuration, onStart, onOpenDetails, start, finish, horizon, offDays, workdaysTo, selected, onSelect, onResize, onMove, busy }) {
+function GanttRow({ onDelete = () => {}, onSaveTemplate, row, number, gridWidth, template, showCols, flash, dropMark, onDragStart, onReorder, dayWidth, dated, cal, predecessors, onPredecessors, onDuration, onStart, onFinish, onOpenDetails, start, finish, horizon, offDays, workdaysTo, selected, onSelect, onResize, onMove, busy }) {
   const DAY_WIDTH = dayWidth;
   const [drag, setDrag] = useState(null);
   const ref = useRef(null);
@@ -538,7 +539,8 @@ function GanttRow({ onDelete = () => {}, onSaveTemplate, row, number, gridWidth,
   const extra = drag?.mode === "resize" ? drag.delta : 0;
   const sourceKey = row.source_type === "MANUAL" && row.source_layer === "TASK_LIBRARY" ? "LIBRARY" : row.source_type || "CCTP";
   const commitDuration = (text) => { const days = parseDuration(text); if (days === null) return; if (days !== duration) onDuration(days); };
-  const commitFinish = (iso) => { if (!iso || !row.start || iso < row.start) return; const days = cal.workdays(row.start, iso); if (days >= 1 && days !== duration) onDuration(days); };
+  // La fin saisie est convertie en durée par le serveur (calendrier du projet) ; une fin avant le début est refusée avec un message, jamais ignorée en silence.
+  const commitFinish = (iso) => { if (!iso || !row.start || iso === row.finish) return; onFinish(iso); };
   return <div className={`pln-row ${selected ? "selected" : ""} ${dropMark ? `drop-${dropMark}` : ""}`} data-planning-row={row.task_id} data-status={row.schedule_status} onClick={onSelect} onDoubleClick={onOpenDetails} style={{ width: gridWidth + horizon * DAY_WIDTH, gridTemplateColumns: `${gridWidth}px 1fr` }}>
     <div className="pln-label pln-grid-cells" style={{ width: gridWidth, gridTemplateColumns: template }}>
       <span className="pln-c-num" data-planning-number>{number}</span>
