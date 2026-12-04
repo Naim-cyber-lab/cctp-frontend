@@ -78,6 +78,7 @@ export function FeasibilityFieldDrawer({ fieldKey, definition, code = "", option
     return { standard, agency, points, components, notice };
   }, [data, fieldKey]);
   const plural = (n, one, many) => `${n} ${n > 1 ? many : one}`;
+  const pick = (n, one, many) => (n > 1 ? many : one);   // résumé d'impact : les libellés portent déjà le nombre, ne pas le préfixer une seconde fois
   const componentLabel = (id) => data?.vocabulary?.components?.find((c) => c.id === id)?.label || id;
   /** Impacts affichés comme objets explicites : ceux des règles de l'agence (modifiables ici) et ceux du Standard (lecture seule). */
   const impacts = useMemo(() => [
@@ -138,7 +139,7 @@ export function FeasibilityFieldDrawer({ fieldKey, definition, code = "", option
             <small className="muted">Ces usages sont déjà actifs dans Calepin : ils ne passent pas par une règle personnalisable.</small></section>}
           {!impacts.length && !(overrides?.usages?.[fieldKey] || []).length && <p className="muted" data-feas-no-known-usage style={{ margin: 0 }}>Aucun usage connu pour cette réponse : elle renseigne le contexte du projet. Vous pouvez lui ajouter un impact avec une règle.</p>}
           <button type="button" className="secondary" data-feas-impact-add onClick={() => { setTab("rules"); setEditing({ rule: null }); }} style={{ justifySelf: "start" }}>+ Ajouter un impact</button>
-          <p data-feas-impact-summary style={{ margin: 0, fontSize: 13, background: "#eef5f0", borderRadius: 8, padding: "6px 10px" }}><b>Résumé :</b> pour ce champ, Calepin {[plural(rules.points, "crée 1 point à traiter", `crée ${rules.points} points à traiter`), plural(rules.components, "ajoute 1 poste d’estimation", `ajoute ${rules.components} postes d’estimation`), plural(rules.notice, "ajoute 1 bloc dans la Notice", `ajoute ${rules.notice} blocs dans la Notice`)].filter((_, index) => [rules.points, rules.components, rules.notice][index] > 0).join(", ") || "ne déclenche rien"}. Les projets existants restent inchangés.</p></>}</div>}
+          <p data-feas-impact-summary style={{ margin: 0, fontSize: 13, background: "#eef5f0", borderRadius: 8, padding: "6px 10px" }}><b>Résumé :</b> pour ce champ, Calepin {[pick(rules.points, "crée 1 point à traiter", `crée ${rules.points} points à traiter`), pick(rules.components, "ajoute 1 poste d’estimation", `ajoute ${rules.components} postes d’estimation`), pick(rules.notice, "ajoute 1 bloc dans la Notice", `ajoute ${rules.notice} blocs dans la Notice`)].filter((_, index) => [rules.points, rules.components, rules.notice][index] > 0).join(", ") || "ne déclenche rien"}. Les projets existants restent inchangés.</p></>}</div>}
     </div>
     <footer style={{ display: "flex", gap: 8, justifyContent: "flex-end", alignItems: "center", flexWrap: "wrap", borderTop: "1px solid #eef0ec", paddingTop: 8 }}>{note && <small data-feas-field-note style={{ marginRight: "auto" }}>{note}</small>}{saved && savedScope === scope && <button type="button" className="secondary" data-feas-field-restore disabled={busy} onClick={restore}>Revenir au Standard</button>}{dirty && <button type="button" className="primary" data-feas-field-save disabled={busy} onClick={save}>Enregistrer pour l'agence</button>}<button type="button" className="link-button" data-feas-field-cancel onClick={onClose}>Fermer</button></footer>
   </aside>;
