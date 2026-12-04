@@ -595,3 +595,9 @@ tr.line-highlight td { outline: 2px solid #f59e0b; background: #fef3c7 !importan
 .dpgf-post-option:hover,.dpgf-post-option[data-selected="true"]{background:rgba(37,99,235,.1)}
 
 .inline-drawer select,.inline-drawer input[type=search],.inline-drawer textarea{max-width:100%;box-sizing:border-box;width:100%}.inline-drawer .inline-check{min-width:0}
+
+/* CCTP-GENERATED-TEXT-01 : texte généré depuis le questionnaire (pas de crayon éditorial) */
+.wb-pencil.wb-source { color: #256b45; background: #f1f7f3; border-color: #cfe0d5; }
+.wb-source-popover { width: 300px; max-width: calc(100vw - 24px); display: grid; gap: 8px; padding: 12px; background: #fff; border: 1px solid #dce3de; border-radius: 12px; box-shadow: 0 16px 40px #10261e38; font-size: 13px; }
+.wb-source-popover small { color: #5b6862; line-height: 1.4; }
+.wb-source-popover .secondary { text-align: left; white-space: normal; }

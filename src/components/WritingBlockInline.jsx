@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Pencil, X } from "lucide-react";
+import { ClipboardList, Pencil, X } from "lucide-react";
 import { getOrganization, getQuestionnaireCatalog, setProjectWritingBlock, getWritingBlocks, previewWritingBlockOverride, publishWritingBlockOverride, restoreWritingBlock, saveWritingBlockOverride } from "../api/client";
 import { useWorkspaces } from "../hooks/useWorkspaces";
 import { openLibraryAt } from "./InlinePersonalization";
@@ -16,9 +16,19 @@ const MODES = [["REPLACE", "Remplacer le texte Standard"], ["COMPLETE", "Ajouter
 
 /** CCTP-INLINE-WRITING-BLOCK-PERSONALIZATION-V1 : un crayon discret à côté de chaque paragraphe du CCTP qui provient d'un bloc de rédaction traçable.
  *  Le bloc est retrouvé par correspondance EXACTE du texte avec le catalogue (jamais par similarité) ; les crayons sont dessinés dans une couche à part : ils ne sont jamais écrits dans le HTML du chapitre. */
-export function WritingBlockPencils({ rootRef, projectId, signature, document = "cctp" }) {
+export function WritingBlockPencils({ rootRef, projectId, signature, document = "cctp", onEditSource }) {
   const [blocks, setBlocks] = useState([]), [marks, setMarks] = useState([]), [openId, setOpenId] = useState(null);
-  useEffect(() => { let live = true; getWritingBlocks({ document }).then((result) => { if (live) setBlocks((result.blocks || []).filter((block) => block.editable && norm(block.standardText || block.text).length >= 30)); }).catch(() => {}); return () => { live = false; }; }, [document]);
+  // CCTP-GENERATED-TEXT-01 : gabarits dont les variables viennent du questionnaire (le serveur donne variable -> question) ; un paragraphe qui en est issu n'est pas éditable ici.
+  const [generated, setGenerated] = useState([]), [labels, setLabels] = useState({}), [sourceOpen, setSourceOpen] = useState(null);
+  useEffect(() => { let live = true; getWritingBlocks({ document }).then((result) => {
+    if (!live) return;
+    setBlocks((result.blocks || []).filter((block) => block.editable && norm(block.standardText || block.text).length >= 30));
+    setGenerated((result.blocks || []).filter((block) => block.kind === "template" && Object.keys(block.variableSources || {}).length).map((block) => {
+      const parts = norm(toPlain(block.standardText || block.text)).split(/\{[A-Za-z_]\w*\}/).map((part) => part.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+      return { id: block.id, re: new RegExp(`^${parts.join("(.+?)")}$`), questions: [...new Set(Object.values(block.variableSources))] };
+    }));
+  }).catch(() => {}); return () => { live = false; }; }, [document]);
+  useEffect(() => { if (!generated.length) return; getQuestionnaireCatalog().then((catalog) => setLabels(Object.fromEntries((catalog.questions || []).map((q) => [q.id, q.label])))).catch(() => {}); }, [generated.length]);
   const timer = useRef(null);
   const compute = useCallback(() => {
     const root = rootRef.current;
@@ -39,13 +49,16 @@ export function WritingBlockPencils({ rootRef, projectId, signature, document = 
       if (text.length < 30) return;
       const block = blocks.find((item) => (isNotice || !used.has(item.id)) && (isNotice ? [text, norm(element.textContent)].some((candidate) => norm(item.text) === candidate || norm(item.standardText) === candidate) : (norm(item.text) === text || norm(item.standardText) === text)));   // Notice : le même texte revient pour chaque ouvrage, chaque occurrence a son crayon
       const rect = element.getBoundingClientRect();
+      const fromQuestionnaire = generated.find((item) => item.re.test(norm(element.textContent)));
+      if (fromQuestionnaire && !(rect.top < frame.top || rect.top + 34 > frame.bottom || rect.height === 0)) { found.push({ id: null, source: fromQuestionnaire.questions, key: `source:${fromQuestionnaire.id}:${found.length}`, top: rect.top + 2, left: Math.min(rect.right + 6, window.innerWidth - 34) }); return; }
+      if (fromQuestionnaire) return;
       if (rect.top < frame.top || rect.top + 34 > frame.bottom || rect.height === 0) return;   // le crayon (30 px + marge) doit tenir entièrement dans la zone visible
       // Sans bloc exact : le crayon reste visible et ouvre le volet « Pourquoi ce paragraphe ? » (le serveur retrouve le bloc par proximité, ou dit qu'il n'y en a pas).
       if (block) used.add(block.id);
       found.push({ id: block ? block.id : null, text: block ? "" : element.innerText.trim(), key: `${block ? block.id : "passage"}:${found.length}`, top: rect.top + 2, left: Math.min(rect.right + 6, window.innerWidth - 34) });
     });
     setMarks(found);
-  }, [blocks, rootRef, document]);
+  }, [blocks, generated, rootRef, document]);
   const schedule = useCallback(() => { window.clearTimeout(timer.current); timer.current = window.setTimeout(compute, 250); }, [compute]);
   useEffect(() => {
     schedule();
@@ -59,7 +72,12 @@ export function WritingBlockPencils({ rootRef, projectId, signature, document = 
     return () => { observer?.disconnect(); window.removeEventListener("scroll", follow, true); window.removeEventListener("resize", schedule); window.clearTimeout(timer.current); if (frameId) window.cancelAnimationFrame(frameId); };
   }, [schedule, signature, rootRef]);
   return <>
-    <div className="wb-pencil-layer" data-writing-block-pencils aria-hidden={false}>{marks.map((mark) => <button key={mark.key || mark.id} type="button" className="inline-pencil wb-pencil" data-writing-block-pencil={mark.id || "passage"} title={mark.id ? "Personnaliser ce texte pour mon agence" : "Voir d’où vient ce paragraphe"} aria-label={mark.id ? "Personnaliser ce texte pour mon agence" : "Voir d’où vient ce paragraphe"} style={{ position: "fixed", top: mark.top, left: mark.left, zIndex: 30 }} onMouseDown={(event) => event.preventDefault()} onClick={() => { if (!mark.id) { window.dispatchEvent(new CustomEvent("calepin:passage-edit", { detail: { text: mark.text } })); return; } setOpenId(mark.id); window.dispatchEvent(new CustomEvent("calepin:writing-block", { detail: { id: mark.id } })); }}><Pencil size={14} /></button>)}</div>
+    <div className="wb-pencil-layer" data-writing-block-pencils aria-hidden={false}>{marks.map((mark) => mark.source ? <button key={mark.key} type="button" className="inline-pencil wb-pencil wb-source" data-writing-block-source={mark.source.join(",")} title={`Généré depuis le questionnaire — ${mark.source.map((id) => labels[id] || id).join(" · ")}`} aria-label="Généré depuis le questionnaire : voir les réponses sources" style={{ position: "fixed", top: mark.top, left: mark.left, zIndex: 30 }} onMouseDown={(event) => event.preventDefault()} onClick={() => setSourceOpen(sourceOpen?.key === mark.key ? null : mark)}><ClipboardList size={14} /></button> : <button key={mark.key || mark.id} type="button" className="inline-pencil wb-pencil" data-writing-block-pencil={mark.id || "passage"} title={mark.id ? "Personnaliser ce texte pour mon agence" : "Voir d’où vient ce paragraphe"} aria-label={mark.id ? "Personnaliser ce texte pour mon agence" : "Voir d’où vient ce paragraphe"} style={{ position: "fixed", top: mark.top, left: mark.left, zIndex: 30 }} onMouseDown={(event) => event.preventDefault()} onClick={() => { if (!mark.id) { window.dispatchEvent(new CustomEvent("calepin:passage-edit", { detail: { text: mark.text } })); return; } setOpenId(mark.id); window.dispatchEvent(new CustomEvent("calepin:writing-block", { detail: { id: mark.id } })); }}><Pencil size={14} /></button>)}</div>
+    {sourceOpen && <div className="wb-source-popover" data-writing-block-source-popover role="dialog" aria-label="Texte généré depuis le questionnaire" style={{ position: "fixed", top: Math.min(sourceOpen.top + 34, window.innerHeight - 190), left: Math.max(12, Math.min(sourceOpen.left - 290, window.innerWidth - 310)), zIndex: 40 }}>
+      <b>Généré depuis le questionnaire</b>
+      <small>Ce texte se calcule à partir de vos réponses : pour le changer, modifiez la réponse source, le CCTP sera recalculé.</small>
+      {sourceOpen.source.map((id) => <button key={id} type="button" className="secondary" data-writing-block-source-edit={id} onClick={() => { setSourceOpen(null); onEditSource?.(id); }}>Modifier la réponse source : {labels[id] || id}</button>)}
+      <button type="button" className="link-button" onClick={() => setSourceOpen(null)}>Fermer</button></div>}
     {openId && <WritingBlockDrawer blockId={openId} projectId={projectId} onClose={() => setOpenId(null)} />}
   </>;
 }

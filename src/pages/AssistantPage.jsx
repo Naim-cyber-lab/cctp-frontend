@@ -2289,7 +2289,7 @@ export function AssistantPage({
                 }
               />
               {selectionPencil && <span data-cctp-selection-pencil style={{ position: "fixed", top: selectionPencil.top, left: selectionPencil.left, zIndex: 40 }} onMouseDown={(event) => event.preventDefault()}><InlinePersonalizationTrigger label="Modifier ce passage" onOpen={personalizeSelection} /></span>}
-              {!loading && <WritingBlockPencils rootRef={previewRef} projectId={projectId} signature={`${chapter?.id}:${contentMode}`} document={contentMode === "notice" ? "notice" : "cctp"} />}
+              {!loading && <WritingBlockPencils rootRef={previewRef} projectId={projectId} onEditSource={(questionId) => { setFocusQuestion({ questionId, at: Date.now() }); openQuestionnaire(); }}signature={`${chapter?.id}:${contentMode}`} document={contentMode === "notice" ? "notice" : "cctp"} />}
               </>
             ) : emptyStart ? (
               <div className="chapter-start">
