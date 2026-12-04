@@ -97,3 +97,8 @@
 .notice-savestate { font-size: 13px; color: #5b6b62; }
 .notice-savestate[data-notice-save-state="saved"] { color: #3d6b50; }
 .notice-savestate[data-notice-save-state="error"] { color: #b3402a; }
+
+/* SG05I9g0 : le crayon ne s'étire plus sur toute la largeur du champ (il était un enfant de la grille du label) ; il se place à droite du libellé et seul lui réagit au survol */
+.canon-card label { position: relative; }
+.canon-card label > .inline-pencil { position: absolute; top: -4px; right: 0; width: auto; justify-self: auto; line-height: 0; }
+.canon-card label > .inline-pencil:hover, .canon-card label > .inline-pencil:focus-visible { background: #eef3ef; border-color: #cfd9d4; box-shadow: 0 0 0 2px #cfe0d5; }

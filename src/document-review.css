@@ -187,3 +187,6 @@
 .dr-modules button > span { position: static; top: auto; right: auto; margin-left: 2px; padding: 1px 7px; border-radius: 999px; background: rgb(23 63 52 / 10%); min-width: 0; }
 .dr-modules button.active > span { background: rgb(255 255 255 / 22%); }
 .dr-modules button > span:empty { display: none; }
+
+.dr-stale { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.dr-stale .dr-stale-rerun { flex: 0 0 auto; }
