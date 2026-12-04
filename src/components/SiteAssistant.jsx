@@ -106,7 +106,7 @@ export function SiteAssistant({ project, view, chapterId = null, onNavigate, onR
   const [lastLot, setLastLot] = useState(null); // dernier lot ajouté ou ouvert : « ok rentre dans ce lot » sait de quel lot on parle
   const [slow, setSlow] = useState(false);
   const [skill, setSkill] = useState(null); // profil de la page (actions instantanées, suggestions) : fourni par le serveur à chaque changement de page
-  const historyKey = project?.id || "global";
+  const historyKey = "thread";   // un seul fil de conversation : naviguer change le contexte, pas la conversation
   const loadedHistory = useRef("");
   const scene = useMemo(() => sceneOf(view, project, chapterId), [view, project?.id, project?.name, project?.selected, chapterId]);
   const sceneRef = useRef(scene);
@@ -136,8 +136,7 @@ export function SiteAssistant({ project, view, chapterId = null, onNavigate, onR
     if (!open || loadedHistory.current === historyKey) return undefined;
     let cancelled = false;
     loadedHistory.current = historyKey;
-    const query = project?.id ? `?project_id=${encodeURIComponent(project.id)}` : "";
-    apiFetch(`/assistant/site/history${query}`).then((data) => {
+    apiFetch(`/assistant/site/history`).then((data) => {
       if (cancelled) return;
       setMessages((data.messages || []).map((item) => ({
         role: item.role, content: item.content, persisted: true,
@@ -145,7 +144,7 @@ export function SiteAssistant({ project, view, chapterId = null, onNavigate, onR
       })));
     }).catch(() => { /* la conversation reste utilisable même si l'historique est indisponible */ });
     return () => { cancelled = true; };
-  }, [open, historyKey, project?.id]);
+  }, [open, historyKey]);
 
   // après une navigation exécutée directement : on attend que la page ait changé, puis l'assistant le confirme et redonne la main (« Page ouverte comme souhaité… »)
   const announceArrival = (forceMoved = false, needsProject = false) => {
