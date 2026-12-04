@@ -97,7 +97,7 @@ function SaveReferenceModal({ line, devis, onClose }) {
 }
 
 /** Fiche d'une ligne : d'où elle vient (ouvrage, questions, gabarit DPGF) et d'où viennent ses unité, quantité et prix : rien n'apparaît sans origine. */
-function LineOrigin({ line }) {
+function LineOrigin({ line, onOpenWork }) {
   const unitSource = line.unitSource === "MANUAL" ? "choisie par vous" : line.unitSource === "AGENCY_STANDARD" ? "standard de l'agence" : "règle DPGF du gabarit";
   const qty = line.quantity?.value;
   const priceSource = line.unitPriceInfo?.source || "NONE";
@@ -108,7 +108,12 @@ function LineOrigin({ line }) {
         <dt>Ouvrage</dt><dd>{line.workLabel || line.workId}</dd>
         <dt>Créée depuis</dt><dd>{(line.sources || []).length ? (line.sources || []).map((item) => <span key={item.id} className="src"><b>{item.id}</b> — {item.label}{item.answer ? <> · Réponse : <mark>{item.answer}</mark></> : null}</span>) : line.reason}</dd>
         <dt>Chiffrage</dt><dd data-line-treatment>{({ CREATE_MAIN_LINE: "Ligne séparée dans la DPGF", CREATE_ACCESSORY_LINE: "Ligne séparée dans la DPGF", CREATE_PLUS_VALUE: "Plus-value", CREATE_OPTION_LINE: "Option", CREATE_ADMIN_LINE: "Ligne administrative", INCLUDE_IN_MAIN: "Incluse dans l’ouvrage principal" })[line.economicTreatment] || ({ MAIN: "Ouvrage principal", PLUS_VALUE: "Plus-value", OPTION: "Option" })[line.lineType] || "Ligne séparée dans la DPGF"}{line.parentStableKey && <small className="muted"> · rattachée à l’ouvrage principal</small>}</dd>
+        {line.trace?.generationRuleId && <><dt>Règle DPGF</dt><dd data-line-rule>{line.trace.generationRuleId}</dd></>}
       </dl>
+      {onOpenWork && (line.workId || line.sourceQuestionIds?.[0]) && <p className="line-origin-links" data-line-links>
+        {line.sourceQuestionIds?.[0] && <button type="button" className="link-button" data-line-link-question onClick={() => onOpenWork({ workId: line.workId, questionId: line.sourceQuestionIds[0] })}>Voir la question source</button>}
+        {line.workId && <button type="button" className="link-button" data-line-link-work onClick={() => onOpenWork({ workId: line.workId })}>Voir l’ouvrage</button>}
+      </p>}
       <details data-line-technical><summary className="muted">Détails techniques</summary>
         <dl>
           <dt>Type</dt><dd>{TYPE_LABEL[line.lineType]}</dd>
@@ -337,7 +342,7 @@ export function LotTable({ devis, lotId, engine, editable, onOpenWork, filter = 
   }
   const colSpan = 9;
   return <div className="devis-table-wrap" data-devis-platrerie={engine ? "" : undefined}>
-    {inlineFor && <InlinePersonalizationDrawer target={{ entityType: "dpgf_line", entityId: inlineFor, projectId: devis.cctpId }} onClose={() => setInlineFor(null)} onViewCctp={() => { const line = data.lines.find((l) => l.stableKey === inlineFor); setInlineFor(null); onOpenWork?.({ workId: line?.workId, questionId: line?.sourceQuestionIds?.[0] }); }} />}
+    {inlineFor && <InlinePersonalizationDrawer target={{ entityType: "dpgf_line", entityId: inlineFor, projectId: devis.cctpId }} onClose={() => setInlineFor(null)} onViewWhy={() => { const key = inlineFor; setInlineFor(null); setExplain(key); }} onViewCctp={() => { const line = data.lines.find((l) => l.stableKey === inlineFor); setInlineFor(null); onOpenWork?.({ workId: line?.workId, questionId: line?.sourceQuestionIds?.[0] }); }} />}
     <table className="devis-table">
       <Columns />
       <thead><tr>
@@ -372,7 +377,7 @@ export function LotTable({ devis, lotId, engine, editable, onOpenWork, filter = 
             </tr>;
             const extra = [];
             if (line.status === "TECHNIQUE_MODIFIE") extra.push(<tr key={`${line.stableKey}-warn`} className="devis-note warn" data-devis-changed><td colSpan={colSpan}><CircleAlert size={14} /> La prescription technique a changé depuis le dernier prix. Vérifiez ou recalculez le prix.{editable && <button type="button" data-devis-ack onClick={() => acknowledge(line)}>Prix vérifié</button>}</td></tr>);
-            if (explain === line.stableKey) extra.push(<tr key={`${line.stableKey}-why`} className="devis-note devis-origin" data-devis-why-row><td colSpan={colSpan}><LineOrigin line={line} /></td></tr>);
+            if (explain === line.stableKey) extra.push(<tr key={`${line.stableKey}-why`} className="devis-note devis-origin" data-devis-why-row><td colSpan={colSpan}><LineOrigin line={line} onOpenWork={onOpenWork} /></td></tr>);
             return [row, ...extra];
           }),
         ])}

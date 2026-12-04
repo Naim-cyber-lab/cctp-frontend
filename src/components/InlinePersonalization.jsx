@@ -153,7 +153,7 @@ function WhyLine({ why }) {
     <ul data-inline-why-features data-inline-why-sources style={{ margin: 0, paddingLeft: 0, listStyle: "none", display: "grid", gap: 6 }}>{pairs.slice(0, 4).map((pair, index) => <li key={index} data-inline-why-source><b>{pair.question}</b><br /><span>{pair.answer}</span></li>)}</ul>
     {pairs.length > 4 && <details data-inline-why-more><summary style={{ cursor: "pointer", fontSize: 13 }}>Voir les {pairs.length - 4} autres réponses sources</summary><ul style={{ margin: "4px 0", paddingLeft: 0, listStyle: "none", display: "grid", gap: 6, fontSize: 13 }}>{pairs.slice(4).map((pair, index) => <li key={index}><b>{pair.question}</b><br /><span>{pair.answer}</span></li>)}</ul></details>}</section>;
 }
-function DpgfLineBody({ info, choice, setChoice, canEdit, onChoose, target }) {
+function DpgfLineBody({ info, choice, setChoice, canEdit, onChoose, target, onViewWhy }) {
   const current = info.options.find((o) => o.current), currentName = current ? DPGF_CHOICES[current.value]?.[0] : null;
   const others = info.options.filter((o) => !MAIN_CHOICES.includes(o.value));
   const card = (o) => <label key={o.value} data-dpgf-choice={o.value} style={{ display: "grid", gridTemplateColumns: "auto 1fr", gap: "2px 10px", padding: "10px 12px", border: `2px solid ${choice === o.value ? "#1f5a46" : "#dfe5df"}`, borderRadius: 12, cursor: "pointer", background: choice === o.value ? "#f1f7f3" : "#fff" }}>
@@ -164,7 +164,8 @@ function DpgfLineBody({ info, choice, setChoice, canEdit, onChoose, target }) {
     <section data-inline-current style={{ display: "grid", gap: 4 }}>
       <b>Élément concerné</b>
       <span data-dpgf-current>Chiffrage actuel : <b>{currentName || "—"}</b></span>
-      <WhyLine why={info.why} /></section>
+      {/* DPGF-INFO-VS-EDIT-01 : la traçabilité vit dans le bouton ⓘ de la ligne ; ici, un simple lien y renvoie (aucune duplication). */}
+      {onViewWhy ? <button type="button" className="link-button" data-inline-why-link onClick={onViewWhy} style={{ justifySelf: "start", padding: 0 }}>Voir pourquoi cette ligne existe</button> : <WhyLine why={info.why} />}</section>
     {canEdit && <section data-inline-options style={{ display: "grid", gap: 8 }}><b>Comment souhaitez-vous chiffrer cette prestation ?</b>
       {info.options.filter((o) => MAIN_CHOICES.includes(o.value)).map(card)}
       {others.length > 0 && <details data-dpgf-other-choices><summary style={{ cursor: "pointer" }}>Autres possibilités</summary><div style={{ display: "grid", gap: 8, marginTop: 8 }}>{others.map(card)}</div></details>}</section>}
@@ -179,7 +180,7 @@ function DpgfLineBody({ info, choice, setChoice, canEdit, onChoose, target }) {
       <small className="muted" data-inline-scope>{info.scopeNote}</small></div></details>
   </>;
 }
-export function InlinePersonalizationDrawer({ target, onClose, onViewCctp }) {
+export function InlinePersonalizationDrawer({ target, onClose, onViewCctp, onViewWhy }) {
   const [info, setInfo] = useState(null);
   const [error, setError] = useState("");
   const [choice, setChoice] = useState("");
@@ -205,7 +206,7 @@ export function InlinePersonalizationDrawer({ target, onClose, onViewCctp }) {
     {false && <p className="muted" data-inline-question-subtitle style={{ margin: 0 }}>Personnaliser cette question — cette modification concerne le questionnaire de votre agence. Pour répondre à la question dans ce projet, utilisez directement le champ de réponse.</p>}
     {error && <div className="err" role="alert" data-inline-error>{error}</div>}
     {info && <>
-      {isDpgf && <DpgfLineBody info={info} choice={choice} canEdit={canEdit} target={target} onChoose={(value) => { setChoice(value); setPreview(null); setSaved(null); }} />}
+      {isDpgf && <DpgfLineBody info={info} choice={choice} canEdit={canEdit} target={target} onViewWhy={onViewWhy} onChoose={(value) => { setChoice(value); setPreview(null); setSaved(null); }} />}
       {!isDpgf && <DocsWrap compact={isQuestion}>
       <section data-inline-current className="inline-summary" style={{ border: "1px solid #dde5df", borderRadius: 10, padding: "8px 12px", background: "#f8faf7" }}><b>Fonctionnement actuel</b><dl style={{ margin: "6px 0", display: "grid", gridTemplateColumns: "auto 1fr", gap: "2px 12px" }}>{info.current.map((row) => <Fragment key={row.label}><dt className="muted">{row.label}</dt><dd style={{ margin: 0 }}>{row.value}</dd></Fragment>)}</dl>
         <div data-inline-standard style={{ marginTop: 4 }}><small className="muted">Standard Calepin</small><div>{info.standard.text}</div></div>
