@@ -17,7 +17,7 @@ function diffWords(before, after) {
 const MODE_LABEL = { REPLACE: "Texte remplacé", COMPLETE: "Texte complété", DISABLE: "Bloc masqué" };
 const fmtDate = (iso) => (iso ? new Date(iso).toLocaleString("fr-FR", { dateStyle: "medium", timeStyle: "short" }) : "");
 
-export function WritingBlocksLibrary({ query = "", canPublish = true, focusKey = "" }) {
+export function WritingBlocksLibrary({ query = "", canPublish = true, focusKey = "", hideClauses = false }) {
   const [data, setData] = useState(null);
   const [section, setSection] = useState("");
   const [error, setError] = useState("");
@@ -66,7 +66,7 @@ export function WritingBlocksLibrary({ query = "", canPublish = true, focusKey =
     <label>Section <select data-writing-blocks-section value={section} onChange={(e) => setSection(e.target.value)}><option value="">Toutes les sections ({shown.length})</option>{(data.sections || []).map((s) => <option key={s.key} value={s.key}>{s.label}</option>)}</select></label>
     {!shown.length && <p className="pln-muted" data-writing-blocks-empty>Aucun bloc ne correspond à cette recherche.</p>}
     {isNotice && hiddenPieces > 0 && <p className="pln-muted" data-notice-pieces-note>{hiddenPieces} morceaux de phrases construites à partir de vos réponses ne sont pas listés : ils se personnalisent avec la phrase entière qui les contient.</p>}
-    {(data.clauses || []).length > 0 && <div data-writing-clauses style={{ marginTop: 12 }}>
+    {!hideClauses && (data.clauses || []).length > 0 && <div data-writing-clauses style={{ marginTop: 12 }}>
       <h3>Clauses de l’agence <small className="muted">({data.clauses.length})</small></h3>
       <p className="pln-muted">Créées et validées dans « Clauses » ; présentées ici avec les blocs Calepin pour voir tout ce qui compose vos CCTP. Elles sont proposées au MOE, jamais insérées seules.</p>
       <ul className="plain-list" style={{ display: "grid", gap: 8 }}>{data.clauses.map((clause) => <li key={clause.id} className="card" data-agency-clause={clause.id} data-activation={clause.activation}>
@@ -79,6 +79,7 @@ export function WritingBlocksLibrary({ query = "", canPublish = true, focusKey =
       {isNotice && <><p className="muted" data-notice-activation style={{ margin: "2px 0" }}>{blocks[0].blockActivation}</p>
         <details data-notice-data><summary>Voir les données utilisées</summary><p style={{ margin: "4px 0" }}>Alimenté par : {(blocks[0].blockData || []).length ? blocks[0].blockData.join(" ; ") : "aucune réponse (texte fixe)"}.</p>{(blocks[0].blockQids || []).length > 0 && <small className="muted" data-notice-qids>Questions : {blocks[0].blockQids.join(", ")}</small>}</details></>}
       <ul className="plain-list" style={{ display: "grid", gap: 8 }}>{blocks.map((block) => <li key={block.id} className="card" data-focused={focusKey && focusKey === block.id ? "true" : "false"} ref={focusKey && focusKey === block.id ? (node) => node?.scrollIntoView?.({ block: "center" }) : undefined} data-writing-block={block.id} data-origin={block.origin} data-reachable={block.reachable ? "true" : "false"} data-editable={block.editable ? "true" : "false"} style={{ padding: 10 }}>
+        <span className={`canon-badge ${block.origin === "AGENCY" ? "agency" : ""}`} data-writing-kind-badge="block" style={{ fontSize: 11 }}>Bloc automatique · {block.origin === "AGENCY" ? "Personnalisé agence" : "Standard Calepin"}</span>
         <p style={{ margin: 0 }}>{open[block.id] || block.text.length <= 220 ? block.text : `${block.text.slice(0, 220)}…`}</p>
         <small className="muted" data-writing-block-meta>{block.originLabel} · version {block.version} · {block.status}</small>
         <small className="muted" data-writing-block-activation style={{ display: "block" }}>{block.activationLabel}</small>

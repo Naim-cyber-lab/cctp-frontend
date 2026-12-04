@@ -14,7 +14,7 @@ import { EconomySheets } from "../components/EconomySheets";
 import { PlanningLibrary } from "../components/PlanningLibrary";
 import { FeasibilityRulesLibrary } from "../components/FeasibilityRulesLibrary";
 import { AgencyClauses } from "../components/AgencyClauses";
-import { deleteTeamClause, getOrganization, proposeTeamClause, rejectTeamClause, validateTeamClause } from "../api/client";
+import { getWritingBlocks, listTeamClauses, deleteTeamClause, getOrganization, proposeTeamClause, rejectTeamClause, validateTeamClause } from "../api/client";
 import { useWorkspaces } from "../hooks/useWorkspaces";
 import "../team.css";
 
@@ -57,6 +57,13 @@ export function AgencyLibraryPage({ user, onOpenSettings, kind = "cctp", insertC
   const [origin, setOrigin] = useState("all");
   const [focusRule, setFocusRule] = useState(initialFocus || "");
   const [query, setQuery] = useState(""); // « Rechercher dans la bibliothèque… » : s'applique à la section CCTP affichée
+  const [writingKind, setWritingKind] = useState("all"), [writingCounts, setWritingCounts] = useState({});
+  useEffect(() => {
+    if (!isAgency || !["clauses", "writingblocks"].includes(section)) return undefined;
+    let live = true;
+    Promise.all([listTeamClauses(false).catch(() => []), getWritingBlocks({ document: "cctp" }).catch(() => ({ blocks: [] }))]).then(([clauses, blocks]) => { if (live) setWritingCounts({ clauses: clauses.length, blocks: (blocks.blocks || []).length, all: clauses.length + (blocks.blocks || []).length }); });
+    return () => { live = false; };
+  }, [isAgency, section]);
   useEffect(() => { if (isAgency) getOrganization().then(setTeam).catch(() => {}); }, [isAgency, active?.id]);
   const role = team?.role;
   const canPublish = Boolean(team?.canManageLibrary);
@@ -81,8 +88,15 @@ export function AgencyLibraryPage({ user, onOpenSettings, kind = "cctp", insertC
     {section === "prices" && <EconomySheets onNavigateSection={(key) => { setSection(key); setQuery(""); }} onOpenRule={(ruleKey) => { setFocusRule(ruleKey); setSection("generation"); setQuery(""); }} canWrite={canWriteEstimation} query={query} origin={origin} onOriginChange={setOrigin} onOpenOperations={() => { setSection("history"); setQuery(""); }} />}
     {section === "questions" && team && <div className="team-grid team-grid-single"><TeamQuestionnaireEditor canPropose={canPropose} canPublish={canPublish} refreshKey={team} externalQuery={query} /></div>}
     {section === "templates" && team && <DocumentTemplateStudio canPublish={canPublish} />}
-    {(section === "clauses" || section === "writingblocks") && team && <><AgencyClauses canPropose={canPropose} canPublish={canPublish} userEmail={user?.email} query={query} insertContext={insertContext} onUseInCctp={onUseInCctp} />
-      <section className="library-text-blocks" data-library-text-blocks style={{ marginTop: 16 }}><h3>Textes ajoutés selon le projet</h3><WritingBlocksLibrary focusKey={focusRule} query={query} canPublish={!isAgency || canPublish} /></section></>}
+    {(section === "clauses" || section === "writingblocks") && team && <>
+      {/* RJlSHXDs : une seule famille visible « Bibliothèque de rédaction » ; la différence se lit dans le mode d'utilisation (bloc automatique / clause libre), pas dans deux univers séparés. */}
+      <section className="writing-library" data-writing-library>
+        <h2 style={{ margin: "8px 0 2px" }}>Bibliothèque de rédaction</h2>
+        <nav className="library-filters" data-writing-library-kinds aria-label="Type de contenu" style={{ display: "flex", gap: 8, flexWrap: "wrap", margin: "8px 0" }}>{[["all", "Tous"], ["blocks", "Blocs automatiques"], ["clauses", "Clauses libres"]].map(([id, label]) => <button key={id} type="button" className={writingKind === id ? "active" : "secondary"} data-writing-library-kind={id} aria-pressed={writingKind === id} onClick={() => setWritingKind(id)}>{label}{writingCounts[id] !== undefined ? ` (${writingCounts[id]})` : ""}</button>)}</nav>
+        <p className="muted" data-writing-library-legend style={{ margin: "0 0 8px", fontSize: ".9rem" }}><b>Bloc automatique</b> : texte du moteur de génération Calepin, inséré selon les réponses du questionnaire (Standard Calepin, ou adapté par votre agence). <b>Clause libre</b> : texte validé par l’agence, proposé au MOE qui décide de l’ajouter ou non au CCTP.</p>
+      </section>
+      {writingKind !== "blocks" && <AgencyClauses canPropose={canPropose} canPublish={canPublish} userEmail={user?.email} query={query} insertContext={insertContext} onUseInCctp={onUseInCctp} />}
+      {writingKind !== "clauses" && <section className="library-text-blocks" data-library-text-blocks style={{ marginTop: 16 }}><h3>Blocs automatiques</h3><WritingBlocksLibrary focusKey={focusRule} query={query} canPublish={!isAgency || canPublish} hideClauses /></section>}</>}
     {section === "feasrules" && <FeasibilityRulesLibrary canPublish={!isAgency || canPublish} agencyName={active?.name || ""} />}
     {section === "types" && <WorkTemplates externalQuery={query} />}
     {section === "references" && <PriceReferences canWrite={canWriteEstimation} onOpenObservations={() => { setSection("history"); setQuery(""); }} />}
