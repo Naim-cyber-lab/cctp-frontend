@@ -38,6 +38,7 @@ export async function getDevisSummary(cctpId){return apiFetch(`/cctps/${cctpId}/
 export async function saveDpgf(cctpId,payload){return apiFetch(`/cctps/${cctpId}/dpgf`,{method:'PUT',body:JSON.stringify(payload)})}
 export async function findSimilarPassages(cctpId,payload){return apiFetch(`/cctps/${cctpId}/similar-passages`,{method:'POST',body:JSON.stringify(payload)})}
 export async function getRuleHistory(questionId){return apiFetch(`/account/rule-overrides/history?question_id=${encodeURIComponent(questionId)}`)}
+export async function getQuestionUsage(){return apiFetch('/personalization/question-usage')}
 export async function getRuleDefault(payload){return apiFetch('/account/rule-overrides/default',{method:'POST',body:JSON.stringify(payload)})}
 export async function downloadDevis(cctpId,name='Devis',canonical=false){const response=await fetch(`${API_URL}/cctps/${cctpId}/dpgf/devis/export.xlsx${canonical?'?canonical=true':''}`,{credentials:'include',headers:authHeaders()});if(!response.ok)throw new Error('Impossible de générer le devis');const blob=await response.blob();const url=URL.createObjectURL(blob);const link=document.createElement('a');link.href=url;link.download=`${name}${canonical?' - DCE':''}.xlsx`;document.body.appendChild(link);link.click();link.remove();URL.revokeObjectURL(url)}
 export async function getPushKey(){return apiFetch('/push/key')}
