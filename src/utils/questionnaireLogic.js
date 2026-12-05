@@ -1,5 +1,7 @@
 const text = value => Array.isArray(value) ? value.join(' ; ') : String(value ?? '');
 const normalized = value => text(value).trim().toLocaleLowerCase('fr');
+// CCTP-10 : une réponse libre « Autre : texte » compte comme « Autre » dans les conditions d'égalité.
+const comparable = value => { const x = normalized(value); return x.startsWith('autre :') ? 'autre' : x; };
 const contains = (value, needle) => normalized(value).includes(normalized(needle));
 
 export function evaluateQuestionnaireExpression(expression, answers = {}) {
@@ -10,8 +12,8 @@ export function evaluateQuestionnaireExpression(expression, answers = {}) {
 
   const value = answers[expression.q];
   switch (expression.op) {
-    case 'eq': return normalized(value) === normalized(expression.value);
-    case 'neq': return normalized(value) !== normalized(expression.value);
+    case 'eq': return comparable(value) === normalized(expression.value);
+    case 'neq': return comparable(value) !== normalized(expression.value);
     case 'contains': return contains(value, expression.value);
     case 'not_contains': return !contains(value, expression.value);
     case 'in': return (expression.values || []).some(item => normalized(item) === normalized(value));

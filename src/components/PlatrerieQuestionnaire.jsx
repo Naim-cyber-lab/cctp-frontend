@@ -49,6 +49,10 @@ let agencyIdsPromise=null;
 const loadAgencyIds=()=>agencyIdsPromise||(agencyIdsPromise=listQuestionChanges().then(rows=>new Set(rows.filter(row=>row.status==='validated'&&row.kind==='question').map(row=>row.questionId))).catch(()=>new Set()));
 if(typeof window!=='undefined')window.addEventListener('calepin:question-changed',()=>{agencyIdsPromise=null});
 
+// CCTP-10 : réponse libre d'une liste extensible, enregistrée « Autre : texte » (vraie réponse pour les règles, le CCTP, l'assistant et l'historique).
+const isOtherAnswer=value=>/^autre(\s*:|$)/i.test(String(value||'').trim());
+const otherText=value=>String(value||'').replace(/^\s*autre\s*:?\s?/i,'');
+const otherAnswer=text=>text.trim()?`Autre : ${text}`:'Autre';
 // Rappel de l'ancienne réponse « support réel » (Q-G04) pour les ouvrages à deux supports : jamais copiée automatiquement.
 function LegacySupport({work,manifest,onChange}){
  const legacy=String(work?.answers?.['Q-G04']||'').trim();
@@ -68,21 +72,24 @@ function QuestionField({question,value,onChange,candidate,family}){
  if(options.length&&MULTI_TYPES.includes(question.answer_type)){
   const items=asItems(value); const extra=question.id==='Q-P06'?(items.find(item=>item.startsWith(EXTRA_PREFIX))||'').slice(EXTRA_PREFIX.length):'';
   const chosen=question.id==='Q-P06'?items.filter(item=>!item.startsWith(EXTRA_PREFIX)):items;
-  const shown=[...options,...chosen.filter(item=>!options.includes(item))];
+  const ext=Boolean(question.extensible); const otherItem=ext?chosen.find(isOtherAnswer):undefined; const isOtherOption=option=>ext&&option==='Autre';
+  const shown=[...options,...chosen.filter(item=>!options.includes(item)&&!(ext&&isOtherAnswer(item)))];
   const commit=(list,extraText)=>{const out=[...list];if(question.id==='Q-P06'&&extraText.trim())out.push(EXTRA_PREFIX+extraText.trim());onChange(out.join(' ; '))};
+  const isOn=option=>isOtherOption(option)?otherItem!==undefined:chosen.includes(option);
   const toggle=option=>{
-   const on=chosen.includes(option);
-   let next=on?chosen.filter(item=>item!==option):[...chosen,option];
+   const on=isOn(option);
+   let next=on?chosen.filter(item=>isOtherOption(option)?!isOtherAnswer(item):item!==option):[...chosen,option];
    if(!on&&isNone(option))next=[option]; else if(!on)next=next.filter(item=>!isNone(item));
    commit(next,isNone(option)&&!on?'':extra);
   };
   return <div className="pl-question pl-multi" data-question-id={question.id} data-multi-question><span className="pl-question-head"><b>{label}</b>{agency&&<span className="pl-agency-badge" data-agency-badge title="Question personnalisée par votre agence">Agence</span>}<small>{question.id}</small><InlinePersonalizationTrigger label="Personnaliser cette question pour mon agence" onOpen={()=>window.dispatchEvent(new CustomEvent('calepin:inline-personalize',{detail:{entityType:'question',entityId:question.id}}))}/></span>
-   <div className="pl-chips" role="group" aria-label={label}>{shown.map(option=><button type="button" key={option} className={chosen.includes(option)?'on':''} aria-pressed={chosen.includes(option)} data-choice={option} onClick={()=>toggle(option)}>{option}</button>)}</div>
+   <div className="pl-chips" role="group" aria-label={label}>{shown.map(option=><button type="button" key={option} className={isOn(option)?'on':''} aria-pressed={isOn(option)} data-choice={option} onClick={()=>toggle(option)}>{option}</button>)}</div>
+   {otherItem!==undefined&&<input className="pl-other-input" data-other-input value={otherText(otherItem)} onChange={event=>commit(chosen.map(item=>item===otherItem?otherAnswer(event.target.value):item),extra)} placeholder="Précisez votre réponse…" aria-label={`${label} — réponse personnalisée`}/>}
    {question.id==='Q-P06'&&<div className="pl-extra"><b>Quelles limites de prestations voulez-vous ajouter ?</b><textarea rows={2} data-multi-extra value={extra} onChange={event=>commit(chosen.filter(item=>!isNone(item)),event.target.value)} placeholder="Ajoutez ici une limite particulière au projet…"/></div>}
    {candidate&&<span className="pl-evidence"><Sparkles size={12}/><span><b>Proposition IA · {Math.round(candidate.confidence*100)} %</b><small>{candidate.evidence||candidate.source}</small></span></span>}
   </div>;
  }
- return <label className="pl-question" data-question-id={question.id}><span className="pl-question-head"><b>{label}</b>{agency&&<span className="pl-agency-badge" data-agency-badge title="Question personnalisée par votre agence">Agence</span>}<small>{question.id}</small><InlinePersonalizationTrigger label="Personnaliser cette question pour mon agence" onOpen={()=>window.dispatchEvent(new CustomEvent('calepin:inline-personalize',{detail:{entityType:'question',entityId:question.id}}))}/></span>{question.help&&<small className="pl-help" data-question-help>{question.help}</small>}{options.length&&question.answer_type==='single'?<select value={value||''} onChange={event=>onChange(event.target.value)}><option value="">Sélectionner…</option>{options.map(option=><option key={option}>{option}</option>)}</select>:isLong?<textarea rows={3} value={Array.isArray(value)?value.join(' ; '):value||''} onChange={event=>onChange(event.target.value)} placeholder="À renseigner…"/>:<input value={Array.isArray(value)?value.join(' ; '):value||''} onChange={event=>onChange(event.target.value)} placeholder={options.length?options.join(' · '):'À renseigner…'}/>} {candidate&&<span className="pl-evidence"><Sparkles size={12}/><span><b>Proposition IA · {Math.round(candidate.confidence*100)} %</b><small>{candidate.evidence||candidate.source}</small></span></span>}</label>
+ return <label className="pl-question" data-question-id={question.id}><span className="pl-question-head"><b>{label}</b>{agency&&<span className="pl-agency-badge" data-agency-badge title="Question personnalisée par votre agence">Agence</span>}<small>{question.id}</small><InlinePersonalizationTrigger label="Personnaliser cette question pour mon agence" onOpen={()=>window.dispatchEvent(new CustomEvent('calepin:inline-personalize',{detail:{entityType:'question',entityId:question.id}}))}/></span>{question.help&&<small className="pl-help" data-question-help>{question.help}</small>}{options.length&&question.answer_type==='single'?<><select value={question.extensible&&isOtherAnswer(value)?'Autre':(value||'')} onChange={event=>onChange(event.target.value==='Autre'&&isOtherAnswer(value)?value:event.target.value)}><option value="">Sélectionner…</option>{options.map(option=><option key={option}>{option}</option>)}</select>{question.extensible&&isOtherAnswer(value)&&<input className="pl-other-input" data-other-input value={otherText(value)} onChange={event=>onChange(otherAnswer(event.target.value))} placeholder="Précisez votre réponse…" aria-label={`${label} — réponse personnalisée`}/>}</>:isLong?<textarea rows={3} value={Array.isArray(value)?value.join(' ; '):value||''} onChange={event=>onChange(event.target.value)} placeholder="À renseigner…"/>:<input value={Array.isArray(value)?value.join(' ; '):value||''} onChange={event=>onChange(event.target.value)} placeholder={options.length?options.join(' · '):'À renseigner…'}/>} {candidate&&<span className="pl-evidence"><Sparkles size={12}/><span><b>Proposition IA · {Math.round(candidate.confidence*100)} %</b><small>{candidate.evidence||candidate.source}</small></span></span>}</label>
 }
 
 /** Indicateurs de la « revue documentaire » : calculés sur les mêmes questions visibles que le questionnaire (même moteur de règles). */
