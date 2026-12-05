@@ -19,7 +19,15 @@ const WIDGET_FAMILY={'CW-FAMILY-CLO':'cloison','CW-FAMILY-DOU':'doublage','CW-FA
 // CCTP-05 : ces familles ont leur propre questionnaire. Seules l'identité, la géométrie, la prescription et les responsabilités
 // du lot leur restent communes ; feu, acoustique, interfaces… ne leur sont pas posés (le contrat applicability_112 les exclut aussi).
 const OWN_QUESTIONNAIRE_FAMILIES=new Set(['installation_provisoire','demolition_depose']);
-const OWN_QUESTIONNAIRE_SHARED=new Set(['CW-REGISTER','CW-GEOMETRY','CW-PRESCRIPTION','CW-RESP']);
+const OWN_QUESTIONNAIRE_SHARED=new Set(['CW-REGISTER','CW-GEOMETRY','CW-SUPPORT','CW-PRESCRIPTION','CW-RESP']);
+// CCTP-09 : ouvrages fixés sur deux supports distincts (bas / haut). Une ancienne réponse unique « support réel » n'est jamais copiée
+// dans les deux champs : elle est rappelée, et proposée seulement si elle contient déjà les deux informations.
+const TWO_SUPPORT_FAMILIES=new Set(['cloison','habillage','gaine','installation_provisoire']);
+const splitLegacySupport=(text,options)=>{
+ const pick=part=>options.find(option=>!/^(autre|à confirmer)$/i.test(option)&&part.toLowerCase().includes(option.toLowerCase()));
+ const found=String(text||'').match(/(.+?)\s+(?:en\s+)?pied\s*[\/;,\-–]\s*(.+?)\s+(?:en\s+)?t[êe]te/i);
+ return found?{bottom:pick(found[1]),top:pick(found[2])}:null;
+};
 const widgetFits=(widget,family)=>WIDGET_FAMILY[widget.id]?WIDGET_FAMILY[widget.id]===family:(!OWN_QUESTIONNAIRE_FAMILIES.has(family)||OWN_QUESTIONNAIRE_SHARED.has(widget.id));
 const FAMILY_DESC={cloison:'Distribution, séparation, cloison spéciale',doublage:'Doublage thermique, acoustique ou habillage de mur',plafond:'Fixe, suspendu, démontable, acoustique',gaine:'Gaines techniques, réseaux, coffres',habillage:'Bâtis-supports, poutres, retombées, éléments divers',protection_feu:'Protection de structure ou élément existant',acoustique:'Panneaux, îlots et corrections acoustiques',combles:'Rampants, combles perdus ou aménagés',enduit:'Enduits plâtre, reprises et réparations',installation_provisoire:'Cloison provisoire, protection de zone, sas de chantier',demolition_depose:'Dépose de cloisons, doublages, plafonds réalisée par le lot'};
 const FAMILY_LABEL={cloison:'Cloison',doublage:'Doublage',plafond:'Plafond / faux-plafond',gaine:'Gaine / coffre',habillage:'Habillage',protection_feu:'Protection feu',acoustique:'Traitement acoustique',combles:'Combles / rampants',enduit:'Enduit / reprise',installation_provisoire:'Installation provisoire',demolition_depose:'Démolition / dépose'};
@@ -40,6 +48,17 @@ const EXTRA_PREFIX='Autre : ';
 let agencyIdsPromise=null;
 const loadAgencyIds=()=>agencyIdsPromise||(agencyIdsPromise=listQuestionChanges().then(rows=>new Set(rows.filter(row=>row.status==='validated'&&row.kind==='question').map(row=>row.questionId))).catch(()=>new Set()));
 if(typeof window!=='undefined')window.addEventListener('calepin:question-changed',()=>{agencyIdsPromise=null});
+
+// Rappel de l'ancienne réponse « support réel » (Q-G04) pour les ouvrages à deux supports : jamais copiée automatiquement.
+function LegacySupport({work,manifest,onChange}){
+ const legacy=String(work?.answers?.['Q-G04']||'').trim();
+ if(!legacy||!TWO_SUPPORT_FAMILIES.has(work?.family)||String(work?.answers?.['Q-SUP01']||'').trim())return null;
+ const optionsOf=id=>parseOptions(manifest.questions.find(question=>question.id===id)?.options);
+ const guess=splitLegacySupport(legacy,optionsOf('Q-SUP01'));
+ const top=guess?splitLegacySupport(legacy,optionsOf('Q-SUP03')):null;
+ const proposal=guess?.bottom&&top?.top?{bottom:guess.bottom,top:top.top}:null;
+ return <div className="pl-legacy" data-support-legacy><b>Ancienne réponse « support réel » :</b> <i>{legacy}</i><p>Cette réponse mélangeait le pied et la tête de l’ouvrage. Indiquez maintenant le support bas et le support haut ci-dessous.</p>{proposal&&<button type="button" className="secondary" data-support-legacy-apply onClick={()=>{onChange('Q-SUP01',proposal.bottom);onChange('Q-SUP03',proposal.top)}}>Proposition : bas = {proposal.bottom} · haut = {proposal.top} (confirmer)</button>}</div>;
+}
 
 function QuestionField({question,value,onChange,candidate,family}){
  const [agency,setAgency]=useState(false);
@@ -63,7 +82,7 @@ function QuestionField({question,value,onChange,candidate,family}){
    {candidate&&<span className="pl-evidence"><Sparkles size={12}/><span><b>Proposition IA · {Math.round(candidate.confidence*100)} %</b><small>{candidate.evidence||candidate.source}</small></span></span>}
   </div>;
  }
- return <label className="pl-question" data-question-id={question.id}><span className="pl-question-head"><b>{label}</b>{agency&&<span className="pl-agency-badge" data-agency-badge title="Question personnalisée par votre agence">Agence</span>}<small>{question.id}</small><InlinePersonalizationTrigger label="Personnaliser cette question pour mon agence" onOpen={()=>window.dispatchEvent(new CustomEvent('calepin:inline-personalize',{detail:{entityType:'question',entityId:question.id}}))}/></span>{options.length&&question.answer_type==='single'?<select value={value||''} onChange={event=>onChange(event.target.value)}><option value="">Sélectionner…</option>{options.map(option=><option key={option}>{option}</option>)}</select>:isLong?<textarea rows={3} value={Array.isArray(value)?value.join(' ; '):value||''} onChange={event=>onChange(event.target.value)} placeholder="À renseigner…"/>:<input value={Array.isArray(value)?value.join(' ; '):value||''} onChange={event=>onChange(event.target.value)} placeholder={options.length?options.join(' · '):'À renseigner…'}/>} {candidate&&<span className="pl-evidence"><Sparkles size={12}/><span><b>Proposition IA · {Math.round(candidate.confidence*100)} %</b><small>{candidate.evidence||candidate.source}</small></span></span>}</label>
+ return <label className="pl-question" data-question-id={question.id}><span className="pl-question-head"><b>{label}</b>{agency&&<span className="pl-agency-badge" data-agency-badge title="Question personnalisée par votre agence">Agence</span>}<small>{question.id}</small><InlinePersonalizationTrigger label="Personnaliser cette question pour mon agence" onOpen={()=>window.dispatchEvent(new CustomEvent('calepin:inline-personalize',{detail:{entityType:'question',entityId:question.id}}))}/></span>{question.help&&<small className="pl-help" data-question-help>{question.help}</small>}{options.length&&question.answer_type==='single'?<select value={value||''} onChange={event=>onChange(event.target.value)}><option value="">Sélectionner…</option>{options.map(option=><option key={option}>{option}</option>)}</select>:isLong?<textarea rows={3} value={Array.isArray(value)?value.join(' ; '):value||''} onChange={event=>onChange(event.target.value)} placeholder="À renseigner…"/>:<input value={Array.isArray(value)?value.join(' ; '):value||''} onChange={event=>onChange(event.target.value)} placeholder={options.length?options.join(' · '):'À renseigner…'}/>} {candidate&&<span className="pl-evidence"><Sparkles size={12}/><span><b>Proposition IA · {Math.round(candidate.confidence*100)} %</b><small>{candidate.evidence||candidate.source}</small></span></span>}</label>
 }
 
 /** Indicateurs de la « revue documentaire » : calculés sur les mêmes questions visibles que le questionnaire (même moteur de règles). */
@@ -73,7 +92,7 @@ export function enumerateQuestions(manifest,state){
  const visible=(widget,answers)=>widget.questions.map(id=>questionMap[id]).filter(question=>question&&isQuestionVisible(question.id,manifest.applicability,answers));
  const items=[];
  widgets.filter(widget=>widget.scope==='project').forEach(widget=>visible(widget,state.project).forEach(question=>items.push({scope:'project',id:question.id,question,value:state.project[question.id],answered:filled(state.project[question.id])})));
- (state.works||[]).forEach(work=>{const answers={...state.project,...(work.answers||{})};widgets.filter(widget=>widget.scope==='work'&&widgetFits(widget,work.family)).forEach(widget=>visible(widget,answers).forEach(question=>items.push({scope:work.id,work,id:question.id,question,value:(work.answers||{})[question.id],answered:filled((work.answers||{})[question.id])})))});
+ (state.works||[]).forEach(work=>{const answers={...state.project,...(work.answers||{}),__family:work.family};widgets.filter(widget=>widget.scope==='work'&&widgetFits(widget,work.family)).forEach(widget=>visible(widget,answers).forEach(question=>items.push({scope:work.id,work,id:question.id,question,value:(work.answers||{})[question.id],answered:filled((work.answers||{})[question.id])})))});
  return items;
 }
 export function questionnaireStats(manifest,state){
@@ -157,7 +176,7 @@ export function PlatrerieQuestionnaire({focus,manifest,state,candidates,onOpenPr
  const acceptProposal=item=>{if(!canApply(item))return;if(isProjectId(item.questionId))onChangeProject(item.questionId,item.value);else onChangeWork(activeWork.id,item.questionId,item.value)};
  const confident=proposals.filter(item=>item.confidence>0.9&&canApply(item));
 
- const allAnswersFor=work=>({...state.project,...(work?.answers||{})});
+ const allAnswersFor=work=>({...state.project,...(work?.answers||{}),__family:work?.family});
  const visibleQuestionsFor=(widget,answers)=>widget.questions.map(id=>questionMap[id]).filter(question=>question&&isQuestionVisible(question.id,manifest.applicability,answers));
 
  const totalProjectQuestions=widgets.filter(widget=>widget.scope==='project').flatMap(widget=>visibleQuestionsFor(widget,state.project));
@@ -275,7 +294,7 @@ export function PlatrerieQuestionnaire({focus,manifest,state,candidates,onOpenPr
     if(!questions.length)return null;
     const count=answeredCount(questions,widget.scope==='project'?state.project:(activeWork?.answers||{}));
     const onChange=widget.scope==='project'?onChangeProject:(id,value)=>onChangeWork(activeWork.id,id,value);
-    return <section className={`pl-widget ${open===widget.id?'open':''}`} key={widget.id}><button className="pl-widget-title" onClick={()=>setOpen(open===widget.id?'':widget.id)}><span><small>{widget.step}</small><b>{widget.title}</b></span><span>{count}/{questions.length}<ChevronDown size={16}/></span></button>{(open===widget.id||reviewFilter!=='all')&&<div className="pl-fields">{questions.map(question=>{const scopeKey=widget.scope==='project'?'project':activeWork.id;const prov=state.provenance?.[scopeKey]?.[question.id];const conflict=(state.conflicts||[]).find(item=>!item.resolved&&item.questionId===question.id&&item.workId===scopeKey);const current=(widget.scope==='project'?state.project:activeWork.answers)[question.id];const keep={all:true,toverify:prov?.status==='DOCUMENT_INFERRED'&&prov.validation==='UNREVIEWED',tofill:!filled(current),found:prov?.status==='DOCUMENT_CONFIRMED',conflict:Boolean(conflict)}[reviewFilter];if(!keep)return null;return <div className="pl-qwrap" key={question.id}><QuestionField family={activeWork?.family} question={question} value={current} candidate={widget.scope==='project'||sameAsCandidate(candidateMap[question.id],activeWork.answers[question.id])?candidateMap[question.id]:null} onChange={value=>onChange(question.id,value)}/><ProvenanceBar prov={prov} conflict={conflict} onConfirm={()=>onProvenance?.(scopeKey,question.id,{validation:'CONFIRMED_BY_USER'})} onUseCandidate={candidate=>onResolveConflict?.(conflict.id,candidate)} onOpenSource={item=>onOpenProof?.(item)}/></div>})}</div>}</section>
+    return <section className={`pl-widget ${open===widget.id?'open':''}`} key={widget.id}><button className="pl-widget-title" onClick={()=>setOpen(open===widget.id?'':widget.id)}><span><small>{widget.step}</small><b>{widget.title}</b></span><span>{count}/{questions.length}<ChevronDown size={16}/></span></button>{(open===widget.id||reviewFilter!=='all')&&<div className="pl-fields">{widget.id==='CW-SUPPORT'&&<LegacySupport work={activeWork} manifest={manifest} onChange={onChange}/>}{questions.map(question=>{const scopeKey=widget.scope==='project'?'project':activeWork.id;const prov=state.provenance?.[scopeKey]?.[question.id];const conflict=(state.conflicts||[]).find(item=>!item.resolved&&item.questionId===question.id&&item.workId===scopeKey);const current=(widget.scope==='project'?state.project:activeWork.answers)[question.id];const keep={all:true,toverify:prov?.status==='DOCUMENT_INFERRED'&&prov.validation==='UNREVIEWED',tofill:!filled(current),found:prov?.status==='DOCUMENT_CONFIRMED',conflict:Boolean(conflict)}[reviewFilter];if(!keep)return null;return <div className="pl-qwrap" key={question.id}><QuestionField family={activeWork?.family} question={question} value={current} candidate={widget.scope==='project'||sameAsCandidate(candidateMap[question.id],activeWork.answers[question.id])?candidateMap[question.id]:null} onChange={value=>onChange(question.id,value)}/><ProvenanceBar prov={prov} conflict={conflict} onConfirm={()=>onProvenance?.(scopeKey,question.id,{validation:'CONFIRMED_BY_USER'})} onUseCandidate={candidate=>onResolveConflict?.(conflict.id,candidate)} onOpenSource={item=>onOpenProof?.(item)}/></div>})}</div>}</section>
    })}</div>
   </>}
   {isLastStep&&canGenerate&&unansweredYesNo.length>0&&<div className="pl-blocked" role="status" data-unanswered-yesno style={{margin:'8px 0'}}><span><Info size={15}/> <b>{unansweredYesNo.length} question{unansweredYesNo.length>1?'s':''} Oui/Non sans réponse.</b> Une question non renseignée n’est jamais présentée comme un « Non » : elle reste une information manquante. Répondez-y pour qu’elle soit prise en compte dans le document.</span><ul style={{margin:'6px 0 0 18px',padding:0,fontSize:13}}>{unansweredYesNo.slice(0,6).map(item=><li key={item.scope+item.id}><button type="button" className="link-button" onClick={()=>{if(item.work){goToQuestion(item.work,item.id);return}const widget=widgets.find(w=>w.questions.includes(item.id));if(widget){setRecapOpen(false);setStepIndex(Math.max(0,steps.indexOf(widget.step)));setOpen(widget.id)}}}>{item.question.label}</button></li>)}{unansweredYesNo.length>6&&<li>… et {unansweredYesNo.length-6} autre{unansweredYesNo.length-6>1?'s':''}</li>}</ul></div>}

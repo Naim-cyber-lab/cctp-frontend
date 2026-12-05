@@ -30,7 +30,15 @@ export function evaluateQuestionnaireExpression(expression, answers = {}) {
   }
 }
 
+// Portée par famille d'ouvrage : appliquée seulement aux questions qui la demandent (scope.strict_family), pour ne pas
+// changer l'affichage des autres. La famille de l'ouvrage est transmise dans `answers.__family`.
+function fitsFamily(scope, family) {
+  if (!scope?.strict_family || !family) return true;
+  return Array.isArray(scope.families) ? scope.families.includes(family) : !(scope.exclude_families || []).includes(family);
+}
+
 export function isQuestionVisible(questionId, applicability, answers) {
-  const expression = applicability?.rules?.[questionId]?.display?.expr;
-  return evaluateQuestionnaireExpression(expression, answers);
+  const rule = applicability?.rules?.[questionId];
+  if (!fitsFamily(rule?.scope, answers?.__family)) return false;
+  return evaluateQuestionnaireExpression(rule?.display?.expr, answers);
 }
