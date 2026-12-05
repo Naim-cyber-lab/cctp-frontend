@@ -64,11 +64,25 @@ function LegacySupport({work,manifest,onChange}){
  return <div className="pl-legacy" data-support-legacy><b>Ancienne réponse « support réel » :</b> <i>{legacy}</i><p>Cette réponse mélangeait le pied et la tête de l’ouvrage. Indiquez maintenant le support bas et le support haut ci-dessous.</p>{proposal&&<button type="button" className="secondary" data-support-legacy-apply onClick={()=>{onChange('Q-SUP01',proposal.bottom);onChange('Q-SUP03',proposal.top)}}>Proposition : bas = {proposal.bottom} · haut = {proposal.top} (confirmer)</button>}</div>;
 }
 
+// CCTP-11 : exigences par performance et par localisation. Une ligne par exigence, enregistrée « performance | niveau | localisation ».
+const parseRequirements=value=>String(value||'').split('\n').filter(line=>line.length).map(line=>{const [performance='',level='',where='']=line.split('|').map(cell=>cell.trim());return {performance,level,where}});
+const joinRequirements=rows=>rows.map(row=>`${row.performance} | ${row.level} | ${row.where}`).join('\n');
+function RequirementsField({question,value,onChange,label}){
+ const rows=parseRequirements(value); const options=parseOptions(question.options);
+ const set=(index,patch)=>onChange(joinRequirements(rows.map((row,i)=>i===index?{...row,...patch}:row)));
+ return <div className="pl-question pl-requirements" data-question-id={question.id} data-requirements><span className="pl-question-head"><b>{label}</b><small>{question.id}</small></span>
+  {rows.length>0&&<div className="pl-req-table" role="table" aria-label={label}><div className="pl-req-row head" role="row"><span>Performance</span><span>Niveau exigé</span><span>Localisation</span><span/></div>
+   {rows.map((row,index)=><div className="pl-req-row" role="row" key={index} data-requirement-row><select aria-label="Performance" value={row.performance} onChange={event=>set(index,{performance:event.target.value})}><option value="">Sélectionner…</option>{options.map(option=><option key={option}>{option}</option>)}</select><input aria-label="Niveau exigé" value={row.level} onChange={event=>set(index,{level:event.target.value})} placeholder="Ex. EI60, 48 dB"/><input aria-label="Localisation" value={row.where} onChange={event=>set(index,{where:event.target.value})} placeholder="Ex. local archives"/><button type="button" aria-label="Retirer cette exigence" onClick={()=>onChange(joinRequirements(rows.filter((_,i)=>i!==index)))}>×</button></div>)}</div>}
+  <button type="button" className="secondary" data-requirement-add onClick={()=>onChange(joinRequirements([...rows,{performance:'',level:'',where:''}]))}>+ Ajouter une exigence</button>
+ </div>;
+}
+
 function QuestionField({question,value,onChange,candidate,family}){
  const [agency,setAgency]=useState(false);
  useEffect(()=>{let live=true;loadAgencyIds().then(ids=>{if(live)setAgency(ids.has(question.id))});return()=>{live=false}},[question.id]);
  const options=parseOptions(question.options); const isLong=['textarea','multi_text','responsibility_matrix'].includes(question.answer_type);
  const label=labelFor(question,family);
+ if(question.answer_type==='requirements')return <RequirementsField question={question} value={value} onChange={onChange} label={label}/>;
  if(options.length&&MULTI_TYPES.includes(question.answer_type)){
   const items=asItems(value); const extra=question.id==='Q-P06'?(items.find(item=>item.startsWith(EXTRA_PREFIX))||'').slice(EXTRA_PREFIX.length):'';
   const chosen=question.id==='Q-P06'?items.filter(item=>!item.startsWith(EXTRA_PREFIX)):items;
