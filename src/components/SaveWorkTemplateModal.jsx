@@ -3,7 +3,7 @@ import { Check, X } from "lucide-react";
 import { saveWorkAsTemplate } from "../api/client";
 import "../consultations.css";
 
-const FAMILY_LABELS = { cloison: "Cloison distributive", doublage: "Doublage", plafond: "Faux plafond", gaine: "Gaine / coffre", habillage: "Habillage", protection_feu: "Protection feu", acoustique: "Traitement acoustique", combles: "Combles / rampants", enduit: "Enduit / reprise" };
+const FAMILY_LABELS = { cloison: "Cloison distributive", doublage: "Doublage", plafond: "Faux plafond", gaine: "Gaine / coffre", habillage: "Habillage", protection_feu: "Protection feu", acoustique: "Traitement acoustique", combles: "Combles / rampants", enduit: "Enduit / reprise", installation_provisoire: "Installation provisoire", demolition_depose: "Démolition / dépose" };
 const show = (value) => (Array.isArray(value) ? value.join(", ") : typeof value === "object" && value !== null ? JSON.stringify(value) : String(value));
 
 /** « Enregistrer comme modèle d'ouvrage » depuis un ouvrage d'un CCTP : le modèle est construit à partir de l'état du questionnaire de l'ouvrage (pas du texte final) ;

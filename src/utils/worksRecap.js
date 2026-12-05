@@ -2,7 +2,7 @@
 // une information absente est marquée « à préciser » et renvoie à la question concernée.
 export const MISSING = "à préciser";
 export const RECAP_COLUMNS = ["Repère", "Désignation", "Famille", "Localisation", "Fonction", "Repérage / quantité", "Hauteur", "Acoustique", "Feu", "Thermique"];
-const PREFIX = { cloison: "CLO", doublage: "DOU", plafond: "PLF", gaine: "GAI", habillage: "HAB", protection_feu: "PFI", acoustique: "ACO", combles: "COM", enduit: "END" };
+const PREFIX = { cloison: "CLO", doublage: "DOU", plafond: "PLF", gaine: "GAI", habillage: "HAB", protection_feu: "PFI", acoustique: "ACO", combles: "COM", enduit: "END", installation_provisoire: "INP", demolition_depose: "DEP" };
 const THERMAL_FAMILIES = ["doublage", "combles"];
 
 const text = (value) => (Array.isArray(value) ? value.join(" ; ") : String(value ?? "")).trim();
