@@ -80,7 +80,9 @@ function RequirementsField({question,value,onChange,label}){
 function QuestionField({question,value,onChange,candidate,family}){
  const [agency,setAgency]=useState(false);
  useEffect(()=>{let live=true;loadAgencyIds().then(ids=>{if(live)setAgency(ids.has(question.id))});return()=>{live=false}},[question.id]);
- const options=parseOptions(question.options); const isLong=['textarea','multi_text','responsibility_matrix'].includes(question.answer_type);
+ // PLATRERIE-01 : certaines listes dépendent de la famille d'ouvrage (options_by_family) ; une ancienne réponse hors liste reste affichée.
+ const baseOptions=parseOptions(question.options_by_family?.[family]||question.options);
+ const options=question.options_by_family&&question.answer_type==='single'&&value&&!baseOptions.includes(value)?[...baseOptions,value]:baseOptions; const isLong=['textarea','multi_text','responsibility_matrix'].includes(question.answer_type);
  const label=labelFor(question,family);
  if(question.answer_type==='requirements')return <RequirementsField question={question} value={value} onChange={onChange} label={label}/>;
  if(options.length&&MULTI_TYPES.includes(question.answer_type)){
