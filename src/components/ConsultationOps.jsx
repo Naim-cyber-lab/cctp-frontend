@@ -4,6 +4,7 @@ import { Download, LoaderCircle, Send } from "lucide-react";
 import { apiFetch } from "../api/client";
 import { OfferImport, ReferencesFeed } from "./ConsultationDpgf";
 import { Analysis } from "./ConsultationAnalysis";
+import { ThreadButton, useThreadSummary } from "./ProjectThreads";
 
 const money = new Intl.NumberFormat("fr-FR", { style: "currency", currency: "EUR" });
 const dateTime = new Intl.DateTimeFormat("fr-FR", { dateStyle: "medium", timeStyle: "short" });
@@ -86,6 +87,7 @@ function Tracking({ id, data, revision, run, setLinks, goTo, onError }) {
   const [t, error, load] = useLoad(`/consultations/${id}/tracking`, [revision]);
   const [offer, setOffer] = useState(null);
   const [importing, setImporting] = useState(null);
+  const threadSummaryData = useThreadSummary(data.cctpId);   // pastilles 💬 des entreprises / offres (COLLAB)
   if (!t) return <Loading error={error} />;
   const remind = (companyIds) => run(async () => { const result = await apiFetch(`/consultations/${id}/remind`, { method: "POST", body: JSON.stringify({ companyIds }) }); setLinks(result.invitations); load(); });
   const open = async (companyId, lotId) => { try { setOffer({ ...(await apiFetch(`/consultations/${id}/offers/${companyId}/${lotId}`)), companyId }); } catch (e) { onError(e.message); } };
@@ -102,7 +104,7 @@ function Tracking({ id, data, revision, run, setLinks, goTo, onError }) {
           <h3>Lot {lot.lotId} · {lot.title} <button type="button" data-offer-import-open onClick={() => setImporting({ lot, companyId: null })}>Importer une offre reçue</button></h3>
           <p className="consult-hint">Estimation MOE : <b>{lot.estimateAmount ? money.format(lot.estimateAmount) : "—"}</b> (confidentielle)</p>
           <table className="consult-table compact"><thead><tr><th>Entreprise</th><th>État</th><th>Offre</th><th>Origine</th><th /></tr></thead><tbody>
-            {lot.companies.map((c) => <tr key={c.companyId} data-ops-company={c.companyId}><td><b>{c.name}</b></td><td><span className={`company-status c-${c.status}`} data-offer-status={offerStatusLabel(c.status)} title={offerStatusDetail(c.status)}>{offerStatusLabel(c.status)}</span></td>
+            {lot.companies.map((c) => <tr key={c.companyId} data-ops-company={c.companyId}><td><b>{c.name}</b> <ThreadButton projectId={data.cctpId} summary={threadSummaryData} module="CONSULTATION" entityType={c.hasOffer ? "OFFER" : "COMPANY"} entityId={`${id}:${lot.lotId}:${c.companyId}`} label={`${c.name}${c.hasOffer ? " — offre" : ""} (lot ${lot.lotId})`} /></td><td><span className={`company-status c-${c.status}`} data-offer-status={offerStatusLabel(c.status)} title={offerStatusDetail(c.status)}>{offerStatusLabel(c.status)}</span></td>
               <td>{c.offerTotal !== null ? <b>{money.format(c.offerTotal)}</b> : "—"}{c.version > 0 ? <small data-tracking-version> V{c.version}</small> : null}</td>
               <td data-offer-source>{c.hasOffer ? (SOURCE[c.sourceType] || SOURCE.COMPANY_PORTAL) : "—"}</td>
               <td>{c.hasOffer && <button data-ops-open-offer onClick={() => open(c.companyId, lot.lotId)}>Ouvrir offre</button>}
