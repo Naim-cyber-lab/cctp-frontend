@@ -101,4 +101,6 @@
 /* SG05I9g0 : le crayon ne s'étire plus sur toute la largeur du champ (il était un enfant de la grille du label) ; il se place à droite du libellé et seul lui réagit au survol */
 .canon-card label { position: relative; }
 .canon-card label > .inline-pencil { position: absolute; top: -4px; right: 0; width: auto; justify-self: auto; line-height: 0; }
-.canon-card label > .inline-pencil:hover, .canon-card label > .inline-pencil:focus-visible { background: #eef3ef; border-color: #cfd9d4; box-shadow: 0 0 0 2px #cfe0d5; }
+/* Le survol du libellé/champ ne doit pas allumer le crayon : seul le survol réel du crayon (data-hot) le met en évidence. */
+.canon-card label > .inline-pencil:hover:not([data-hot]) { background: transparent; border-color: transparent; box-shadow: none; opacity: .45; }
+.canon-card label > .inline-pencil[data-hot], .canon-card label > .inline-pencil:focus-visible { opacity: 1; background: #eef3ef; border-color: #cfd9d4; box-shadow: 0 0 0 2px #cfe0d5; }

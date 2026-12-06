@@ -5,7 +5,8 @@ import { apiFetch, getQuestionnaireCatalog, listQuestionChanges, proposeQuestion
 /** Pattern transversal de personnalisation contextuelle (INLINE-PERSONALIZATION-CORE-01) : le crayon ✏️ signifie TOUJOURS « Personnaliser cet élément pour mon agence ».
  *  Modifier la valeur affichée agit sur ce projet ; le crayon change le comportement proposé sur les futurs projets (brouillon agence → impact → publication, dans la Bibliothèque). */
 export function InlinePersonalizationTrigger({ onOpen, label = "Personnaliser pour mon agence" }) {
-  return <button type="button" className="inline-pencil" data-inline-personalize title={label} aria-label={label} onClick={(event) => { event.stopPropagation?.(); onOpen(event); }} onPointerDown={(event) => event.stopPropagation?.()}><Pencil size={14} /></button>;
+  // `data-hot` : survol réel du crayon (un bouton dans un <label> reçoit sinon :hover quand on survole tout le label).
+  return <button type="button" className="inline-pencil" data-inline-personalize title={label} aria-label={label} onClick={(event) => { event.stopPropagation?.(); onOpen(event); }} onPointerDown={(event) => event.stopPropagation?.()} onPointerEnter={(event) => event.currentTarget.setAttribute("data-hot", "")} onPointerLeave={(event) => event.currentTarget.removeAttribute("data-hot")}><Pencil size={14} /></button>;
 }
 
 export const openLibraryAt = (projectId, target) => window.dispatchEvent(new CustomEvent("calepin:open-library", { detail: { projectId, target } }));
@@ -27,37 +28,39 @@ function QuestionEditor({ questionId, info, onClose }) {
       const current = changes.find((change) => change.questionId === questionId && change.kind === "question" && change.status === "validated");
       setQuestion({ ...base, customised: Boolean(current) });
       setLabel(current?.label || base.label || "");
-      setAnswers(optionsOf(current?.options || base.options));
+      const labelMap = { ...(base.option_labels || {}), ...(current?.config?.option_labels || {}) }; setAnswers(optionsOf(current?.options || base.options).map((value) => ({ v: value, t: labelMap[value] || value })));
       setRequired(Boolean(current?.config?.required ?? base.required));
     }).catch((reason) => setError(reason?.message || "Impossible de charger la question."));
   }, [questionId]);
   if (!question) return error ? <div className="err" role="alert" data-question-editor-error>{error}</div> : <p className="muted">Chargement de la question…</p>;
   const choices = ["single", "multi", "multi_text"].includes(question.answer_type);
   const original = optionsOf(question.options);
-  const added = answers.filter((a) => a.trim() && !original.includes(a)), removed = original.filter((a) => !answers.includes(a));
+  const added = answers.filter((a) => !a.v && a.t.trim()).map((a) => a.t.trim()), removed = original.filter((value) => !answers.some((a) => a.v === value));
+  const labelMapNow = Object.fromEntries(answers.filter((a) => a.v && a.t.trim() && a.t.trim() !== a.v).map((a) => [a.v, a.t.trim()]));
+  const renamed = Object.entries(labelMapNow).filter(([value, text]) => (question.option_labels || {})[value] !== text).concat(Object.entries(question.option_labels || {}).filter(([value]) => !(value in labelMapNow) && answers.some((a) => a.v === value)).map(([value]) => [value, value]));
   const labelChangedNow = label.trim() !== (question.label || "").trim();
   const move = (index, delta) => setAnswers((list) => { const next = [...list]; const to = index + delta; if (to < 0 || to >= next.length) return list; [next[index], next[to]] = [next[to], next[index]]; return next; });
-  const remove = (index) => { if (!window.confirm(`Retirer la réponse « ${answers[index]} » ?\n\nCette réponse peut être utilisée par des règles métier : sa suppression peut modifier le CCTP généré pour les futurs projets.`)) return; setAnswers((list) => list.filter((_, i) => i !== index)); };
+  const remove = (index) => { if (!window.confirm(`Retirer la réponse « ${answers[index].t} » ?\n\nCette réponse peut être utilisée par des règles métier : sa suppression peut modifier le CCTP généré pour les futurs projets.`)) return; setAnswers((list) => list.filter((_, i) => i !== index)); };
   const restoreStandard = async () => {
     if (!standardQ || !window.confirm("Restaurer le Standard Calepin pour cette question ?\n\nLes futurs projets de votre agence utiliseront à nouveau le libellé et les réponses du Standard. L'historique des versions est conservé et les projets existants ne changent pas.")) return;
     setBusy(true); setError(""); setNotice("");
     try {
-      await proposeQuestionChange({ questionId, kind: "question", label: standardQ.label || "", options: standardQ.options || "", template: "", config: { operation: "update", answer_type: standardQ.answer_type, required: Boolean(standardQ.required), scope: standardQ.scope || "work", generation: standardQ.generation || { default: "", byAnswer: {} } } });
-      setLabel(standardQ.label || ""); setAnswers(optionsOf(standardQ.options)); setRequired(Boolean(standardQ.required)); setQuestion({ ...question, label: standardQ.label, options: standardQ.options, customised: false });
+      await proposeQuestionChange({ questionId, kind: "question", label: standardQ.label || "", options: standardQ.options || "", template: "", config: { operation: "update", option_labels: {}, answer_type: standardQ.answer_type, required: Boolean(standardQ.required), scope: standardQ.scope || "work", generation: standardQ.generation || { default: "", byAnswer: {} } } });
+      setLabel(standardQ.label || ""); setAnswers(optionsOf(standardQ.options).map((value) => ({ v: value, t: value }))); setRequired(Boolean(standardQ.required)); setQuestion({ ...question, label: standardQ.label, options: standardQ.options, option_labels: {}, customised: false });
       window.dispatchEvent(new CustomEvent("calepin:question-changed")); setNotice("Standard Calepin restauré pour les futurs projets de votre agence. L’historique des versions est conservé.");
     } catch (reason) { setError(reason?.detail?.message || reason?.message || "Restauration impossible."); } finally { setBusy(false); }
   };
   const save = async () => {
     setBusy(true); setError(""); setNotice("");
     try {
-      const labelChanged = label.trim() !== (question.label || "").trim(), optionsText = answers.map((item) => item.trim()).filter(Boolean).join(" ; "), optionsChanged = optionsText !== optionsOf(question.options).join(" ; ");
-      if (!labelChanged && !optionsChanged && required === Boolean(question.required)) { setError("Modifiez le libellé, les réponses ou le caractère obligatoire avant d’enregistrer."); return; }
-      await proposeQuestionChange({ questionId, kind: "question", label: labelChanged ? label.trim() : "", options: optionsChanged ? optionsText : "", template: "", config: { operation: "update", answer_type: question.answer_type, required, scope: question.scope || "work", generation: question.generation || { default: "", byAnswer: {} } } });
-      window.dispatchEvent(new CustomEvent("calepin:question-changed")); setQuestion((current) => ({ ...current, label: label.trim() || current.label, options: optionsChanged ? optionsText : current.options, required, customised: true })); setNotice("Enregistré pour le standard de votre agence : les futurs projets utiliseront cette version, les projets existants restent inchangés.");
+      const labelChanged = label.trim() !== (question.label || "").trim(), optionsText = answers.map((item) => item.v || item.t.trim()).filter(Boolean).join(" ; "), optionsChanged = optionsText !== optionsOf(question.options).join(" ; "), labelsChanged = JSON.stringify(labelMapNow) !== JSON.stringify(question.option_labels || {});
+      if (!labelChanged && !optionsChanged && !labelsChanged && required === Boolean(question.required)) { setError("Modifiez le libellé, les réponses ou le caractère obligatoire avant d’enregistrer."); return; }
+      await proposeQuestionChange({ questionId, kind: "question", label: labelChanged ? label.trim() : "", options: optionsChanged ? optionsText : "", template: "", config: { operation: "update", option_labels: labelMapNow, answer_type: question.answer_type, required, scope: question.scope || "work", generation: question.generation || { default: "", byAnswer: {} } } });
+      window.dispatchEvent(new CustomEvent("calepin:question-changed")); setQuestion((current) => ({ ...current, label: label.trim() || current.label, options: optionsChanged ? optionsText : current.options, option_labels: labelMapNow, required, customised: true })); setNotice("Enregistré pour le standard de votre agence : les futurs projets utiliseront cette version, les projets existants restent inchangés.");
     } catch (reason) { setError(reason?.detail?.message || reason?.message || "Enregistrement impossible."); } finally { setBusy(false); }
   };
   const typeLabel = ({ single: "choix unique", multi: "choix multiples", multi_text: "choix multiples + texte", text: "texte court", textarea: "texte long", number: "nombre", boolean: "oui / non" })[question.answer_type] || question.answer_type;
-  const changed = labelChangedNow || added.length > 0 || removed.length > 0 || required !== Boolean(question.required);
+  const changed = labelChangedNow || added.length > 0 || removed.length > 0 || renamed.length > 0 || required !== Boolean(question.required);
   const tab_ = (id, name) => <button key={id} type="button" role="tab" aria-selected={tab === id} className={tab === id ? "primary" : "secondary"} data-question-tab={id} onClick={() => setTab(id)} style={{ padding: "5px 10px" }}>{name}</button>;
   return <section data-question-editor style={{ display: "grid", gap: 8, gridTemplateRows: "auto auto 1fr auto", minHeight: 0 }}>
     {/* CCTP-QEDIT-013/014 : badge + portée compacts ; les onglets sont visibles sans scroll */}
@@ -73,14 +76,14 @@ function QuestionEditor({ questionId, info, onClose }) {
         <label className="inline-check"><input type="checkbox" checked={required} onChange={(event) => setRequired(event.target.checked)} /> Réponse obligatoire</label>
         <small className="muted">Type de réponse : {typeLabel}</small></div>}
       {tab === "answers" && (choices ? <div style={{ display: "grid", gap: 4 }} data-question-answers>
-        <small className="muted" data-question-canonical-note title="Les réponses existantes gardent leur valeur : seules les nouvelles réponses sont modifiables, pour ne casser aucune règle qui s’appuie sur elles.">Les réponses existantes gardent leur valeur. <span aria-hidden="true">ⓘ</span></small>
-        {answers.map((answer, index) => <div key={index} data-question-answer-row style={{ display: "flex", gap: 4, alignItems: "center" }}><input aria-label={`Réponse ${index + 1}`} readOnly={original.includes(answer)} value={answer} onChange={(event) => setAnswers((list) => list.map((item, i) => (i === index ? event.target.value : item)))} style={{ flex: 1 }} />
+        <small className="muted" data-question-canonical-note title="Vous changez le libellé affiché : la réponse elle-même (son identité) ne change pas, les règles et les projets existants continuent de fonctionner.">Modifiez directement un libellé : les règles et les réponses déjà données restent liées à la même réponse. <span aria-hidden="true">ⓘ</span></small>
+        {answers.map((answer, index) => <div key={index} data-question-answer-row style={{ display: "flex", gap: 4, alignItems: "center" }}><input aria-label={`Réponse ${index + 1}`} data-question-answer-input data-answer-value={answer.v} value={answer.t} onChange={(event) => setAnswers((list) => list.map((item, i) => (i === index ? { ...item, t: event.target.value } : item)))} style={{ flex: 1 }} />
           <details className="row-menu" data-question-answer-menu style={{ position: "relative" }}><summary aria-label={`Actions sur la réponse ${index + 1}`} style={{ cursor: "pointer", listStyle: "none", padding: "2px 8px" }}>⋮</summary>
             <div role="menu" style={{ position: "absolute", right: 0, zIndex: 5, background: "#fff", border: "1px solid #cfd9d4", borderRadius: 8, padding: 4, display: "grid", minWidth: 130 }}>
               <button type="button" role="menuitem" className="link-button" disabled={index === 0} onClick={() => move(index, -1)}>Monter</button>
               <button type="button" role="menuitem" className="link-button" disabled={index === answers.length - 1} onClick={() => move(index, 1)}>Descendre</button>
               <button type="button" role="menuitem" className="link-button" onClick={() => remove(index)}>Supprimer</button></div></details></div>)}
-        <button type="button" className="secondary" data-question-add-answer onClick={() => setAnswers((list) => [...list, ""])}>+ Ajouter une réponse</button></div> : <p className="muted">Cette question n’a pas de liste de réponses : la saisie est libre.</p>)}
+        <button type="button" className="secondary" data-question-add-answer onClick={() => setAnswers((list) => [...list, { v: "", t: "" }])}>+ Ajouter une réponse</button></div> : <p className="muted">Cette question n’a pas de liste de réponses : la saisie est libre.</p>)}
       {tab === "rules" && <dl data-question-rules style={{ margin: 0, display: "grid", gridTemplateColumns: "auto 1fr", gap: "4px 14px" }}>
         <dt className="muted">Affichage</dt><dd style={{ margin: 0 }} data-question-display-rule>{question.display_rule ? (typeof question.display_rule === "string" ? question.display_rule : JSON.stringify(question.display_rule)) : "Toujours"}</dd>
         <dt className="muted">Dépendances</dt><dd style={{ margin: 0 }}>{info?.why?.rule || "Aucune"}</dd>
@@ -89,12 +92,13 @@ function QuestionEditor({ questionId, info, onClose }) {
         <ul style={{ margin: "4px 0", paddingLeft: 18 }}><li>{question.consequence || question.display_rule ? "Des règles s’appuient sur cette question" : "0 règle affectée"}</li><li>1 projet courant</li><li>futurs projets agence : {scope === "agency" ? "oui" : "non (ce projet seulement)"}</li><li>projets existants : inchangés</li></ul>
         {question.customised && standardQ && <button type="button" className="secondary" data-question-restore-standard disabled={busy} onClick={restoreStandard}>Restaurer le Standard Calepin</button>}</div>}
       <details data-question-compare open={compare} onToggle={(event) => setCompare(event.currentTarget.open)}><summary>Comparer avec le standard</summary>
-        <p style={{ margin: "6px 0" }} data-question-versions><b>Standard</b> : {(standardQ || question).label}{optionsOf((standardQ || question).options).length ? ` (${optionsOf((standardQ || question).options).join(" / ")})` : ""}<br /><b>Agence</b> : {question.customised ? <>{question.label}{original.length ? ` (${original.join(" / ")})` : ""}</> : "identique au standard"}</p></details>
+        <p style={{ margin: "6px 0" }} data-question-versions><b>Standard</b> : {(standardQ || question).label}{optionsOf((standardQ || question).options).length ? ` (${optionsOf((standardQ || question).options).join(" / ")})` : ""}<br /><b>Agence</b> : {question.customised ? <>{question.label}{original.length ? ` (${original.map((value) => (question.option_labels || {})[value] || value).join(" / ")})` : ""}</> : "identique au standard"}</p></details>
       {(tested || false) && scope === "agency" && changed && <section className="inline-preview" data-question-preview style={{ border: "1px solid #e2e6dd", borderRadius: 10, padding: 8 }}><b>Aperçu avant enregistrement</b>
         {labelChangedNow && <p style={{ margin: "4px 0" }}><small className="muted">AVANT</small> {question.label}<br /><small className="muted">APRÈS</small> {label}</p>}
         {added.length > 0 && <p style={{ margin: "4px 0" }}>Réponses ajoutées : {added.join(", ")}</p>}
+        {renamed.length > 0 && <p style={{ margin: "4px 0" }} data-question-renamed>Réponses renommées : {renamed.map(([value, text]) => `${value} → ${text}`).join(", ")}</p>}
         {removed.length > 0 && <p style={{ margin: "4px 0" }}>Réponses retirées : {removed.join(", ")}</p>}
-        {!labelChangedNow && added.length === 0 && removed.length === 0 && <p style={{ margin: "4px 0" }}>Caractère obligatoire : {required ? "oui" : "non"}</p>}
+        {!labelChangedNow && added.length === 0 && removed.length === 0 && renamed.length === 0 && <p style={{ margin: "4px 0" }}>Caractère obligatoire : {required ? "oui" : "non"}</p>}
         <small className="muted">Les projets existants ne sont pas modifiés ; seuls les futurs projets utiliseront cette version.</small></section>}
       {error && <div className="err" role="alert" data-question-editor-error>{error}</div>}{notice && <p className="ok" role="status" data-question-editor-saved>{notice}</p>}
     </div>
