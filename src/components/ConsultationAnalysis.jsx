@@ -48,7 +48,7 @@ export function Analysis({ data, id, revision, run, goTo }) {
   </section>;
 }
 
-const SECTIONS = [["synthesis", "1 · Synthèse"], ["points", "2 · Points à examiner"], ["lines", "3 · Comparatif détaillé"], ["recommendation", "Décision du MOE"]];   // trois niveaux, puis la décision (CONSULT-OFFER-ANALYSIS-UX-V3)
+const SECTIONS = [["synthesis", "1 · Synthèse"], ["points", "2 · Points à examiner"], ["lines", "3 · Comparatif détaillé"], ["recommendation", "Points de vigilance"]];   // trois niveaux, puis la décision (CONSULT-OFFER-ANALYSIS-UX-V3)
 const scrollToSection = (lotId, key) => document.querySelector(`[data-ops-analysis="${lotId}"] [data-analysis-section="${key}"]`)?.scrollIntoView({ behavior: "smooth", block: "start" });
 
 // Action principale unique de la page, selon l'état de l'analyse.
@@ -373,7 +373,7 @@ function Recommendation({ lot, id, run, reload, data }) {
     await apiFetch(`/consultations/${id}/offers/${c.companyId}/${lot.lotId}/recommendation`, { method: "POST", body: JSON.stringify({ recommended: !c.recommended, note: c.recommended ? "" : text.trim() }) });
     setNote(null); reload();
   });
-  return <section className="analysis-block offer-review" data-offer-review={lot.lotId} data-analysis-recommendation data-analysis-section="recommendation"><h4>DÉCISION DU MOE</h4>
+  return <section className="analysis-block offer-review" data-offer-review={lot.lotId} data-analysis-recommendation data-analysis-section="recommendation"><h4>POINTS DE VIGILANCE AVANT DÉCISION</h4>
     <div className={`analysis-ready ${ready.remaining ? "open" : "done"}`} data-analysis-ready>
       <b>{ready.remaining ? `⚠ ${ready.remaining} point${ready.remaining > 1 ? "s" : ""} restent à traiter` : "✓ Analyse prête"}</b>
       <ul>{ready.items.map(([label, count, detail]) => <li key={label} data-ready-item={count ? "open" : "ok"}>{count ? `⚠ ${detail}` : `✓ ${label}`}</li>)}</ul>
