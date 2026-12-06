@@ -1,6 +1,5 @@
 import { useEffect, useState } from "react";
 import { apiFetch } from "../api/client";
-import { FloatingMenuList } from "./FloatingMenuList";
 import "../feasibility-rules.css";
 
 // PLANNING-DPGF-UNMATCHED-01 : « Examiner » ouvre les lignes DPGF qui n'ont généré aucune activité Planning, avec la raison et l'action : créer une activité, associer, ignorer pour le planning (explicite).
@@ -12,7 +11,6 @@ export function PlanningUnmatchedLines({ projectId, revision, onClose, onChanged
   const [data, setData] = useState(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const [menu, setMenu] = useState(null);
   const [associating, setAssociating] = useState(null);   // { key, taskId }
   const base = `/cctps/${projectId}/planning`;
   const load = () => apiFetch(`${base}/unmatched-lines`).then(setData).catch((e) => setError(errorText(e)));
@@ -22,7 +20,7 @@ export function PlanningUnmatchedLines({ projectId, revision, onClose, onChanged
     try { await apiFetch(`${base}/dpgf-lines/decision`, { method: "POST", body: JSON.stringify({ line_key, action, ...extra }) }); setAssociating(null); await load(); onChanged?.(); } catch (e) { setError(errorText(e)); } finally { setBusy(false); }
   };
   const agencyRule = async (line) => {
-    setMenu(null); setBusy(true); setError("");
+    setBusy(true); setError("");
     try { await apiFetch("/planning-v1/mappings", { method: "PUT", body: JSON.stringify({ catalog_code: line.catalog_code, behavior: "STANDALONE_TASK", unit: line.unit || "", task_label: line.designation }) }); setData({ ...data, ruleNote: "Règle agence enregistrée : elle s'appliquera aux nouveaux projets. Ce projet garde ses décisions." }); } catch (e) { setError(errorText(e)); } finally { setBusy(false); }
   };
   if (!data) return <aside className="pln-card pln-drawer" data-planning-unmatched role="dialog" aria-label="Lignes DPGF sans activité Planning">{error ? <div className="err" role="alert">{error}</div> : <p>Chargement…</p>}</aside>;
@@ -49,10 +47,9 @@ export function PlanningUnmatchedLines({ projectId, revision, onClose, onChanged
                 <button type="button" className="link-button" onClick={() => setAssociating(null)}>Annuler</button></span>
               : <button type="button" className="secondary" data-planning-line-associate disabled={busy} onClick={() => setAssociating({ key: line.line_key, taskId: "" })}>Associer à une activité existante</button>)}
             <button type="button" className="secondary" data-planning-line-ignore disabled={busy} title="Poste sans incidence sur le planning (frais divers, élément administratif…)" onClick={() => decide(line.line_key, "IGNORE")}>Ne pas planifier</button>
-            <span className="frl-menu"><button type="button" className="link-button" aria-label={`Autres actions pour ${line.designation}`} aria-expanded={menu === line.line_key} data-planning-line-menu onClick={() => setMenu(menu === line.line_key ? null : line.line_key)}>Autres actions ▾</button>
-              {menu === line.line_key && <FloatingMenuList onClose={() => setMenu(null)} minWidth={260}>
-                <button type="button" role="menuitem" data-planning-line-open-dpgf onClick={() => { setMenu(null); try { window.sessionStorage.setItem(DPGF_FOCUS_KEY, line.line_key); } catch { /* stockage indisponible */ } onOpenDpgf?.(line); }}>Voir dans la DPGF</button>
-                {line.catalog_code && <button type="button" role="menuitem" data-planning-line-rule onClick={() => agencyRule(line)}>Créer une règle agence : toujours créer une activité pour ce poste</button>}</FloatingMenuList>}</span></div></li>)}</ul></>}
+            {/* PVj6DekJ : plus de menu « Autres actions ». Depuis la DPGF (ligne ciblée) : rien de plus que les trois décisions. Depuis le Planning : un simple lien vers la ligne. */}
+            {!onlyKey && onOpenDpgf && <button type="button" className="link-button" data-planning-line-open-dpgf onClick={() => { try { window.sessionStorage.setItem(DPGF_FOCUS_KEY, line.line_key); } catch { /* stockage indisponible */ } onOpenDpgf(line); }}>Voir la ligne DPGF</button>}
+            {!onlyKey && line.catalog_code && <button type="button" className="link-button" data-planning-line-rule disabled={busy} title="Pour les prochains projets de l’agence" onClick={() => agencyRule(line)}>Toujours créer une activité pour ce poste</button>}</div></li>)}</ul></>}
     {ignored.length > 0 && <details data-planning-unmatched-ignored><summary>Postes non planifiés ({ignored.length})</summary>
       <ul>{ignored.map((line) => <li key={line.line_key}>{line.designation} <button type="button" className="link-button" data-planning-line-restore disabled={busy} onClick={() => decide(line.line_key, "RESTORE")}>Remettre à traiter</button></li>)}</ul></details>}
   </aside>;

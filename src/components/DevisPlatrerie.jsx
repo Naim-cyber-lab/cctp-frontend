@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { createPriceReference, deletePlanningTask, getEconomicsLibrary, getPlanningProjection } from "../api/client";
-import { CircleAlert, ExternalLink, EyeOff, Info, Plus, Trash2, X } from "lucide-react";
+import { CircleAlert, ExternalLink, Info, Plus, Trash2, X } from "lucide-react";
 import { PlanningUnmatchedLines } from "./PlanningUnmatchedLines";
 import { InlinePersonalizationDrawer, InlinePersonalizationTrigger } from "./InlinePersonalization";
 import "../devis-platrerie.css";
@@ -406,10 +406,10 @@ export function LotTable({ devis, lotId, engine, editable, onOpenWork, filter = 
               <td className="num total" data-devis-amount>{line.amount === null || line.amount === undefined ? "—" : money.format(line.amount)}</td>
               <td><span className={`devis-pl-status ${STATUS[line.status]?.[1]}`}>{STATUS[line.status]?.[0] || line.status}</span></td>
               <td className="act">
-                {editable && <button type="button" title="Retirer cette ligne du DPGF" aria-label="Retirer cette ligne du DPGF" data-devis-exclude={line.stableKey} onClick={() => setExcludeFor(line)}><EyeOff size={15} /></button>}
+                {editable && <button type="button" title="Retirer cette ligne du DPGF" aria-label="Retirer cette ligne du DPGF" data-devis-exclude={line.stableKey} onClick={() => setExcludeFor(line)}><Trash2 size={15} /></button>}
                 <button type="button" title="Voir l'ouvrage CCTP" data-devis-goto onClick={() => onOpenWork?.({ workId: line.workId, questionId: line.sourceQuestionIds?.[0] })}><ExternalLink size={15} /></button>
                 <button type="button" title="Pourquoi cet élément existe-t-il ?" data-devis-why aria-expanded={explain === line.stableKey} onClick={() => setExplain(explain === line.stableKey ? "" : line.stableKey)}><Info size={15} /></button>
-                {engine && line.origin !== "MANUAL" && <InlinePersonalizationTrigger onOpen={() => { window.dispatchEvent(new CustomEvent("calepin:inline-personalize", { detail: { entityType: "dpgf_line", entityId: line.stableKey, projectId: devis.cctpId, noHost: true } })); setInlineFor(line.stableKey); }} />}
+                {engine && line.origin !== "MANUAL" && <InlinePersonalizationTrigger label="Modifier cette ligne" onOpen={() => { window.dispatchEvent(new CustomEvent("calepin:inline-personalize", { detail: { entityType: "dpgf_line", entityId: line.stableKey, projectId: devis.cctpId, noHost: true } })); setInlineFor(line.stableKey); }} />}
               </td>
             </tr>;
             const extra = [];
