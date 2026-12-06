@@ -3,12 +3,12 @@ import { ArrowLeft, BookOpenCheck, CalendarRange, ClipboardCheck, FileSpreadshee
 
 const ITEMS = [
   ["overview", "Vue d’ensemble", LayoutDashboard],
+  ["documents", "Documents", FolderOpen],   // UO4TcFnC : source de données commune, point d'entrée du projet (jamais une étape obligatoire)
   ["feasibility", "Faisabilité", ClipboardCheck],
   ["cctp", "CCTP", FileText],
   ["estimate", "DPGF", FileSpreadsheet],
   ["planning", "Planning", CalendarRange],
   ["consultation", "Consultation", Send],
-  ["documents", "Documents", FolderOpen],
 ];
 
 /** Navigation d'un projet (UX-PROJET-CTX-01) : seulement un retour vers « Projets » puis les onglets du projet. L'onglet actif indique la section ;

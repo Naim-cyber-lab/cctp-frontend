@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useState } from "react";
-import { Building2, X } from "lucide-react";
+import { Pencil, X } from "lucide-react";
 import { apiFetch, getQuestionnaireCatalog, listQuestionChanges, proposeQuestionChange } from "../api/client";
 import { SaveWorkTemplateModal } from "./SaveWorkTemplateModal";
 
@@ -7,7 +7,7 @@ import { SaveWorkTemplateModal } from "./SaveWorkTemplateModal";
  *  Modifier la valeur affichée agit sur ce projet ; le crayon change le comportement proposé sur les futurs projets (brouillon agence → impact → publication, dans la Bibliothèque). */
 export function InlinePersonalizationTrigger({ onOpen, label = "Personnaliser pour mon agence" }) {
   // `data-hot` : survol réel du crayon (un bouton dans un <label> reçoit sinon :hover quand on survole tout le label).
-  return <button type="button" className="inline-pencil" data-inline-personalize title={`${label} — modifie le modèle utilisé sur les prochains projets`} aria-label={label} onClick={(event) => { event.stopPropagation?.(); onOpen(event); }} onPointerDown={(event) => event.stopPropagation?.()} onPointerEnter={(event) => event.currentTarget.setAttribute("data-hot", "")} onPointerLeave={(event) => event.currentTarget.removeAttribute("data-hot")}><Building2 size={14} /></button>;
+  return <button type="button" className="inline-pencil" data-inline-personalize title={`${label} — modifie le modèle utilisé sur les prochains projets`} aria-label={label} onClick={(event) => { event.stopPropagation?.(); onOpen(event); }} onPointerDown={(event) => event.stopPropagation?.()} onPointerEnter={(event) => event.currentTarget.setAttribute("data-hot", "")} onPointerLeave={(event) => event.currentTarget.removeAttribute("data-hot")}><Pencil size={14} /></button>;
 }
 
 export const openLibraryAt = (projectId, target) => window.dispatchEvent(new CustomEvent("calepin:open-library", { detail: { projectId, target } }));
