@@ -481,6 +481,13 @@ function AuthenticatedApp({ user, onLogout }) {
   };
   const openNotification = (item) => {
     if (!item.read) notifications.markRead([item.id]);
+    // COLLAB : une mention dans un fil contextualisé ouvre le bon projet, le bon module, surligne l’objet puis ouvre son fil
+    if (item.target?.thread && item.cctpId) {
+      const thread = item.target.thread;
+      window.dispatchEvent(new CustomEvent("calepin:goto-thread-object", { detail: { projectId: item.cctpId, module: thread.module, entityType: thread.entityType, entityId: thread.entityId } }));
+      setTimeout(() => { window.dispatchEvent(new CustomEvent("calepin:open-thread", { detail: { projectId: item.cctpId, module: thread.module, entityType: thread.entityType, entityId: thread.entityId, label: thread.label } })); window.dispatchEvent(new Event("cctp:open-discussion")); }, 2500);
+      return;
+    }
     if (item.kind === "devis_access") { openPreview(item.cctpId); return; }
     if (item.kind === "task_assigned") { setTasksOpen(true); return; }
     if (item.kind === "validation") { setCctpSection("library"); changeWorkspaceTab("cctp"); return; }
