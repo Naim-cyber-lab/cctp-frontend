@@ -283,12 +283,13 @@ export function SelectionPage({
     () =>
       chapters.filter(
         (c) =>
+          (!c.archived || selected.includes(c.id)) &&
           (category === "Tous" || c.category === category) &&
           `${c.title} ${c.description}`
             .toLowerCase()
             .includes(query.toLowerCase()),
       ),
-    [category, query],
+    [category, query, selected, chapters],
   );
   const originalSelected = initial?.selected || [];
   const addedLots = selected.filter((id) => !originalSelected.includes(id));
