@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { MessageCircle, Check, RotateCcw, ArrowLeft } from "lucide-react";
-import { listThreads, markThreadRead, openThread, readThread, replyThread, setThreadStatus, threadSummary } from "../api/client";
+import { getCctpPeople, listThreads, markThreadRead, openThread, readThread, replyThread, setThreadStatus, threadSummary } from "../api/client";
 
 // COLLAB-01/02/03 : fils de discussion rattachés à un objet (module + type + identifiant stable). Un seul moteur : le panneau Discussion existant.
 export const THREAD_MODULES = { PROJECT: "Discussion générale", FEASIBILITY: "Faisabilité", CCTP: "CCTP", DPGF: "DPGF", PLANNING: "Planning", CONSULTATION: "Consultation", DOCUMENTS: "Documents" };
@@ -35,6 +35,10 @@ export function ThreadView({ target, onBack, onOpenProject }) {
   const [body, setBody] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [people, setPeople] = useState([]);
+  useEffect(() => { let alive = true; getCctpPeople(projectId).then((data) => { if (alive) setPeople(Array.isArray(data) ? data : data.people || []); }).catch(() => {}); return () => { alive = false; }; }, [projectId]);
+  const mention = /(^|s)@([w.-]*)$/.exec(body);
+  const suggestions = mention ? people.filter((p) => p.name.toLowerCase().startsWith(mention[2].toLowerCase())).slice(0, 5) : [];
   useEffect(() => {
     let alive = true;
     setThread(null); setError("");
@@ -69,6 +73,7 @@ export function ThreadView({ target, onBack, onOpenProject }) {
     </ul>
     {error && <p className="err" role="alert">{error}</p>}
     {thread.status !== "ARCHIVED" && <form onSubmit={send} style={{ display: "grid", gap: 6 }}>
+      {suggestions.length > 0 && <ul data-mention-list style={{ listStyle: "none", margin: 0, padding: 4, border: "1px solid var(--line, #ddd)", borderRadius: 6, background: "var(--surface, #fff)" }}>{suggestions.map((p) => <li key={p.userId}><button type="button" className="link-button" data-mention-option={p.name} onClick={() => setBody(body.replace(/@([w.-]*)$/, `@${p.name} `))}>@{p.name}</button></li>)}</ul>}
       <textarea rows={2} value={body} onChange={(event) => setBody(event.target.value)} placeholder="Votre message… (@ pour mentionner)" aria-label="Votre message" data-thread-input />
       <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
         <button type="submit" className="primary" disabled={busy || !body.trim()} data-thread-send>Envoyer</button>
