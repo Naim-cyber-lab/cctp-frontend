@@ -31,7 +31,7 @@ const QUANTITY_MODES = [
 ];
 
 /** Consultation › Dossier : quantités du DPGF réellement envoyé (le DPGF interne n'est jamais modifié ; les prix du MOE ne sont jamais transmis). */
-function DpgfQuantityCard({ id, data, run }) {
+function DpgfQuantityCard({ id, data, run, onNewVersion }) {
   const mode = data.settings?.quantityDisclosureMode || "PROVIDED";
   const [preview, setPreview] = useState(null);
   const locked = data.status !== "DRAFT" && data.status !== "READY";
@@ -48,6 +48,7 @@ function DpgfQuantityCard({ id, data, run }) {
     <article className="consult-card" data-dpgf-quantity-card>
       <h4>{locked ? "DPGF transmise" : "Contenu de la DPGF transmise"}</h4>
       <p className="consult-hint">{locked ? "Paramètres figés à l’envoi : les entreprises ont reçu cette version. Pour les modifier, créez une nouvelle version du dossier." : "Choisissez quelles informations les entreprises recevront pour établir leur offre."}</p>
+      {locked && onNewVersion && <p><button type="button" data-dpgf-new-version onClick={() => { if (window.confirm("Les entreprises ont déjà reçu la version actuelle.\n\nUne nouvelle version devra être envoyée pour que ces modifications soient prises en compte.\n\nCréer une nouvelle version du dossier ?")) onNewVersion(); }}>Créer une nouvelle version du dossier</button></p>}
       <fieldset disabled={locked} style={{ border: 0, padding: 0, margin: 0 }}><legend>{locked ? "Quantités" : "Que souhaitez-vous transmettre comme quantités ?"}</legend>
         <div className="consult-qty-cards" style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(190px, 1fr))", gap: 10, marginTop: 6 }}>
           {QUANTITY_MODES.map(([value, label, help]) => <label key={value} className="consult-qty-card" data-selected={mode === value ? "true" : "false"} style={{ display: "grid", gap: 4, alignContent: "start", padding: "10px 12px", border: `2px solid ${mode === value ? "#1f5a46" : "#dfe5df"}`, borderRadius: 12, background: mode === value ? "#f1f7f3" : "#fff", cursor: locked ? "default" : "pointer" }}>
@@ -140,32 +141,49 @@ function DpgfVerification({ id, data }) {
     </ul></div>;
 }
 
-function OptionsEditor({ id, data, run }) {
+function OptionsEditor({ id, data, run, onNewVersion }) {
   const [items, setItems] = useState(() => data.options || []);
-  const [dirty, setDirty] = useState(false);
+  const [dirty, setDirty] = useState(false), [confirmVersion, setConfirmVersion] = useState(false);
   const change = (list) => { setItems(list); setDirty(true); };
   const patch = (i, p) => change(items.map((x, j) => (j === i ? { ...x, ...p } : x)));
-  const published = data.status !== "DRAFT" && data.status !== "READY";
+  const locked = data.status !== "DRAFT" && data.status !== "READY";
+  const sentIndex = (data.revisions || []).find((r) => r.active)?.index;
+  const lotTitle = (lotId) => data.lots.find((l) => l.lotId === lotId)?.title || "";
+  const add = () => change([...items, { id: Math.random().toString(36).slice(2, 12), lotId: data.lots[0].lotId, label: "", description: "", pricingMode: "LUMP", unit: "", quantity: "", required: false }]);
+  const addButton = <button type="button" data-consult-add-option disabled={!data.lots.length} onClick={add}>+ Ajouter une option</button>;
   return (
-    <div className="options-editor" data-consult-options>
-      <h4>Options à chiffrer</h4>
-      <p className="consult-hint">Prestations facultatives que les entreprises doivent chiffrer à part de leur prix de base. Elles sont les mêmes pour toutes les entreprises du lot et figées dans le dossier envoyé.{published ? " Le dossier est déjà publié : une modification impose un nouvel indice." : ""}</p>
-      {items.map((o, i) => <div className="portal-option" key={o.id || i} data-consult-option>
-        <label>Intitulé<input type="text" data-consult-option-label value={o.label} onChange={(e) => patch(i, { label: e.target.value })} /></label>
-        <label>Lot<select data-consult-option-lot value={o.lotId} onChange={(e) => patch(i, { lotId: e.target.value })}>{data.lots.map((l) => <option key={l.lotId} value={l.lotId}>Lot {l.lotId} · {l.title}</option>)}</select></label>
-        <label>Mode de chiffrage<select data-consult-option-mode value={o.pricingMode} onChange={(e) => patch(i, { pricingMode: e.target.value })}><option value="LUMP">Prix forfaitaire</option><option value="UNIT">Prix unitaire × quantité</option></select></label>
-        {o.pricingMode === "UNIT" && <><label>Unité<input type="text" data-consult-option-unit value={o.unit || ""} onChange={(e) => patch(i, { unit: e.target.value })} /></label>
-          <label>Quantité<input type="number" min="0" step=".01" data-consult-option-qty value={o.quantity ?? ""} onChange={(e) => patch(i, { quantity: e.target.value })} /></label></>}
-        <label>Chiffrage obligatoire<select data-consult-option-required value={o.required ? "1" : "0"} onChange={(e) => patch(i, { required: e.target.value === "1" })}><option value="0">Non</option><option value="1">Oui</option></select></label>
-        <label style={{ gridColumn: "1 / -1" }}>Description<textarea rows={2} data-consult-option-desc value={o.description || ""} onChange={(e) => patch(i, { description: e.target.value })} /></label>
-        <button type="button" className="icon" aria-label="Supprimer l'option" onClick={() => change(items.filter((_, j) => j !== i))}><Trash2 size={14} /></button>
-      </div>)}
-      {items.length === 0 && <p className="consult-hint">Aucune option à chiffrer.</p>}
-      <div className="consult-buttons">
-        <button type="button" data-consult-add-option disabled={!data.lots.length} onClick={() => change([...items, { id: Math.random().toString(36).slice(2, 12), lotId: data.lots[0].lotId, label: "", description: "", pricingMode: "LUMP", unit: "", quantity: "", required: false }])}>Ajouter une option à chiffrer</button>
-        {dirty && <button type="button" className="primary" data-consult-save-options onClick={() => run(async () => { const r = await apiFetch(`/consultations/${id}/options`, { method: "PUT", body: JSON.stringify({ options: items }) }); setItems(r.options); setDirty(false); })}>Enregistrer les options</button>}
-      </div>
-    </div>
+    <section className="options-editor consult-card" data-consult-options style={{ marginTop: 18, paddingTop: 14, borderTop: "2px solid #dfe5df" }}>
+      <h4 style={{ margin: 0 }}>Options à chiffrer</h4>
+      <p className="consult-hint">Ajoutez les prestations facultatives que les entreprises doivent chiffrer séparément de leur offre de base. Elles sont identiques pour toutes les entreprises du lot et figées dans le dossier envoyé.</p>
+      {locked ? <div data-consult-options-locked>
+        <p><b>{items.length} option{items.length > 1 ? "s" : ""}</b> {sentIndex ? `dans la version ${sentIndex} envoyée` : "dans la version envoyée"} — lecture seule : le dossier envoyé n’est plus modifiable.</p>
+        {items.map((o, i) => <div key={o.id || i} data-consult-option-readonly style={{ padding: "6px 0" }}><b>Option {String(i + 1).padStart(2, "0")}</b> · {o.label || "Sans intitulé"}<br /><small className="muted">Lot {o.lotId}{lotTitle(o.lotId) ? ` · ${lotTitle(o.lotId)}` : ""} · {o.pricingMode === "UNIT" ? `prix unitaire × ${o.quantity ?? "?"} ${o.unit || ""}` : "prix forfaitaire"}{o.required ? " · chiffrage obligatoire" : ""}</small></div>)}
+        {items.length === 0 && <p className="consult-hint">Aucune option n’a été prévue pour cette consultation.</p>}
+        {confirmVersion
+          ? <div role="alertdialog" data-consult-new-version-confirm style={{ padding: "10px 12px", background: "#fff7e0", border: "1px solid #ecd9a0", borderRadius: 10 }}>
+            <b>Les entreprises ont déjà reçu la version {sentIndex || "précédente"}.</b>
+            <p style={{ margin: "6px 0" }}>Une nouvelle version devra être envoyée pour que ces modifications soient prises en compte.</p>
+            <div className="consult-buttons"><button type="button" className="primary" data-consult-new-version-go onClick={() => { setConfirmVersion(false); onNewVersion?.(); }}>Créer une nouvelle version du dossier</button><button type="button" onClick={() => setConfirmVersion(false)}>Annuler</button></div></div>
+          : <div className="consult-buttons"><button type="button" data-consult-new-version onClick={() => setConfirmVersion(true)}>Créer une nouvelle version du dossier</button></div>}
+      </div> : <>
+        {items.map((o, i) => <div className="portal-option" key={o.id || i} data-consult-option>
+          <h5 style={{ gridColumn: "1 / -1", margin: 0 }}>Option {String(i + 1).padStart(2, "0")}</h5>
+          <label>Intitulé<input type="text" data-consult-option-label value={o.label} onChange={(e) => patch(i, { label: e.target.value })} /></label>
+          <label>Lot<select data-consult-option-lot value={o.lotId} onChange={(e) => patch(i, { lotId: e.target.value })}>{data.lots.map((l) => <option key={l.lotId} value={l.lotId}>Lot {l.lotId} · {l.title}</option>)}</select></label>
+          <label>Mode de chiffrage<select data-consult-option-mode value={o.pricingMode} onChange={(e) => patch(i, { pricingMode: e.target.value })}><option value="LUMP">Prix forfaitaire</option><option value="UNIT">Prix unitaire × quantité</option></select></label>
+          {o.pricingMode === "UNIT" && <><label>Unité<input type="text" data-consult-option-unit value={o.unit || ""} onChange={(e) => patch(i, { unit: e.target.value })} /></label>
+            <label>Quantité<input type="number" min="0" step=".01" data-consult-option-qty value={o.quantity ?? ""} onChange={(e) => patch(i, { quantity: e.target.value })} /></label></>}
+          <label>Chiffrage obligatoire<select data-consult-option-required value={o.required ? "1" : "0"} onChange={(e) => patch(i, { required: e.target.value === "1" })}><option value="0">Non</option><option value="1">Oui</option></select></label>
+          <label style={{ gridColumn: "1 / -1" }}>Description<textarea rows={2} data-consult-option-desc value={o.description || ""} onChange={(e) => patch(i, { description: e.target.value })} /></label>
+          <button type="button" className="icon" aria-label="Supprimer l'option" onClick={() => change(items.filter((_, j) => j !== i))}><Trash2 size={14} /></button>
+        </div>)}
+        {items.length === 0 && <p className="consult-empty" data-consult-no-option>Aucune option prévue pour cette consultation.</p>}
+        <div className="consult-buttons">
+          {addButton}
+          {dirty && <button type="button" className="primary" data-consult-save-options onClick={() => run(async () => { const r = await apiFetch(`/consultations/${id}/options`, { method: "PUT", body: JSON.stringify({ options: items }) }); setItems(r.options); setDirty(false); })}>Enregistrer les options</button>}
+        </div>
+      </>}
+    </section>
   );
 }
 
@@ -310,8 +328,8 @@ export function ConsultationDetail({ id, project, initialTab, onBack }) {
                 {data.documents.map((d) => <li key={d.name}><button type="button" className="doc-link" data-consult-doc={d.id || d.name} onClick={() => openDocument(d.name === "CCTP.pdf" ? `/consultations/${id}/dossier/cctp.pdf` : d.name === "DPGF.xlsx" ? `/consultations/${id}/dossier/dpgf.xlsx` : d.kind === "planning" ? `/consultations/${id}/dossier/planning.pdf` : `/consultations/${id}/dossier/documents/${d.id}`, d.name).catch((e) => setError(e.message))}><Eye size={14} /> {d.name}{d.size ? <small> ({Math.round(d.size / 1024)} Ko)</small> : null}</button></li>)}
               </ul>
               <PlanningCard id={id} data={data} run={run} />
-              <DpgfQuantityCard id={id} data={data} run={run} />
-              <OptionsEditor id={id} data={data} run={run} />
+              <DpgfQuantityCard id={id} data={data} run={run} onNewVersion={() => { setOpsTab("revisions"); setOpsKey((n) => n + 1); }} />
+              <OptionsEditor id={id} data={data} run={run} onNewVersion={() => { setOpsTab("revisions"); setOpsKey((n) => n + 1); }} />
             </>}
             {step === 3 && <>
               <h3>4 · Date limite de remise des offres</h3>

@@ -16,20 +16,28 @@ export function SaveWorkTemplateModal({ projectId, work, onClose }) {
   const [busy, setBusy] = useState(false);
   const [saved, setSaved] = useState(null);
 
+  const [keep, setKeep] = useState(null), [initial] = useState(() => ({ name: form.name, workFamily: form.workFamily, description: "" })), [confirmQuit, setConfirmQuit] = useState(false);
   useEffect(() => {
-    saveWorkAsTemplate({ cctpId: projectId, workId: work.id, name: form.name, workFamily: form.workFamily, save: false }).then(setPreview).catch((reason) => setError(reason.message));
+    saveWorkAsTemplate({ cctpId: projectId, workId: work.id, name: form.name, workFamily: form.workFamily, save: false }).then((result) => { setPreview(result); setKeep(new Set(result.reusable.map((row) => row.questionId))); }).catch((reason) => setError(reason.message));
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  const defaultKeep = preview ? new Set(preview.reusable.map((row) => row.questionId)) : new Set();
+  const dirty = !saved && (form.name !== initial.name || form.workFamily !== initial.workFamily || form.description !== initial.description || (keep && (keep.size !== defaultKeep.size || [...keep].some((id) => !defaultKeep.has(id)))));
+  const requestClose = () => { if (dirty) setConfirmQuit(true); else onClose(); };
+  useEffect(() => { const onKey = (event) => { if (event.key === "Escape") { event.stopPropagation(); requestClose(); } }; document.addEventListener("keydown", onKey, true); return () => document.removeEventListener("keydown", onKey, true); });
+  const toggle = (id) => setKeep((current) => { const next = new Set(current); if (next.has(id)) next.delete(id); else next.add(id); return next; });
 
   const save = async () => {
     if (!form.name.trim() || !form.workFamily.trim()) { setError("Indiquez le nom du modèle et sa famille d’ouvrage."); return; }
     setBusy(true); setError("");
-    try { setSaved(await saveWorkAsTemplate({ cctpId: projectId, workId: work.id, name: form.name, workFamily: form.workFamily, description: form.description, save: true })); }
+    try { setSaved(await saveWorkAsTemplate({ cctpId: projectId, workId: work.id, name: form.name, workFamily: form.workFamily, description: form.description, keepQuestionIds: [...(keep || [])], save: true })); }
     catch (reason) { setError(reason.message); } finally { setBusy(false); }
   };
 
-  return <div className="consult-modal-backdrop" data-save-template-modal onMouseDown={(event) => event.target === event.currentTarget && onClose()}>
+  return <div className="consult-modal-backdrop" data-save-template-modal onMouseDown={(event) => event.target === event.currentTarget && requestClose()}>
     <div className="consult-modal template-editor" role="dialog" aria-modal="true" aria-label="Enregistrer comme modèle d’ouvrage">
-      <header className="template-editor-head"><div><small>Plâtrerie</small><h3>Créer un modèle d’ouvrage</h3></div><button type="button" className="icon close" aria-label="Fermer" onClick={onClose}><X size={18} /></button></header>
+      <header className="template-editor-head"><div><small>Plâtrerie</small><h3>Créer un modèle d’ouvrage</h3></div><button type="button" className="icon close" aria-label="Fermer" onClick={requestClose}><X size={18} /></button></header>
+      {confirmQuit && <div role="alertdialog" data-save-template-unsaved style={{ margin: "8px 0", padding: "10px 12px", background: "#fff7e0", border: "1px solid #ecd9a0", borderRadius: 10 }}><b>Vous avez des modifications non enregistrées.</b>
+        <div className="consult-buttons"><button type="button" data-save-template-continue onClick={() => setConfirmQuit(false)}>Continuer l’édition</button><button type="button" data-save-template-quit onClick={onClose}>Quitter sans enregistrer</button></div></div>}
       {error && <div className="login-error" role="alert" data-save-template-error>{error}</div>}
       {saved ? <div data-save-template-done>
         <p><b>Modèle « {saved.template.name} » enregistré</b> (version 1, {saved.reusableCount} information{saved.reusableCount > 1 ? "s" : ""} réutilisable{saved.reusableCount > 1 ? "s" : ""}).</p>
@@ -45,13 +53,12 @@ export function SaveWorkTemplateModal({ projectId, work, onClose }) {
         {preview ? <div className="template-preview" data-save-template-summary>
           <p>Informations réutilisables détectées : <b data-reusable-count>{preview.reusableCount}</b></p>
           <p>Informations propres au projet exclues : <b data-excluded-count>{preview.excludedCount}</b></p>
-          <button type="button" className="secondary" data-save-template-detail onClick={() => setDetail((value) => !value)}>{detail ? "Masquer le détail" : "Voir le détail"}</button>
-          {detail && <div className="template-preview-detail" data-save-template-detail-list>
-            <h4>Conservées dans le modèle</h4><ul>{preview.reusable.map((row) => <li key={row.questionId}><b>{row.label}</b> <span>{show(row.value)}</span></li>)}{preview.reusable.length === 0 && <li>Aucune.</li>}</ul>
-            <h4>Exclues (propres au projet)</h4><ul>{preview.excluded.map((row) => <li key={row.questionId} className="excluded"><b>{row.label}</b> <span>{show(row.value)}</span></li>)}{preview.excluded.length === 0 && <li>Aucune.</li>}</ul>
-          </div>}
+          <p className="consult-hint">Réponses à conserver dans le modèle. Décochez ce que vous ne souhaitez pas réutiliser. Les données propres au projet (localisation, quantités…) ne se standardisent pas. Ce modèle ne change pas cet ouvrage : il sert de point de départ pour les futurs projets.</p>
+          <ul className="template-keep-list" data-save-template-keep style={{ listStyle: "none", padding: 0, margin: 0, display: "grid", gap: 4 }}>
+            {[...preview.reusable, ...preview.excluded].map((row) => <li key={row.questionId} className={defaultKeep.has(row.questionId) ? "" : "excluded"}><label style={{ display: "flex", gap: 8, alignItems: "baseline" }}><input type="checkbox" data-save-template-keep-answer={row.questionId} disabled={!defaultKeep.has(row.questionId)} checked={Boolean(keep?.has(row.questionId))} onChange={() => toggle(row.questionId)} /><span><b>{row.label}</b> <span className="muted">{show(row.value)}</span>{!defaultKeep.has(row.questionId) && <small className="muted"> · propre au projet, non réutilisable</small>}</span></label></li>)}
+            {preview.reusable.length + preview.excluded.length === 0 && <li>Aucune réponse renseignée pour cet ouvrage.</li>}</ul>
         </div> : !error && <p className="panel-empty">Analyse de l’ouvrage…</p>}
-        <div className="consult-buttons template-editor-actions"><button type="button" onClick={onClose}>Annuler</button><button type="button" className="primary" data-save-template-submit disabled={busy || !preview} onClick={save}><Check size={14} /> {busy ? "Enregistrement…" : "Enregistrer"}</button></div>
+        <div className="consult-buttons template-editor-actions"><button type="button" onClick={requestClose}>Annuler</button><button type="button" className="primary" data-save-template-submit disabled={busy || !preview} onClick={save}><Check size={14} /> {busy ? "Enregistrement…" : "Enregistrer"}</button></div>
       </>}
     </div>
   </div>;

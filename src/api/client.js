@@ -412,7 +412,8 @@ export const listSharedStandards = (params = {}) => apiFetch(`/economics/standar
 export const getEconomicsLibrary = (params = {}) => apiFetch(`/economics/library?${new URLSearchParams(params)}`);
 export const listEconomySheets = (params = {}) => apiFetch(`/economics/sheets?${new URLSearchParams(params)}`);
 export const associateAttachment = (cctpId, attachmentId, module, lot = null) => apiFetch(`/cctps/${cctpId}/attachments/${attachmentId}/associations`, { method: 'POST', body: JSON.stringify({ module, lot }) });
-export const getPlanningProjection = (cctpId) => apiFetch(`/cctps/${cctpId}/planning/dpgf-projection`);
+export const deletePlanningTask = (cctpId, taskId) => apiFetch(`/cctps/${cctpId}/planning/tasks/${encodeURIComponent(taskId)}`, { method: "DELETE" });
+export const getPlanningProjection =(cctpId) => apiFetch(`/cctps/${cctpId}/planning/dpgf-projection`);
 export async function downloadCanonicalNotice(id, format, name = 'notice-de-faisabilite') { const response = await fetch(`${API_URL}/cctps/${id}/feasibility/canonical/notice.${format}`, { credentials: 'include', headers: authHeaders() }); if (!response.ok) throw new Error('Impossible de générer le document'); const blob = await response.blob(); const url = URL.createObjectURL(blob); const link = document.createElement('a'); link.href = url; link.download = `${name}.${format}`; document.body.appendChild(link); link.click(); link.remove(); URL.revokeObjectURL(url); }
 export const dissociateAttachment = (cctpId, attachmentId, module, lot = null) => apiFetch(`/cctps/${cctpId}/attachments/${attachmentId}/associations?module=${encodeURIComponent(module)}${lot ? `&lot=${encodeURIComponent(lot)}` : ''}`, { method: 'DELETE' });
 

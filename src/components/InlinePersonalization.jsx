@@ -1,6 +1,7 @@
 import { Fragment, useEffect, useState } from "react";
 import { Building2, X } from "lucide-react";
 import { apiFetch, getQuestionnaireCatalog, listQuestionChanges, proposeQuestionChange } from "../api/client";
+import { SaveWorkTemplateModal } from "./SaveWorkTemplateModal";
 
 /** Pattern transversal de personnalisation contextuelle (INLINE-PERSONALIZATION-CORE-01) : le crayon ✏️ signifie TOUJOURS « Personnaliser cet élément pour mon agence ».
  *  Modifier la valeur affichée agit sur ce projet ; le crayon change le comportement proposé sur les futurs projets (brouillon agence → impact → publication, dans la Bibliothèque). */
@@ -187,13 +188,15 @@ function DpgfLineBody({ info, choice, setChoice, canEdit, onChoose, target, onVi
 /** Ouvrage du questionnaire : trois choix simples (modèle d’ouvrage, règles de génération, textes CCTP), sans exposer le moteur interne. */
 function WorkBody({ info, target }) {
   const family = info.family ? ` de type ${info.family}` : "";
+  const [modelOpen, setModelOpen] = useState(false);
   return <div data-inline-work style={{ display: "grid", gap: 10 }}>
+    {modelOpen && <SaveWorkTemplateModal projectId={target.projectId} work={{ id: target.entityId, label: info.title, family: info.family, answers: { "Q-W01": info.title } }} onClose={() => setModelOpen(false)} />}
     <p style={{ margin: 0 }} data-inline-work-subtitle>Choisissez ce que Calepin devra réutiliser pour les prochains ouvrages{family}.</p>
     <small className="muted" data-inline-work-scope>Les modifications faites ici concernent le standard de votre agence pour les futurs projets. Les réponses de cet ouvrage se modifient directement dans le questionnaire.</small>
     {(info.links || []).map((link) => <section key={link.key || link.label} className="canon-card" data-inline-work-card={link.key} style={{ border: "1px solid #dde5df", borderRadius: 12, padding: "10px 12px", display: "grid", gap: 4 }}>
       <b>{link.title || link.label}</b><span className="muted" style={{ fontSize: 13 }}>{link.hint}</span>
       {link.summary && <small data-inline-work-summary>{link.summary}</small>}
-      <div><button type="button" className="secondary" data-inline-link={link.label} onClick={() => openLibraryAt(target.projectId, { ...link.target, label: link.label })}>{link.button || "Ouvrir"}</button></div></section>)}
+      <div><button type="button" className="secondary" data-inline-link={link.label} onClick={() => (link.key === "model" ? setModelOpen(true) : openLibraryAt(target.projectId, { ...link.target, label: link.label }))}>{link.button || "Ouvrir"}</button></div></section>)}
     <details><summary style={{ cursor: "pointer", fontSize: 13 }}>ⓘ Comment fonctionne la personnalisation agence ?</summary><p className="muted" style={{ fontSize: 13 }}>Vos modèles, règles et textes sont enregistrés pour votre agence : ils servent de point de départ sur les prochains projets. Ce projet ne change pas tant que vous ne l’appliquez pas.</p></details>
   </div>;
 }
@@ -215,6 +218,7 @@ export function InlinePersonalizationDrawer({ target, onClose, onViewCctp, onVie
   const change = { projectId: target.projectId, entityId, choice, lineKey: entityId, treatment: choice, text: needsText ? text : "" };
   const canEdit = info?.permissions?.canEdit;
   const isWork = target.entityType === "cctp_work", isQuestion = target.entityType === "question", isDpgf = target.entityType === "dpgf_line", isTask = target.entityType === "planning_task";
+  useEffect(() => { if (!isWork) return undefined; const onKey = (event) => { if (event.key === "Escape" && !document.querySelector("[data-save-template-modal]")) onClose?.(); }; document.addEventListener("keydown", onKey); return () => document.removeEventListener("keydown", onKey); }, [isWork, onClose]);
   useEffect(() => { document.body.classList.add("inline-drawer-open"); return () => document.body.classList.remove("inline-drawer-open"); }, []);   // CCTP-QEDIT-021 : l'Assistant ne recouvre plus le drawer
   return <aside className="inline-drawer" role="dialog" aria-label="Personnalisation" data-inline-drawer style={{ position: "fixed", top: 0, right: 0, bottom: 0, width: "min(460px, 100vw)", background: "var(--paper, #fff)", boxShadow: "-4px 0 24px rgba(0,0,0,.18)", padding: 16, overflowY: "auto", zIndex: 60, display: "grid", gap: 10, alignContent: "start" }}>
     <header style={{ display: "flex", justifyContent: "space-between", alignItems: "start", gap: 8 }}>

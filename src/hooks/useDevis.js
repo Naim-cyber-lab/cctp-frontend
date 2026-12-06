@@ -134,7 +134,9 @@ export function useDevis(cctpId) {
   // FEAS-MODULES-USE-001 : reprend un point de la faisabilité comme ligne libre à chiffrer (sans quantité ni prix : le MOE les renseigne)
   const addFeasibilityLine = useCallback((item) => writeManual([...(data?.manualLines || []), { id: crypto.randomUUID(), lotId: data?.commercialLot?.id || "06", designation: item.label, shortDescription: item.summary || "Point de la faisabilité à chiffrer", unit: "u", quantity: { value: null }, unitPrice: null }]), [data, writeManual]);
   const updateManual = useCallback((id, change) => writeManual((data?.manualLines || []).map((row) => (row.id === id ? { ...row, ...change } : row))), [data, writeManual]);
-  const removeManual = useCallback((id) => writeManual((data?.manualLines || []).filter((row) => row.id !== id)), [data, writeManual]);
+  // ligne générée par le CCTP : « retirer du DPGF » = exclusion manuelle explicite (jamais confondue avec un retrait automatique), restaurable
+  const setExcluded = useCallback((key, excluded) => { (pending.current.lines[key] ||= {}).exclude = excluded; clearTimeout(timer.current); flush(); }, [flush]);
+  const removeManual =useCallback((id) => writeManual((data?.manualLines || []).filter((row) => row.id !== id)), [data, writeManual]);
   // « Ajouter depuis la bibliothèque » : crée une ligne libre depuis un poste du catalogue (et, au choix, le prix d'une référence d'agence)
   const addFromLibrary = useCallback((lotId, item, reference) => {
     writeManual([...(data?.manualLines || []), { id: crypto.randomUUID(), lotId, designation: item.label, shortDescription: reference ? `${reference.provenance || "Référence agence"}${reference.note ? ` — ${reference.note}` : ""}` : "", unit: item.unit || "u",
@@ -158,5 +160,5 @@ export function useDevis(cctpId) {
     try { await flush(); const next = await saveDevis(cctpId, { syncAgencyPolicy: true }); setData(next); } catch (reason) { setError(reason.message || "Mise à jour impossible."); }
   }, [flush, cctpId]);
 
-  return { cctpId, data, error, saving, suggestions, summaries, refreshSuggestions, syncAgencyRules, setRuleOverride, references, reload: load, patchLine, acceptPrice, declinePrice, acceptStandard, acceptAgency, addFromLibrary, validatePrices, acknowledge, setPolicy, addManual, addFeasibilityLine, updateManual, removeManual, saveCustomItems };
+  return { cctpId, data, error, saving, suggestions, summaries, refreshSuggestions, syncAgencyRules, setRuleOverride, references, reload: load, patchLine, acceptPrice, declinePrice, acceptStandard, acceptAgency, addFromLibrary, validatePrices, acknowledge, setPolicy, addManual, addFeasibilityLine, updateManual, removeManual, setExcluded, saveCustomItems };
 }
