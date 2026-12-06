@@ -696,6 +696,7 @@ function AuthenticatedApp({ user, onLogout }) {
           onEdit={(id) => editChapter(id)}
           onOpenDocuments={() => navigateProject("documents")}
           onOpenGeneralInfo={() => navigateProject("feasibility")}
+          onOpenDocuments={() => navigateProject("documents")}
           onImportCctp={importAndOpen}
           onArchive={(id, archived) => { archiveProject(id, archived).then(() => changeWorkspaceTab("projects")); }}
           onConsult={() => {
