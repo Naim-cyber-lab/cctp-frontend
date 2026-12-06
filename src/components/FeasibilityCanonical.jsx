@@ -308,6 +308,41 @@ function recompute(c) {
   }
 }
 
+/** FEAS-01 : prix proposé par la bibliothèque (référence conservée sur le poste : une mise à jour future de la bibliothèque ne modifie jamais l'estimation existante). Le prix reste modifiable : il devient alors « prix projet ». */
+const libPricing = (lib) => ({ ...emptyPricing(), source_type: "STANDARD_REGIONAL", unit_price_eur: lib.unit_price_eur, standard_price_id: lib.price_reference_id, region: "Normandie", economic_base_month: "2026-01", confidence: "MEDIUM", provenance_label: "Prix standard Normandie — référence 2026", disclaimer: "Prix budgétaire destiné aux études de faisabilité. À confirmer lors de la consultation des entreprises." });
+function ServiceLibraryModal({ id, onPick, onFree, onClose }) {
+  const [q, setQ] = useState(""), [family, setFamily] = useState(""), [data, setData] = useState({ families: [], items: [] });
+  useEffect(() => {
+    let live = true;
+    const t = setTimeout(() => apiFetch(`/cctps/${id}/feasibility/canonical/service-library?q=${encodeURIComponent(q)}${family ? `&family=${family}` : ""}`).then((r) => live && setData(r)).catch(() => {}), 150);
+    return () => { live = false; clearTimeout(t); };
+  }, [id, q, family]);
+  return (
+    <div style={{ position: "fixed", inset: 0, zIndex: 140, background: "rgba(13,30,24,.52)", display: "grid", placeItems: "center", padding: 18 }} data-service-library role="dialog" aria-label="Ajouter un poste" onClick={(e) => e.target === e.currentTarget && onClose()}>
+      <div style={{ background: "var(--surface, #fff)", color: "inherit", borderRadius: 12, padding: 18, maxWidth: 640, width: "92vw", maxHeight: "85vh", overflow: "auto" }}>
+        <h3>Rechercher une prestation</h3>
+        <input autoFocus data-service-search value={q} onChange={(e) => setQ(e.target.value)} placeholder="Porte sectionnelle, flocage, résine…" style={{ width: "100%" }} />
+        <div style={{ display: "flex", flexWrap: "wrap", gap: 6, margin: "8px 0" }}>
+          <button type="button" className={!family ? "" : "secondary"} data-service-family="" onClick={() => setFamily("")}>Tous</button>
+          {data.families.map((f) => <button key={f.id} type="button" className={family === f.id ? "" : "secondary"} data-service-family={f.id} onClick={() => setFamily(f.id)}>{f.label}</button>)}
+        </div>
+        <ul style={{ listStyle: "none", padding: 0, margin: 0 }}>
+          {data.items.map((it) => { const ref = it.price_references[0]; return (
+            <li key={it.variant_id}>
+              <button type="button" className="secondary" data-service-item={it.variant_id} style={{ width: "100%", textAlign: "left", marginBottom: 6 }} onClick={() => onPick({ ...it, price_reference_id: ref.price_reference_id, unit_price_eur: ref.unit_price_eur })}>
+                <strong>{it.label}</strong><br /><small>{it.family_label} · {eur(ref.unit_price_eur)} HT / {it.unit} · Référence Normandie {ref.reference_year}</small>
+              </button>
+            </li>); })}
+          {!data.items.length && <li><small>Aucune prestation ne correspond. Vous pouvez créer un poste libre.</small></li>}
+        </ul>
+        <div style={{ display: "flex", justifyContent: "space-between", marginTop: 10 }}>
+          <button type="button" className="secondary" data-service-free onClick={onFree}>+ Créer un poste libre</button>
+          <button type="button" className="secondary" data-service-close onClick={onClose}>Fermer</button>
+        </div>
+      </div>
+    </div>);
+}
+
 function EstimateTable({ id, state, scenario, index, update, editable, replace, settle, enums, labels }) {
   const [drawer, setDrawer] = useState(null), [refs, setRefs] = useState([]), [department, setDepartment] = useState(""), [pick, setPick] = useState({ id: "", value: "CENTRAL" }), [msg, setMsg] = useState(""), [fail, setFail] = useState(""), [openRow, setOpenRow] = useState("");
   const comps = scenario.cost_components || [];
@@ -339,7 +374,8 @@ function EstimateTable({ id, state, scenario, index, update, editable, replace, 
   const setPU = (j, v) => edit(j, (c) => { const pu = toNum(v); c.pricing = { ...emptyPricing(), source_type: pu === null ? "NONE" : "USER", unit_price_eur: pu, provenance_label: pu === null ? "À chiffrer" : "Prix saisi" }; if (pu === null) { c.amount_eur = null; c.min_eur = null; c.max_eur = null; } recompute(c); });
   const setTotal = (j, v) => edit(j, (c) => { c.amount_eur = toNum(v); if (c.amount_eur !== null) { c.origin = "USER"; c.formula = null; } });
   const justAdded = useRef(null);   // poste qui vient d'être ajouté : son libellé prend le focus, texte sélectionné, pour saisir la prestation sans rien effacer
-  const addPost = () => update((s) => { const postId = uid("CC"); justAdded.current = postId; s.scenarios[index].cost_components.push({ id: postId, label: "Nouveau poste", value_type: "WORKS", amount_eur: null, min_eur: null, max_eur: null, origin: "UNKNOWN", source_refs: [], formula: null, catalog_component_id: null, applicability_status: "USER_ADDED", generation_origin: "USER", generation_rule_ids: [], trigger_refs: [], quantity: null, unit: "u", quantity_origin: "UNKNOWN", pricing: emptyPricing(), assumptions: [] }); });
+  const addPost = (lib = null) => update((s) => { const postId = uid("CC"); justAdded.current = postId; s.scenarios[index].cost_components.push({ id: postId, label: lib ? lib.label : "Nouveau poste", value_type: "WORKS", amount_eur: null, min_eur: null, max_eur: null, origin: "UNKNOWN", source_refs: [], formula: null, catalog_component_id: null, applicability_status: "USER_ADDED", generation_origin: "USER", generation_rule_ids: [], trigger_refs: [], quantity: null, unit: lib ? lib.unit : "u", quantity_origin: "UNKNOWN", pricing: lib ? libPricing(lib) : emptyPricing(), assumptions: [], ...(lib ? { service_library: { prestation_id: lib.prestation_id, variant_id: lib.variant_id, price_reference_id: lib.price_reference_id, reference_price: lib.unit_price_eur } } : {}) }); });
+  const [libOpen, setLibOpen] = useState(false);
   // bordereau économique : lecture Poste → Quantité → Prix → Total → État ; provenance associée au prix, valeurs présentées comme du texte (édition au clic), actions regroupées sous ⋯
   const SOURCE_TEXT = { USER: "Saisi par vous", AGENCY_CURATED: "Agence", CLIENT_HISTORY: "Historique", STANDARD_REGIONAL: "Standard Calepin", REFERENCE_EXTERNAL: "Benchmark" };
   const SUGGEST_TEXT = { AGENCY_CURATED: "Agence", CLIENT_HISTORY: "Historique", STANDARD_NORMANDIE: "Standard Calepin", REFERENCE_EXTERNAL: "Benchmark" };
@@ -402,7 +438,8 @@ function EstimateTable({ id, state, scenario, index, update, editable, replace, 
             <button type="button" className="link-button" data-canon-duplicate onClick={() => update((s) => { const copy = { ...structuredClone(s.scenarios[index].cost_components[j]), id: uid("CC"), label: `${c.label} (copie)`, catalog_component_id: null, applicability_status: "USER_ADDED", generation_origin: "USER" }; s.scenarios[index].cost_components.splice(j + 1, 0, copy); })}>Dupliquer</button>
           </div></td></tr> : null;
           return [row, detailRow].filter(Boolean); })}</tbody></table></div>}
-    {editable && <button type="button" className="secondary" data-canon-add-component onClick={addPost}>+ Ajouter un poste</button>}
+    {editable && <button type="button" className="secondary" data-canon-add-component onClick={() => setLibOpen(true)}>+ Ajouter un poste</button>}
+    {libOpen && <ServiceLibraryModal id={id} onPick={(lib) => { setLibOpen(false); addPost(lib); }} onFree={() => { setLibOpen(false); addPost(); }} onClose={() => setLibOpen(false)} />}
     {drawer && (() => { const c = comps.find((x) => x.id === drawer); return c && <div className="canon-advanced" data-feas-price-drawer={c.catalog_component_id}><b>Références disponibles</b> pour « {c.label} » ({c.unit}) — indicatif
       {!refs.length ? <p className="muted" data-feas-no-ref>Aucune référence compatible (composant, unité, type de bâtiment, département). Aucun prix n’est appliqué hors de son périmètre.</p>
         : <>{refs.map((r) => <fieldset key={r.source_id} data-feas-ref={r.source_id}><label><input type="radio" name="feas-ref" checked={pick.id === r.source_id} onChange={() => setPick({ id: r.source_id, value: "CENTRAL" })} /> {r.label} — {unitRange(r)} {r.unit}</label>
