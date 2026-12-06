@@ -19,7 +19,8 @@ function ConditionAndImpact({ editing, setEditing, questions, questionById }) {
   const textFor = (answer) => (editing.generation?.byAnswer?.[answer] || editing.generation?.default || "").replace(/\{\{\s*réponse\s*\}\}/gi, answer).trim();
   const hasText = Boolean(editing.generation?.default?.trim() || Object.values(editing.generation?.byAnswer || {}).some((value) => String(value).trim()));
   const where = `${editing.step || "Personnalisation agence"} › ${editing.widgetTitle || "Questions de votre agence"}`;
-  return <fieldset className="team-q-condition" data-question-condition><legend>Quand cette question apparaît-elle ?</legend>
+  const aliasField = editing.custom ? <label className="team-q-aliases" data-question-aliases>Mots-clés à chercher dans les documents du projet<input value={editing.aliases || ""} maxLength={400} placeholder="ex : désenfumage ; exutoire de fumée" onChange={(event) => setEditing({ ...editing, aliases: event.target.value })} /><small>Séparés par « ; ». Le moteur documentaire s’en sert pour proposer une réponse à cette question, sans autre réglage.</small></label> : null;
+  return <><fieldset className="team-q-condition" data-question-condition><legend>Quand cette question apparaît-elle ?</legend>
     <label><select data-condition-mode value={when ? "when" : "always"} onChange={(event) => setEditing({ ...editing, display: event.target.value === "when" ? { q: "", op: "eq", value: "" } : null })}><option value="always">Toujours</option><option value="when">Seulement si une autre réponse…</option></select></label>
     {when && <div className="team-q-form-grid">
       <label>Question<select data-condition-question value={display.q} onChange={(event) => setDisplay({ q: event.target.value, value: "" })}><option value="">Choisir…</option>{questions.filter((item) => item.id !== editing.questionId).map((item) => <option key={item.id} value={item.id}>{item.label.length > 70 ? `${item.label.slice(0, 70)}…` : item.label}</option>)}</select></label>
@@ -38,7 +39,7 @@ function ConditionAndImpact({ editing, setEditing, questions, questionById }) {
       <b>Essai : texte obtenu selon la réponse</b>
       <ul data-question-trial>{samples.map((answer) => <li key={answer}><i>{answer}</i> → {textFor(answer) || "(rien dans le CCTP)"}</li>)}</ul>
     </div>
-  </fieldset>;
+  </fieldset>{aliasField}</>;
 }
 /** Bibliothèque de l'équipe : on y modifie les questions du questionnaire et les règles métier (phrase du CCTP) associées.
  *  Une modification est proposée à l'équipe ; une fois validée, elle s'applique à tous les CCTP de ses membres. */
@@ -133,7 +134,7 @@ export function TeamQuestionnaireEditor({ canPropose, canPublish, refreshKey, ex
       answerType: current?.config?.answer_type || question.answer_type || "text", required: Boolean(current?.config?.required ?? question.required),
       scope: current?.config?.scope || question.scope || "work", generation: current?.config?.generation || question.generation || { default: "", byAnswer: {} },
       operation: "update", custom: Boolean(question.agency_custom),
-      display: current?.config?.display || question.display || null, step: current?.config?.step, widgetTitle: current?.config?.widget_title,
+      aliases: current?.config?.aliases ?? question.aliases ?? "", display: current?.config?.display || question.display || null, step: current?.config?.step, widgetTitle: current?.config?.widget_title,
     });
   };
   const startNew = () => setEditing({ questionId: "", kind: "question", label: "", options: "", template: "", answerType: "single", required: false,
@@ -145,7 +146,7 @@ export function TeamQuestionnaireEditor({ canPropose, canPublish, refreshKey, ex
     const asAdd = edit.operation === "add" || Boolean(edit.custom);   // une question d'agence modifiée reste une question ajoutée (sinon elle disparaîtrait du questionnaire)
     if (edit.kind === "question" && edit.display && !(edit.display.q && edit.display.value)) { setError("Complétez la condition d'apparition (question et réponse) ou choisissez « Toujours »."); return; }
     const config = edit.kind === "question" ? { operation: asAdd ? "add" : "update", answer_type: edit.answerType, required: Boolean(edit.required), scope: edit.scope,
-      generation: edit.generation || { default: "", byAnswer: {} }, ...(asAdd ? { step: edit.step, widget_title: edit.widgetTitle } : {}), ...(edit.custom ? { display: edit.display || null } : {}) } : {};
+      generation: edit.generation || { default: "", byAnswer: {} }, ...(asAdd ? { step: edit.step, widget_title: edit.widgetTitle } : {}), ...(edit.custom ? { display: edit.display || null, aliases: (edit.aliases || "").trim() } : {}) } : {};
     const payload = { questionId: edit.questionId, kind: edit.kind,
       label: edit.kind === "question" && (asAdd || edit.label.trim() !== base?.label) ? edit.label.trim() : "",
       options: edit.kind === "question" && (asAdd || edit.options.trim() !== (base?.options || "")) ? edit.options.trim() : "",
