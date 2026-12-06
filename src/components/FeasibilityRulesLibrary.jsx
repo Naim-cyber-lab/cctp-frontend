@@ -1,5 +1,6 @@
 import { RuleCard } from "./RuleCard";
 import { StandardEmptyState } from "./StandardEmptyState";
+import { FloatingMenuList } from "./FloatingMenuList";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { apiFetch } from "../api/client";
 import "../feasibility-rules.css";
@@ -142,10 +143,10 @@ export function FeasibilityRulesLibrary({ canPublish = false, agencyName = "" })
             ? <button type="button" className="secondary" data-feasibility-reactivate disabled={!canPublish} onClick={() => reactivate(s)}>Réactiver</button>
             : <button type="button" className="secondary" data-feasibility-customize onClick={() => startFrom(s, "REPLACE")}>{state === "custom" ? "Voir ma version" : "Modifier pour mon agence"}</button>}
           <span className="frl-menu"><button type="button" className="link-button" aria-label={`Autres actions pour ${s.name}`} aria-expanded={menu === s.rule_id} data-feasibility-menu onClick={() => setMenu(menu === s.rule_id ? null : s.rule_id)}>⋯</button>
-            {menu === s.rule_id && <span className="frl-menu-list" role="menu">
+            {menu === s.rule_id && <FloatingMenuList onClose={() => setMenu(null)}>
               <button type="button" role="menuitem" onClick={() => { setMenu(null); setDetail(s); }}>Voir le détail de la règle</button>
               {state === "active" && <button type="button" role="menuitem" data-feasibility-disable disabled={!canPublish} onClick={() => { setMenu(null); disableNow(s); }}>Désactiver pour mon agence</button>}
-              {state === "disabled" && <button type="button" role="menuitem" onClick={() => { setMenu(null); reactivate(s); }}>Réactiver</button>}</span>}</span></span></div>; })}
+              {state === "disabled" && <button type="button" role="menuitem" onClick={() => { setMenu(null); reactivate(s); }}>Réactiver</button>}</FloatingMenuList>}</span></span></div>; })}
     </div>
 
     {detail && !draft && <aside className="frl-drawer" role="dialog" aria-label="Détail de la règle" data-feasibility-detail>
