@@ -601,3 +601,10 @@ tr.line-highlight td { outline: 2px solid #f59e0b; background: #fef3c7 !importan
 .wb-source-popover { width: 300px; max-width: calc(100vw - 24px); display: grid; gap: 8px; padding: 12px; background: #fff; border: 1px solid #dce3de; border-radius: 12px; box-shadow: 0 16px 40px #10261e38; font-size: 13px; }
 .wb-source-popover small { color: #5b6862; line-height: 1.4; }
 .wb-source-popover .secondary { text-align: left; white-space: normal; }
+
+/* COLLAB : bouton 💬 des objets — discret tant qu'aucun échange n'existe (visible au survol de la ligne), pastille permanente sinon */
+.thread-btn{display:inline-flex;align-items:center;gap:3px;border:0;background:transparent;color:#7b8580;cursor:pointer;padding:2px 4px;border-radius:6px;opacity:0;transition:opacity .12s}
+tr:hover .thread-btn,.pln-row:hover .thread-btn,.thread-btn:focus-visible,.thread-btn.has-thread{opacity:1}
+.thread-btn:hover{background:#eef3ef;color:#315f51}
+.thread-btn em{font-style:normal;font-size:11px;font-weight:700}
+.thread-btn[data-thread-open="0"].has-thread{color:#9aa39e}

@@ -198,6 +198,13 @@ export async function editCctpChat(cctpId,messageId,body){return apiFetch(`/cctp
 export async function deleteCctpChat(cctpId,messageId){return apiFetch(`/cctps/${cctpId}/chat/messages/${messageId}`,{method:'DELETE'})}
 export async function reactCctpChat(cctpId,messageId,emoji){return apiFetch(`/cctps/${cctpId}/chat/messages/${messageId}/reactions`,{method:'POST',body:JSON.stringify({emoji})})}
 export async function listDiscussionProjects(q=''){return apiFetch(`/discussions/projects${q?`?q=${encodeURIComponent(q)}`:''}`)}
+export async function listThreads(cctpId,{module='',status='',mine=false}={}){const q=new URLSearchParams();if(module)q.set('module',module);if(status)q.set('status',status);if(mine)q.set('mine','true');const s=q.toString();return apiFetch(`/cctps/${cctpId}/threads${s?`?${s}`:''}`)}
+export async function threadSummary(cctpId){return apiFetch(`/cctps/${cctpId}/threads/summary`)}
+export async function openThread(cctpId,payload){return apiFetch(`/cctps/${cctpId}/threads`,{method:'POST',body:JSON.stringify(payload)})}
+export async function readThread(cctpId,threadId){return apiFetch(`/cctps/${cctpId}/threads/${threadId}`)}
+export async function replyThread(cctpId,threadId,body){return apiFetch(`/cctps/${cctpId}/threads/${threadId}/messages`,{method:'POST',body:JSON.stringify({body})})}
+export async function setThreadStatus(cctpId,threadId,action){return apiFetch(`/cctps/${cctpId}/threads/${threadId}/${action}`,{method:'POST',body:'{}'})}
+export async function markThreadRead(cctpId,threadId){return apiFetch(`/cctps/${cctpId}/threads/${threadId}/read`,{method:'POST',body:'{}'})}
 export async function listComments(cctpId){return apiFetch(`/cctps/${cctpId}/comments`)}
 export async function createComment(cctpId,payload){return apiFetch(`/cctps/${cctpId}/comments`,{method:'POST',body:JSON.stringify(payload)})}
 export async function updateComment(cctpId,commentId,changes){return apiFetch(`/cctps/${cctpId}/comments/${commentId}`,{method:'PATCH',body:JSON.stringify(changes)})}

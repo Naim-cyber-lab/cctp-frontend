@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { createPriceReference, deletePlanningTask, getEconomicsLibrary, getPlanningProjection } from "../api/client";
 import { CircleAlert, ExternalLink, Info, Plus, Trash2, X } from "lucide-react";
 import { PlanningUnmatchedLines } from "./PlanningUnmatchedLines";
+import { ThreadButton, useThreadSummary } from "./ProjectThreads";
 import { InlinePersonalizationDrawer, InlinePersonalizationTrigger } from "./InlinePersonalization";
 import "../devis-platrerie.css";
 
@@ -346,6 +347,7 @@ export function LotTable({ devis, lotId, engine, editable, onOpenWork, filter = 
   )).filter((row) => filter !== "todo" || row.amount === null || row.amount === undefined);
   // résultat de la projection Planning de chaque ligne (sans avoir à ouvrir le Planning) ; silencieux si le module Planning est désactivé ou pas encore généré
   const [projection, setProjection] = useState({});
+  const threadSummaryData = useThreadSummary(devis.cctpId);   // pastilles 💬 des lignes (COLLAB)
   const [assocFor, setAssocFor] = useState(null), [projectionTick, setProjectionTick] = useState(0);   // « Associer au planning » : même moteur que « Traiter ces lignes » du Planning
   useEffect(() => {
     let live = true;
@@ -406,6 +408,7 @@ export function LotTable({ devis, lotId, engine, editable, onOpenWork, filter = 
               <td className="num total" data-devis-amount>{line.amount === null || line.amount === undefined ? "—" : money.format(line.amount)}</td>
               <td><span className={`devis-pl-status ${STATUS[line.status]?.[1]}`}>{STATUS[line.status]?.[0] || line.status}</span></td>
               <td className="act">
+                {devis.cctpId && <ThreadButton projectId={devis.cctpId} summary={threadSummaryData} module="DPGF" entityType="DPGF_LINE" entityId={String(line.stableKey)} label={line.designation} />}
                 {editable && <button type="button" title="Retirer cette ligne du DPGF" aria-label="Retirer cette ligne du DPGF" data-devis-exclude={line.stableKey} onClick={() => setExcludeFor(line)}><Trash2 size={15} /></button>}
                 <button type="button" title="Voir l'ouvrage CCTP" data-devis-goto onClick={() => onOpenWork?.({ workId: line.workId, questionId: line.sourceQuestionIds?.[0] })}><ExternalLink size={15} /></button>
                 <button type="button" title="Pourquoi cet élément existe-t-il ?" data-devis-why aria-expanded={explain === line.stableKey} onClick={() => setExplain(explain === line.stableKey ? "" : line.stableKey)}><Info size={15} /></button>
@@ -430,7 +433,7 @@ export function LotTable({ devis, lotId, engine, editable, onOpenWork, filter = 
           <td className="num"><input type="number" min="0" step="any" value={asInput(row.unitPrice)} disabled={!editable} placeholder="—" data-devis-manual-price onChange={(event) => updateManual(row.id, { unitPrice: event.target.value })} /></td>
           <td className="num total" data-devis-manual-amount>{row.amount === null || row.amount === undefined ? "—" : money.format(row.amount)}</td>
           <td>{row.itemKey || row.origin === "LIBRARY" || row.sourceOrigin === "LIBRARY" ? <span className="devis-pl-status library" data-devis-origin="LIBRARY_ADDED" title="Ajouté depuis la bibliothèque">Bibliothèque</span> : <span className="devis-pl-status manual" data-devis-origin="MANUAL">Manuel</span>}</td>
-          <td className="act">{editable && <button type="button" title="Supprimer cette ligne du DPGF" aria-label="Supprimer cette ligne du DPGF" onClick={() => { const taskIds = projection[row.id]?.state === "TASK" ? projection[row.id].task_ids || [] : []; if (taskIds.length) { setDeleteFor({ row, taskIds }); return; } if (window.confirm(`Supprimer cette ligne du DPGF ?\n\n« ${row.designation || "Ligne sans désignation"} »\n\nCette ligne a été ajoutée manuellement : elle sera supprimée du DPGF.`)) removeManual(row.id); }}><Trash2 size={15} /></button>}</td>
+          <td className="act">{devis.cctpId && <ThreadButton projectId={devis.cctpId} summary={threadSummaryData} module="DPGF" entityType="DPGF_LINE" entityId={String(row.id)} label={row.designation} />}{editable && <button type="button" title="Supprimer cette ligne du DPGF" aria-label="Supprimer cette ligne du DPGF" onClick={() => { const taskIds = projection[row.id]?.state === "TASK" ? projection[row.id].task_ids || [] : []; if (taskIds.length) { setDeleteFor({ row, taskIds }); return; } if (window.confirm(`Supprimer cette ligne du DPGF ?\n\n« ${row.designation || "Ligne sans désignation"} »\n\nCette ligne a été ajoutée manuellement : elle sera supprimée du DPGF.`)) removeManual(row.id); }}><Trash2 size={15} /></button>}</td>
         </tr>)}
         {editable && <tr className="devis-add-row"><td colSpan={colSpan}><button type="button" className="devis-add" data-devis-add onClick={() => addManual(lotId)}><Plus size={14} /> Ajouter un élément</button>
           <button type="button" className="devis-add" data-devis-add-library aria-expanded={libraryOpen} onClick={() => setLibraryOpen(!libraryOpen)}><Plus size={14} /> Ajouter depuis la bibliothèque</button>

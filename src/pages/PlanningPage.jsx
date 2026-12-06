@@ -8,6 +8,7 @@ import { CalendarRange, Download, Plus, RefreshCw, Undo2 } from "lucide-react";
 import { commitPlanning, createPlanningHistoryEntry, deletePlanningDurationReference, deletePlanningHistoryEntry, setPlanningDurationReference, downloadPlanning, generatePlanning, syncPlanning, savePlanningTaskAsTemplate, getPlanningTemplateUpdates, decidePlanningTemplateUpdate, getMicrosoftProjectPreflight, getPlanning, getPlanningHistory, listPlanningEvents, patchPlanningHoldpoint,
   postPlanningActual, postPlanningEvent, qualifyPlanningHistoryEntry, revertPlanningEvent, selectPlanningScenario, setPlanningScheduleConstraint,
   searchPlanningTaskTemplates, getPlanningTaskProposals, createPlanningTask, getPlanningProjection } from "../api/client";
+import { ThreadButton, useThreadSummary } from "../components/ProjectThreads";
 import "../planning.css";
 
 const COLS_KEY = "calepin.planning.columns", VIS_KEY = "calepin.planning.visibleColumns";
@@ -73,6 +74,7 @@ function useCalendar(calendar) {
 function Badge({ tone = "ok", children, ...rest }) { return <span className={`pln-badge ${tone}`} {...rest}>{children}</span>; }
 
 export function PlanningPage({ project, onNavigate }) {
+  const threadSummaryData = useThreadSummary(project.id);
   const [inlineTask, setInlineTask] = useState(null);
   useEffect(() => { const handler = (event) => setInlineTask(event.detail?.entityId || null); window.addEventListener("calepin:inline-personalize", handler); return () => window.removeEventListener("calepin:inline-personalize", handler); }, []);
   const [plan, setPlan] = useState(null); // null = chargement
@@ -414,7 +416,7 @@ export function PlanningPage({ project, onNavigate }) {
           {shownRows.map((row) => row.row_type === "GROUP"
             ? <div key={row.row_id} className="pln-row group" data-planning-group={row.row_id} style={{ width: GRID_W + horizon * DAY_WIDTH, gridTemplateColumns: `${GRID_W}px 1fr` }}><div className="pln-label"><b>{row.label}</b></div>
               <div className="pln-track">{groupSpan(row, rows, startOffset, finishOffset) && <div className="pln-summary-bar" data-planning-summary={row.row_id} style={{ left: groupSpan(row, rows, startOffset, finishOffset)[0] * DAY_WIDTH, width: (groupSpan(row, rows, startOffset, finishOffset)[1] - groupSpan(row, rows, startOffset, finishOffset)[0] + 1) * DAY_WIDTH }} />}</div></div>
-            : <GanttRow key={row.row_id} row={row} number={numberOf[row.task_id]} gridWidth={GRID_W} template={gridTemplate} showCols={showCols} dayWidth={DAY_WIDTH} dated={dated} cal={cal} predecessors={predecessorText(row.task_id)} onPredecessors={(text) => commitPredecessors(row, text)}
+            : <GanttRow key={row.row_id} threads={{ projectId: project.id, summary: threadSummaryData }} row={row} number={numberOf[row.task_id]} gridWidth={GRID_W} template={gridTemplate} showCols={showCols} dayWidth={DAY_WIDTH} dated={dated} cal={cal} predecessors={predecessorText(row.task_id)} onPredecessors={(text) => commitPredecessors(row, text)}
                 onDuration={(days) => sendEvent({ event_type: "TASK_RESIZE", target_id: row.task_id, payload: { days } }, `Durée de « ${row.label} » modifiée (prévu, pas réalisé).`)}
                 onFinish={(date) => sendEvent({ event_type: "TASK_SET_FINISH", target_id: row.task_id, payload: { date } }, "Date de fin saisie : la durée de l’activité est recalculée (début et durée restent liés).")}
                 onStart={(date) => (date ? sendEvent({ event_type: "PIN_START", target_id: row.task_id, payload: { date } }, "Date de début imposée : l’activité ne sera plus déplacée automatiquement.") : sendEvent({ event_type: "UNPIN_START", target_id: row.task_id, payload: {} }))}
@@ -511,7 +513,7 @@ function AxisHeader({ axis, cal, zoom, dayWidth }) {
   return <div className="pln-axis-days pln-axis-2" data-planning-axis data-planning-axis-zoom={zoom}><div className="pln-axis-row" data-planning-axis-top>{top}</div><div className="pln-axis-row" data-planning-axis-bottom>{bottom}</div></div>;
 }
 
-function GanttRow({ onDelete = () => {}, onSaveTemplate, row, number, gridWidth, template, showCols, flash, dropMark, onDragStart, onReorder, dayWidth, dated, cal, predecessors, onPredecessors, onDuration, onStart, onFinish, onOpenDetails, start, finish, horizon, offDays, workdaysTo, selected, onSelect, onResize, onMove, busy }) {
+function GanttRow({ threads, onDelete = () => {}, onSaveTemplate, row, number, gridWidth, template, showCols, flash, dropMark, onDragStart, onReorder, dayWidth, dated, cal, predecessors, onPredecessors, onDuration, onStart, onFinish, onOpenDetails, start, finish, horizon, offDays, workdaysTo, selected, onSelect, onResize, onMove, busy }) {
   const DAY_WIDTH = dayWidth;
   const [drag, setDrag] = useState(null);
   const ref = useRef(null);
@@ -546,6 +548,7 @@ function GanttRow({ onDelete = () => {}, onSaveTemplate, row, number, gridWidth,
       <span className="pln-c-name"><span className="pln-name-line"><span className="pln-drag" data-planning-drag-handle role="button" tabIndex={0} aria-label={`Déplacer ${row.label}`} title="Glisser pour réordonner (Alt + ↑ / ↓ au clavier)" onClick={(e) => e.stopPropagation()} onPointerDown={onDragStart}
           onKeyDown={(e) => { if (e.altKey && e.key === "ArrowUp") { e.preventDefault(); onReorder("up"); } if (e.altKey && e.key === "ArrowDown") { e.preventDefault(); onReorder("down"); } }}>⋮⋮</span><b title={row.label}>{row.label}</b>
           <button type="button" className="link-button pln-details-btn" data-planning-details-open aria-label={`Détails de ${row.label}`} onPointerDown={(e) => e.stopPropagation()} onClick={(e) => { e.stopPropagation(); onOpenDetails(); }}>Détails</button><InlinePersonalizationTrigger onOpen={() => window.dispatchEvent(new CustomEvent("calepin:inline-personalize", { detail: { entityType: "planning_task", entityId: row.task_id } }))} />
+          {threads && <ThreadButton projectId={threads.projectId} summary={threads.summary} module="PLANNING" entityType="TASK" entityId={String(row.task_id)} label={row.label} />}
           <button type="button" className="link-button pln-delete-btn" data-planning-delete aria-label={`Supprimer ${row.label}`} title="Supprimer cette activité du planning" onPointerDown={(e) => e.stopPropagation()} onClick={(e) => { e.stopPropagation(); onDelete(); }}>🗑</button></span>
         {row.to_reconsider && <small data-planning-reconsider>à reconsidérer (ligne source retirée)</small>}
         {row.source_quantity !== null && row.source_quantity !== undefined && row.source_type === "DPGF" && <small data-planning-source-line={row.source_type}>{row.source_quantity} {row.source_unit || ""}</small>}</span>

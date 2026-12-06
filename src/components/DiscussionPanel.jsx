@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { FileText, Search } from "lucide-react";
 import { MessageCircle, X } from "lucide-react";
 import { TeamChat } from "./TeamChat";
+import { ProjectThreadsList, ThreadView } from "./ProjectThreads";
 import { getOrganization, listComments, listDiscussionProjects } from "../api/client";
 
 /** « il y a 2 h » : horodatage relatif du dernier échange. */
@@ -28,6 +29,10 @@ export function DiscussionPanel({ open, onClose, user, realtime, projects, onImp
     try { const data = await listComments(id); const rows = (data.comments || data || []).filter((row) => !row.parentId).sort((a, b) => Number(a.resolved) - Number(b.resolved) || String(b.createdAt).localeCompare(String(a.createdAt))); setCommentsOf((current) => ({ ...current, [id]: { loading: false, rows } })); }
     catch { setCommentsOf((current) => ({ ...current, [id]: { loading: false, rows: [], failed: true } })); }
   };
+  // COLLAB : un clic sur 💬 d'un objet (DPGF, Planning…) ouvre ce panneau directement sur son fil
+  const [threadTarget, setThreadTarget] = useState(null);
+  const [threadsOf, setThreadsOf] = useState({});
+  useEffect(() => { const show = (event) => { setThreadTarget(event.detail); setTab("projects"); }; window.addEventListener("calepin:open-thread", show); return () => window.removeEventListener("calepin:open-thread", show); }, []);
   const [discussions, setDiscussions] = useState([]); // projets AYANT des échanges (réponse du serveur : un projet silencieux n'apparaît jamais)
   const [loaded, setLoaded] = useState(false);
   const [mounted, setMounted] = useState(false);
@@ -36,8 +41,10 @@ export function DiscussionPanel({ open, onClose, user, realtime, projects, onImp
     if (!open || tab !== "projects") return undefined;
     let alive = true;
     const timer = setTimeout(() => { listDiscussionProjects(search.trim()).then((data) => { if (alive) { setDiscussions(data.projects || []); setLoaded(true); } }).catch(() => { if (alive) setLoaded(true); }); }, search.trim() ? 250 : 0);
-    return () => { alive = false; clearTimeout(timer); };
-  }, [open, tab, search]);
+    const refresh = () => listDiscussionProjects(search.trim()).then((data) => { if (alive) setDiscussions(data.projects || []); }).catch(() => {});
+    window.addEventListener("calepin:threads-changed", refresh);
+    return () => { alive = false; clearTimeout(timer); window.removeEventListener("calepin:threads-changed", refresh); };
+  }, [open, tab, search, threadTarget]);
   useEffect(() => { if (intent) setMounted(true); }, [intent]);
   useEffect(() => {
     if (!mounted) return undefined;
@@ -54,7 +61,8 @@ export function DiscussionPanel({ open, onClose, user, realtime, projects, onImp
       <button type="button" className={tab === "conversations" ? "active" : ""} data-discussion-tab="conversations" onClick={() => setTab("conversations")}>Conversations</button>
       <button type="button" className={tab === "projects" ? "active" : ""} data-discussion-tab="projects" onClick={() => setTab("projects")}>Projets</button>
     </nav>
-    {tab === "projects" && <div className="side-panel-body" data-discussion-projects>
+    {tab === "projects" && threadTarget && <div className="side-panel-body" data-discussion-thread><ThreadView target={threadTarget} onBack={() => setThreadTarget(null)} onOpenProject={(id) => { onClose(); onOpenProject?.(id); }} /></div>}
+    {tab === "projects" && !threadTarget && <div className="side-panel-body" data-discussion-projects>
       <label className="library-search" style={{ marginBottom: 10 }}><Search size={15} /><input type="text" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Rechercher un projet…" aria-label="Rechercher un projet" /></label>
       {loaded && !discussions.length && <p className="panel-empty" data-discussion-projects-empty><b>{search.trim() ? "Aucun projet ne correspond" : "Aucune discussion de projet pour le moment"}</b><br />{search.trim() ? "Essayez un autre nom, un auteur ou un mot des échanges." : "Les commentaires et échanges liés à vos projets apparaîtront ici."}</p>}
       {discussions.map((item) => <article key={item.project_id} className="panel-task" role="button" tabIndex={0} data-project-discussion={item.project_id} data-unread={item.unread_count || undefined} onClick={() => onOpenProjectChat?.(item.project_id)} onKeyDown={(event) => { if (event.key === "Enter") onOpenProjectChat?.(item.project_id); }}>
@@ -62,6 +70,8 @@ export function DiscussionPanel({ open, onClose, user, realtime, projects, onImp
         <small data-discussion-meta>{item.discussion_count} échange{item.discussion_count > 1 ? "s" : ""}{item.last_activity_at ? ` · dernier message ${ago(item.last_activity_at)}` : ""}</small>
         {item.last_message_preview && <small data-discussion-preview>{item.last_author ? `${item.last_author} : ` : ""}« {item.last_message_preview} »</small>}
         {item.comment_count > 0 && <button type="button" className="secondary project-comments-toggle" data-project-comments-toggle={item.project_id} onClick={(event) => { event.stopPropagation(); toggleComments(item.project_id); }}>{commentsOf[item.project_id] ? "Masquer les commentaires" : "Commentaires du CCTP"}</button>}
+        <button type="button" className="secondary" data-project-threads-toggle={item.project_id} onClick={(event) => { event.stopPropagation(); setThreadsOf((current) => ({ ...current, [item.project_id]: !current[item.project_id] })); }}>{threadsOf[item.project_id] ? "Masquer les échanges par module" : "Échanges par module"}</button>
+        {threadsOf[item.project_id] && <ProjectThreadsList projectId={item.project_id} onOpen={setThreadTarget} />}
         {commentsOf[item.project_id] && <ul className="project-comments" data-project-comments={item.project_id} onClick={(event) => event.stopPropagation()}>{commentsOf[item.project_id].loading ? <li className="panel-empty">Chargement…</li> : commentsOf[item.project_id].failed ? <li className="panel-empty">Commentaires indisponibles.</li> : commentsOf[item.project_id].rows.length === 0 ? <li className="panel-empty">Aucun commentaire sur ce CCTP.</li> : commentsOf[item.project_id].rows.map((row) => <li key={row.id} data-project-comment={row.id} role="button" tabIndex={0} onClick={() => onOpenProject?.(item.project_id)}><b>{String(row.email || "").split("@")[0]}{row.resolved ? " · résolu" : ""}</b>{row.quote && <em>« {row.quote.slice(0, 90)} »</em>}<span>{row.body}</span></li>)}</ul>}
       </article>)}
     </div>}
