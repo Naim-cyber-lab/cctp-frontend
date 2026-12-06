@@ -40,10 +40,19 @@ export function WritingBlockPencils({ rootRef, projectId, signature, document = 
     const own = root.getBoundingClientRect(), box = scroller && scroller !== pageBody ? scroller.getBoundingClientRect() : { top: 0, bottom: window.innerHeight, right: window.innerWidth };
     const frame = { top: Math.max(own.top, box.top, 0), bottom: Math.min(own.bottom, box.bottom, window.innerHeight) };
     const found = [], used = new Set();
+    // PB9qbHD8 : tout passage issu du questionnaire (surligné par « Voir mes réponses ») reçoit le même petit cahier, jamais un crayon ni une surbrillance permanente.
+    const traced = [];
+    try { const ranges = window.CSS?.highlights?.get?.("answer-trace"); if (ranges) for (const range of ranges) { const node = range.startContainer; if (node && node.nodeType === 1 && root.contains(node)) traced.push(node); } } catch { /* API de surbrillance indisponible */ }
+    traced.forEach((block) => {
+      const rect = block.getBoundingClientRect();
+      if (rect.top < frame.top || rect.top + 34 > frame.bottom || rect.height === 0) return;
+      found.push({ id: null, source: ["trace"], el: block, traced: true, key: `trace:${found.length}`, top: rect.top + 2, left: Math.min(rect.right + 6, window.innerWidth - 34) });
+    });
     // Paragraphes : p, li, et les div « feuilles » (le chapitre généré écrit souvent ses paragraphes en div).
     root.querySelectorAll("p, li, div").forEach((element) => {
       if (element.tagName === "DIV" && element.querySelector("p, li, div, table, ul, ol, h1, h2, h3, h4, h5, h6")) return;
       if (element.closest("table, [data-writing-block-pencils]")) return;
+      if (traced.some((block) => block === element || block.contains(element))) return;   // déjà couvert par le cahier du passage tracé
       const isNotice = document === "notice";
       const text = isNotice ? norm(element.textContent).replace(/\.$/, "") : norm(element.textContent);   // Notice : une puce se termine par un point ajouté à l'assemblage
       if (text.length < 30) return;
@@ -77,10 +86,10 @@ export function WritingBlockPencils({ rootRef, projectId, signature, document = 
     if (sourceOpen?.key === mark.key) { setSourceOpen(null); return; }
     window.getSelection()?.removeAllRanges();
     mark.el?.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
-    window.setTimeout(() => { if (!window.document.querySelector("[data-answer-trace-popover]")) setSourceOpen(mark); }, 80);
+    window.setTimeout(() => { if (!mark.traced && !window.document.querySelector("[data-answer-trace-popover]")) setSourceOpen(mark); }, 80);
   };
   return <>
-    <div className="wb-pencil-layer" data-writing-block-pencils aria-hidden={false}>{marks.map((mark) => mark.source ? <button key={mark.key} type="button" className="inline-pencil wb-pencil wb-source" data-writing-block-source={mark.source.join(",")} title={`Généré depuis le questionnaire — ${mark.source.map((id) => labels[id] || id).join(" · ")}`} aria-label="Généré depuis le questionnaire : voir les réponses sources" style={{ position: "fixed", top: mark.top, left: mark.left, zIndex: 30 }} onMouseDown={(event) => event.preventDefault()} onClick={() => openTrace(mark)}><ClipboardList size={14} /></button> : <button key={mark.key || mark.id} type="button" className="inline-pencil wb-pencil" data-writing-block-pencil={mark.id || "passage"} title={mark.id ? "Personnaliser ce texte pour mon agence" : "Voir d’où vient ce paragraphe"} aria-label={mark.id ? "Personnaliser ce texte pour mon agence" : "Voir d’où vient ce paragraphe"} style={{ position: "fixed", top: mark.top, left: mark.left, zIndex: 30 }} onMouseDown={(event) => event.preventDefault()} onClick={() => { if (!mark.id) { window.dispatchEvent(new CustomEvent("calepin:passage-edit", { detail: { text: mark.text } })); return; } setOpenId(mark.id); window.dispatchEvent(new CustomEvent("calepin:writing-block", { detail: { id: mark.id } })); }}><Pencil size={14} /></button>)}</div>
+    <div className="wb-pencil-layer" data-writing-block-pencils aria-hidden={false}>{marks.map((mark) => mark.source ? <button key={mark.key} type="button" className="inline-pencil wb-pencil wb-source" data-writing-block-source={mark.source.join(",")} title={mark.traced ? "D’où vient ce passage ?" : `Généré depuis le questionnaire — ${mark.source.map((id) => labels[id] || id).join(" · ")}`} aria-label="Généré depuis le questionnaire : voir les réponses sources" style={{ position: "fixed", top: mark.top, left: mark.left, zIndex: 30 }} onMouseDown={(event) => event.preventDefault()} onPointerEnter={() => mark.el?.setAttribute("data-trace-hover", "")} onPointerLeave={() => mark.el?.removeAttribute("data-trace-hover")} onClick={() => openTrace(mark)}><ClipboardList size={14} /></button> : <button key={mark.key || mark.id} type="button" className="inline-pencil wb-pencil" data-writing-block-pencil={mark.id || "passage"} title={mark.id ? "Personnaliser ce texte pour mon agence" : "Voir d’où vient ce paragraphe"} aria-label={mark.id ? "Personnaliser ce texte pour mon agence" : "Voir d’où vient ce paragraphe"} style={{ position: "fixed", top: mark.top, left: mark.left, zIndex: 30 }} onMouseDown={(event) => event.preventDefault()} onClick={() => { if (!mark.id) { window.dispatchEvent(new CustomEvent("calepin:passage-edit", { detail: { text: mark.text } })); return; } setOpenId(mark.id); window.dispatchEvent(new CustomEvent("calepin:writing-block", { detail: { id: mark.id } })); }}><Pencil size={14} /></button>)}</div>
     {sourceOpen && <div className="wb-source-popover" data-writing-block-source-popover role="dialog" aria-label="Texte généré depuis le questionnaire" style={{ position: "fixed", top: Math.min(sourceOpen.top + 34, window.innerHeight - 190), left: Math.max(12, Math.min(sourceOpen.left - 290, window.innerWidth - 310)), zIndex: 40 }}>
       <b>Généré depuis le questionnaire</b>
       <small>Ce texte se calcule à partir de vos réponses : pour le changer, modifiez la réponse source, le CCTP sera recalculé.</small>

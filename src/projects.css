@@ -759,3 +759,11 @@
 .library-toolbar .library-actions{align-items:stretch}
 .projects-page-team{padding:0;max-width:none;margin:0}
 .project-shared-by{display:block;color:#718078;font-size:11px;margin:2px 0 4px}
+
+/* czpQvmpd : « Préparation du projet » avec détail du calcul au clic */
+.project-prep summary { list-style: none; cursor: pointer; display: grid; gap: 2px; }
+.project-prep summary::-webkit-details-marker { display: none; }
+.project-prep-label { font-size: 11px; color: #5d6f66; }
+.project-prep-detail { list-style: none; margin: 6px 0 0; padding: 8px 10px; display: grid; gap: 3px; background: #f6f9f7; border-radius: 8px; font-size: 12px; }
+.project-prep-detail li { display: grid; grid-template-columns: 1fr auto auto; gap: 8px; align-items: baseline; }
+.project-prep-detail li.muted { display: block; }

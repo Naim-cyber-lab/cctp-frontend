@@ -340,6 +340,12 @@ export function AssistantPage({
       .catch(() => setChatMessages([]));
     getAssistantFeedback(projectId, chapter.id).then((value) => setFeedback(value.items || {})).catch(() => setFeedback({}));
   }, [projectId, chapter.id]);
+  // Personnalisation d'une question / réponse / règle : le questionnaire affiché est recalculé tout de suite (pas de F5), les réponses saisies restent intactes.
+  useEffect(() => {
+    const refresh = () => { getPlatrerieQuestionnaire(projectId).then((loaded) => setManifest(loaded)).catch(() => {}); };
+    window.addEventListener("calepin:question-changed", refresh);
+    return () => window.removeEventListener("calepin:question-changed", refresh);
+  }, [projectId]);
   useEffect(() => {
     if (reviewing && !manifest)
       getPlatrerieQuestionnaire(projectId)

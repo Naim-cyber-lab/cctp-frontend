@@ -1,12 +1,12 @@
 import { Fragment, useEffect, useState } from "react";
-import { Pencil, X } from "lucide-react";
+import { Building2, X } from "lucide-react";
 import { apiFetch, getQuestionnaireCatalog, listQuestionChanges, proposeQuestionChange } from "../api/client";
 
 /** Pattern transversal de personnalisation contextuelle (INLINE-PERSONALIZATION-CORE-01) : le crayon ✏️ signifie TOUJOURS « Personnaliser cet élément pour mon agence ».
  *  Modifier la valeur affichée agit sur ce projet ; le crayon change le comportement proposé sur les futurs projets (brouillon agence → impact → publication, dans la Bibliothèque). */
 export function InlinePersonalizationTrigger({ onOpen, label = "Personnaliser pour mon agence" }) {
   // `data-hot` : survol réel du crayon (un bouton dans un <label> reçoit sinon :hover quand on survole tout le label).
-  return <button type="button" className="inline-pencil" data-inline-personalize title={label} aria-label={label} onClick={(event) => { event.stopPropagation?.(); onOpen(event); }} onPointerDown={(event) => event.stopPropagation?.()} onPointerEnter={(event) => event.currentTarget.setAttribute("data-hot", "")} onPointerLeave={(event) => event.currentTarget.removeAttribute("data-hot")}><Pencil size={14} /></button>;
+  return <button type="button" className="inline-pencil" data-inline-personalize title={`${label} — modifie le modèle utilisé sur les prochains projets`} aria-label={label} onClick={(event) => { event.stopPropagation?.(); onOpen(event); }} onPointerDown={(event) => event.stopPropagation?.()} onPointerEnter={(event) => event.currentTarget.setAttribute("data-hot", "")} onPointerLeave={(event) => event.currentTarget.removeAttribute("data-hot")}><Building2 size={14} /></button>;
 }
 
 export const openLibraryAt = (projectId, target) => window.dispatchEvent(new CustomEvent("calepin:open-library", { detail: { projectId, target } }));
@@ -116,13 +116,13 @@ function DocsWrap({ compact, children }) {
 }
 /** DPGF-EDIT-UX-001/002/003 : panneau d'une ligne DPGF en langage métier. Trois questions : qu'est-ce que c'est ? pourquoi est-ce dans ma DPGF ? comment la chiffrer ?
  *  Le vocabulaire du moteur (ACCESSORY, ACC-05, « Traitement économique »…) n'apparaît que dans les détails techniques repliés. Mêmes options et mêmes API qu'avant. */
-// PLANNING-TASK-GRANULARITY : niveau de découpage des tâches, en langage métier (les valeurs envoyées au moteur ne changent pas).
+// PLANNING-TASK-GRANULARITY : niveau de découpage des activités, en langage métier (les valeurs envoyées au moteur ne changent pas).
 const TASK_CHOICES = {
-  ONCE_PER_PROJECT: ["Regrouper en une seule tâche", "Une seule tâche regroupant tous les éléments correspondants."],
-  ONCE_PER_FAMILY: ["Une tâche par famille d’ouvrage", "Les ouvrages d’une même famille sont regroupés (cloisons, doublages, plafonds…)."],
-  ONCE_PER_WORK: ["Une tâche par ouvrage", "Une tâche distincte pour chaque ouvrage identifié dans le CCTP."],
-  ONCE_PER_LOCATION: ["Une tâche par localisation", "Des tâches séparées selon les zones du projet (RDC, R+1…), si des localisations sont disponibles."],
-  ONCE_PER_DPGF_LINE: ["Une tâche par ligne DPGF", "Une tâche pour chaque ligne DPGF correspondante."],
+  ONCE_PER_PROJECT: ["Regrouper en une seule activité", "Une seule activité regroupant tous les éléments correspondants."],
+  ONCE_PER_FAMILY: ["Une activité par famille d’ouvrage", "Les ouvrages d’une même famille sont regroupés (cloisons, doublages, plafonds…)."],
+  ONCE_PER_WORK: ["Une activité par ouvrage", "Une activité distincte pour chaque ouvrage identifié dans le CCTP."],
+  ONCE_PER_LOCATION: ["Une activité par localisation", "Des activités séparées selon les zones du projet (RDC, R+1…), si des localisations sont disponibles."],
+  ONCE_PER_DPGF_LINE: ["Une activité par ligne DPGF", "Une activité pour chaque ligne DPGF correspondante."],
 };
 const DPGF_CHOICES = {
   INCLUDE_IN_MAIN: ["Incluse dans l’ouvrage principal", "Le prix de cette prestation est compris dans le prix de l’ouvrage auquel elle est associée."],
@@ -184,6 +184,19 @@ function DpgfLineBody({ info, choice, setChoice, canEdit, onChoose, target, onVi
       <small className="muted" data-inline-scope>{info.scopeNote}</small></div></details>
   </>;
 }
+/** Ouvrage du questionnaire : trois choix simples (modèle d’ouvrage, règles de génération, textes CCTP), sans exposer le moteur interne. */
+function WorkBody({ info, target }) {
+  const family = info.family ? ` de type ${info.family}` : "";
+  return <div data-inline-work style={{ display: "grid", gap: 10 }}>
+    <p style={{ margin: 0 }} data-inline-work-subtitle>Choisissez ce que Calepin devra réutiliser pour les prochains ouvrages{family}.</p>
+    <small className="muted" data-inline-work-scope>Les modifications faites ici concernent le standard de votre agence pour les futurs projets. Les réponses de cet ouvrage se modifient directement dans le questionnaire.</small>
+    {(info.links || []).map((link) => <section key={link.key || link.label} className="canon-card" data-inline-work-card={link.key} style={{ border: "1px solid #dde5df", borderRadius: 12, padding: "10px 12px", display: "grid", gap: 4 }}>
+      <b>{link.title || link.label}</b><span className="muted" style={{ fontSize: 13 }}>{link.hint}</span>
+      {link.summary && <small data-inline-work-summary>{link.summary}</small>}
+      <div><button type="button" className="secondary" data-inline-link={link.label} onClick={() => openLibraryAt(target.projectId, { ...link.target, label: link.label })}>{link.button || "Ouvrir"}</button></div></section>)}
+    <details><summary style={{ cursor: "pointer", fontSize: 13 }}>ⓘ Comment fonctionne la personnalisation agence ?</summary><p className="muted" style={{ fontSize: 13 }}>Vos modèles, règles et textes sont enregistrés pour votre agence : ils servent de point de départ sur les prochains projets. Ce projet ne change pas tant que vous ne l’appliquez pas.</p></details>
+  </div>;
+}
 export function InlinePersonalizationDrawer({ target, onClose, onViewCctp, onViewWhy }) {
   const [info, setInfo] = useState(null);
   const [error, setError] = useState("");
@@ -192,7 +205,7 @@ export function InlinePersonalizationDrawer({ target, onClose, onViewCctp, onVie
   const [saved, setSaved] = useState(null);
   const [busy, setBusy] = useState(false);
   const [text, setText] = useState("");
-  const [genMode, setGenMode] = useState("AUTOMATIC");   // PLANNING-TASK-MODE-01 : une tâche ajoutée à la main part en « Manuellement uniquement »
+  const [genMode, setGenMode] = useState("AUTOMATIC");   // PLANNING-TASK-MODE-01 : une activité ajoutée à la main part en « Manuellement uniquement »
   useEffect(() => {
     apiFetch("/personalization/resolve", { method: "POST", body: JSON.stringify(target) }).then((result) => { setInfo(result); setText(result.textInput?.initial || ""); setGenMode(/à la main|jamais automatiquement/i.test(String(result.why?.text || "")) ? "MANUAL" : "AUTOMATIC"); }).catch((e) => setError(e?.detail?.message || e.message || "Élément introuvable."));
   }, [target.entityId, target.projectId]);
@@ -201,22 +214,23 @@ export function InlinePersonalizationDrawer({ target, onClose, onViewCctp, onVie
   const needsText = info?.textInput?.modes?.includes(choice);
   const change = { projectId: target.projectId, entityId, choice, lineKey: entityId, treatment: choice, text: needsText ? text : "" };
   const canEdit = info?.permissions?.canEdit;
-  const isQuestion = target.entityType === "question", isDpgf = target.entityType === "dpgf_line", isTask = target.entityType === "planning_task";
+  const isWork = target.entityType === "cctp_work", isQuestion = target.entityType === "question", isDpgf = target.entityType === "dpgf_line", isTask = target.entityType === "planning_task";
   useEffect(() => { document.body.classList.add("inline-drawer-open"); return () => document.body.classList.remove("inline-drawer-open"); }, []);   // CCTP-QEDIT-021 : l'Assistant ne recouvre plus le drawer
   return <aside className="inline-drawer" role="dialog" aria-label="Personnalisation" data-inline-drawer style={{ position: "fixed", top: 0, right: 0, bottom: 0, width: "min(460px, 100vw)", background: "var(--paper, #fff)", boxShadow: "-4px 0 24px rgba(0,0,0,.18)", padding: 16, overflowY: "auto", zIndex: 60, display: "grid", gap: 10, alignContent: "start" }}>
     <header style={{ display: "flex", justifyContent: "space-between", alignItems: "start", gap: 8 }}>
-      <div><small className="eyebrow" data-inline-heading>{canEdit === false ? "CONFIGURATION APPLIQUÉE" : info?.heading || "PERSONNALISER POUR MON AGENCE"}</small><h3 style={{ margin: "2px 0" }} data-inline-title>{info?.title || "…"}</h3></div>
+      <div><small className="eyebrow" data-inline-heading>{canEdit === false ? "CONFIGURATION APPLIQUÉE" : info?.heading || "PERSONNALISER POUR MON AGENCE"}</small><h3 style={{ margin: "2px 0" }} data-inline-title>{isWork && info ? `Personnaliser « ${info.title} » pour mon agence` : info?.title || "…"}</h3></div>
       <button type="button" className="secondary" aria-label="Fermer" data-inline-close onClick={onClose}><X size={14} /></button></header>
     {false && <p className="muted" data-inline-question-subtitle style={{ margin: 0 }}>Personnaliser cette question — cette modification concerne le questionnaire de votre agence. Pour répondre à la question dans ce projet, utilisez directement le champ de réponse.</p>}
     {error && <div className="err" role="alert" data-inline-error>{error}</div>}
     {info && <>
       {isDpgf && <DpgfLineBody info={info} choice={choice} canEdit={canEdit} target={target} onViewWhy={onViewWhy} onChoose={(value) => { setChoice(value); setPreview(null); setSaved(null); }} />}
-      {!isDpgf && <DocsWrap compact={isQuestion}>
+      {isWork && <WorkBody info={info} target={target} />}
+      {!isDpgf && !isWork && <DocsWrap compact={isQuestion}>
       <section data-inline-current className="inline-summary" style={{ border: "1px solid #dde5df", borderRadius: 10, padding: "8px 12px", background: "#f8faf7" }}><b>Fonctionnement actuel</b><dl style={{ margin: "6px 0", display: "grid", gridTemplateColumns: "auto 1fr", gap: "2px 12px" }}>{info.current.map((row) => <Fragment key={row.label}><dt className="muted">{row.label}</dt><dd style={{ margin: 0 }}>{row.value}</dd></Fragment>)}</dl>
         <div data-inline-standard style={{ marginTop: 4 }}><small className="muted">Standard Calepin</small><div>{info.standard.text}</div></div>
         <div data-inline-agency style={{ marginTop: 4 }}><small className="muted">Mon agence</small>
           {info.agency ? <div>{info.agency.name} — {info.agency.effectLabel} · {info.agency.status === "PUBLISHED" ? "publiée" : "brouillon"} (version {info.agency.version})</div> : <div className="muted">Aucune personnalisation : le Standard s’applique.</div>}</div></section>
-      <section data-inline-why><b>{target.entityType === "planning_task" ? "Pourquoi cette tâche existe ?" : "Pourquoi Calepin fait cela ?"}</b><p style={{ margin: "4px 0" }}>{info.why.text}</p>
+      <section data-inline-why><b>{target.entityType === "planning_task" ? "Pourquoi cette activité existe ?" : "Pourquoi Calepin fait cela ?"}</b><p style={{ margin: "4px 0" }}>{info.why.text}</p>
         {onViewCctp && <div><button type="button" className="link-button" data-inline-view-cctp onClick={onViewCctp}>Voir dans le CCTP</button></div>}
         {info.why.rule && <details data-inline-technical><summary className="muted">Détails techniques</summary><small className="muted">Règle de génération : {info.why.rule}</small></details>}</section>
       {info.links && <section data-inline-links><b>Que voulez-vous personnaliser ?</b><ul style={{ margin: "4px 0", paddingLeft: 0, listStyle: "none", display: "grid", gap: 6 }}>{info.links.map((link) => <li key={link.label}><button type="button" className="secondary" data-inline-link={link.label} onClick={() => openLibraryAt(target.projectId, { ...link.target, label: link.label })}>{link.label}</button> <small className="muted">{link.hint}</small></li>)}</ul></section>}
@@ -225,34 +239,35 @@ export function InlinePersonalizationDrawer({ target, onClose, onViewCctp, onVie
       </DocsWrap>}
       {canEdit && target.entityType === "question" && <QuestionEditor questionId={target.entityId} info={info} onClose={onClose} />}
       {canEdit && isTask && <section data-inline-task-mode style={{ border: "1px solid #dde5df", borderRadius: 10, padding: "8px 12px", display: "grid", gap: 6 }}>
-        {/* PLANNING-TASK-MODE-01 : d'abord « comment cette tâche apparaît-elle ? » ; le découpage n'a de sens que si Calepin la crée */}
+        {/* PLANNING-TASK-MODE-01 : d'abord « comment cette activité apparaît-elle ? » ; le découpage n'a de sens que si Calepin la crée */}
         <b>1. Comment « {info.title} » doit-elle apparaître dans le Planning ?</b>
-        {[["AUTOMATIC", "Automatiquement", "Calepin crée la tâche lorsque les conditions correspondantes sont présentes (poste DPGF ou ouvrage du CCTP)."], ["SUGGESTED", "Proposée pour validation", "Calepin détecte la tâche et vous propose de l’ajouter. Pas encore disponible : le moteur ne sait créer ou ignorer que automatiquement."], ["MANUAL", "Manuellement uniquement", "La tâche n’est jamais créée ni proposée automatiquement : elle s’ajoute à la main depuis la bibliothèque du Planning."]].map(([id, title, text]) => <label key={id} className="inline-check" style={{ display: "block", opacity: id === "SUGGESTED" ? 0.55 : 1 }}><input type="radio" name="inline-task-mode" data-inline-task-mode-option={id} disabled={id === "SUGGESTED"} checked={genMode === id} onChange={() => { setGenMode(id); setPreview(null); setSaved(null); }} /> <b>{title}</b><small className="muted" style={{ display: "block", marginLeft: 22 }}>{text}</small></label>)}
-        {genMode === "MANUAL" && <p className="muted" data-inline-task-manual style={{ margin: 0 }}>Cette tâche restera disponible dans la bibliothèque du Planning et devra être ajoutée manuellement : il n’y a rien d’autre à régler ici (ni source, ni découpage).</p>}</section>}
+        {[["AUTOMATIC", "Automatiquement", "Calepin crée l’activité lorsque les conditions correspondantes sont présentes (poste DPGF ou ouvrage du CCTP)."], ["SUGGESTED", "Proposée pour validation", "Calepin détecte l’activité et vous propose de l’ajouter. Pas encore disponible : le moteur ne sait créer ou ignorer que automatiquement."], ["MANUAL", "Manuellement uniquement", "L’activité n’est jamais créée ni proposée automatiquement : elle s’ajoute à la main depuis la bibliothèque du Planning."]].map(([id, title, text]) => <label key={id} className="inline-check" style={{ display: "block", opacity: id === "SUGGESTED" ? 0.55 : 1 }}><input type="radio" name="inline-task-mode" data-inline-task-mode-option={id} disabled={id === "SUGGESTED"} checked={genMode === id} onChange={() => { setGenMode(id); setPreview(null); setSaved(null); }} /> <b>{title}</b><small className="muted" style={{ display: "block", marginLeft: 22 }}>{text}</small></label>)}
+        {genMode === "MANUAL" && <p className="muted" data-inline-task-manual style={{ margin: 0 }}>Cette activité restera disponible dans la bibliothèque du Planning et devra être ajoutée manuellement : il n’y a rien d’autre à régler ici (ni source, ni découpage).</p>}</section>}
       {canEdit && target.entityType !== "question" && !isDpgf && !(isTask && genMode === "MANUAL") && <section data-inline-options><b>{isTask ? `2. Si plusieurs éléments correspondent à « ${info.title} », comment les regrouper ?` : info.choiceLabel || "Que doit faire Calepin pour cet élément ?"}</b>
-        {isTask && <p className="muted" style={{ margin: "2px 0 6px" }}>Calepin cherche les éléments du projet qui correspondent à cette tâche (ouvrages du CCTP, lignes de la DPGF) puis crée une ou plusieurs tâches selon ce choix. Le nombre réel de tâches s’affiche avec « Tester sur ce projet ».</p>}
-        {isTask && <p data-inline-perimeter style={{ margin: "0 0 6px" }}><small className="muted">Tâche concernée :</small> <b>{info.title}</b></p>}
+        {isTask && <p className="muted" style={{ margin: "2px 0 6px" }}>Calepin cherche les éléments du projet qui correspondent à cette activité (ouvrages du CCTP, lignes de la DPGF) puis crée une ou plusieurs activités selon ce choix. Le nombre réel d’activités s’affiche avec « Tester sur ce projet ».</p>}
+        {isTask && <p data-inline-perimeter style={{ margin: "0 0 6px" }}><small className="muted">Activité concernée :</small> <b>{info.title}</b></p>}
         {info.options.map((o) => { const task = isTask ? TASK_CHOICES[o.value] : null; return <label key={o.value} className="inline-check" style={{ display: "block", border: "1px solid #dde5df", borderRadius: 8, padding: "6px 10px", marginBottom: 6, background: choice === o.value ? "#eef5f0" : "#fff" }}><input type="radio" name="inline-treatment" data-inline-option={o.value} checked={choice === o.value} onChange={() => { setChoice(o.value); setPreview(null); setSaved(null); }} /> <b>{task ? task[0] : o.label}</b>{o.current ? " (actuel)" : ""}{task && <small className="muted" style={{ display: "block", marginLeft: 22 }}>{task[1]}</small>}</label>; })}</section>}
       {canEdit && target.entityType !== "question" && info.textInput && needsText && <label data-inline-text style={{ display: "grid", gap: 4 }}>{info.textInput.label}<textarea rows={6} value={text} onChange={(e) => { setText(e.target.value); setPreview(null); setSaved(null); }} data-inline-text-input /></label>}
       {preview && <section data-inline-impact ref={(node) => node?.scrollIntoView?.({ behavior: "smooth", block: "nearest" })}><b>{isTask ? "Aperçu sur ce projet" : "Impact sur ce projet"}</b>{isTask && <p data-inline-preview-note style={{ margin: "2px 0", fontWeight: 600 }}>Ceci est un aperçu. Votre Planning n’a pas été modifié.</p>}
         <p style={{ margin: "4px 0" }}><b>AVANT</b> : {preview.before.join(" · ") || "—"}</p><p style={{ margin: "4px 0" }}><b>APRÈS</b> : {preview.after.join(" · ") || "—"}</p>
         <small className="muted">{preview.changed ? "Cette personnalisation changerait ce projet si vous l’appliquiez." : "Aucun changement sur ce projet."} {preview.note}</small></section>}
       {saved && <p className="ok" role="status" data-inline-saved>{saved.note}</p>}
-      {isTask && <section data-inline-task-scope style={{ border: "1px solid #dde5df", borderRadius: 10, padding: "8px 12px" }}><b>Cette règle s’appliquera à : Mon agence</b><p className="muted" style={{ margin: "2px 0 0" }}>Elle sera utilisée pour générer les tâches sur les futurs projets. <b>Le Planning actuel ne sera pas modifié automatiquement</b> : les tâches déjà présentes (y compris celles ajoutées à la main) ne sont ni supprimées ni remplacées. Utilisez « Tester sur ce projet » pour voir ce que produirait cette règle ici.</p></section>}
-      {!isQuestion && !isDpgf && <><p className="muted" data-inline-scope style={{ margin: 0 }}>{info.scopeNote}</p>
+      {isTask && <section data-inline-task-scope style={{ border: "1px solid #dde5df", borderRadius: 10, padding: "8px 12px" }}><b>Cette règle s’appliquera à : Mon agence</b><p className="muted" style={{ margin: "2px 0 0" }}>Elle sera utilisée pour générer les activités sur les futurs projets. <b>Le Planning actuel ne sera pas modifié automatiquement</b> : les activités déjà présentes (y compris celles ajoutées à la main) ne sont ni supprimées ni remplacées. Utilisez « Tester sur ce projet » pour voir ce que produirait cette règle ici.</p></section>}
+      {!isQuestion && !isDpgf && !isWork && <><p className="muted" data-inline-scope style={{ margin: 0 }}>{info.scopeNote}</p>
       <p className="muted" data-inline-price style={{ margin: 0 }}>{info.price?.note}</p>
       {info.note && <p className="muted" data-inline-note style={{ margin: 0 }}>{info.note}</p>}</>}
-      {!isQuestion && <footer style={{ display: "flex", gap: 8, flexWrap: "wrap", position: "sticky", bottom: 0, background: "var(--paper, #fff)", padding: "8px 0", alignItems: "center" }}>
+      {isWork && <footer style={{ paddingTop: 4 }}><button type="button" className="link-button" data-inline-library onClick={() => openLibraryAt(target.projectId, info.libraryTarget)}>Gérer tous les modèles et règles dans la Bibliothèque →</button></footer>}
+      {!isQuestion && !isWork && <footer style={{ display: "flex", gap: 8, flexWrap: "wrap", position: "sticky", bottom: 0, background: "var(--paper, #fff)", padding: "8px 0", alignItems: "center" }}>
         {isDpgf && <button type="button" className="link-button" data-inline-cancel onClick={onClose}>Annuler</button>}
         {canEdit && info.actions && target.entityType !== "question" && <button type="button" className="secondary" data-inline-preview disabled={busy || !choice || (isTask && genMode === "MANUAL") || (needsText && !text.trim())} onClick={() => run(async () => setPreview(await apiFetch(info.actions.preview, { method: "POST", body: JSON.stringify(change) })))}>Tester sur ce projet</button>}
         {canEdit && info.actions && target.entityType !== "question" && <button type="button" className="primary" data-inline-draft disabled={busy || !choice || (isTask && genMode === "MANUAL") || (needsText && !text.trim())} onClick={() => run(async () => { const result = await apiFetch(info.actions.draft, { method: "POST", body: JSON.stringify(change) }); setSaved(result); setInfo({ ...info, libraryTarget: result.libraryTarget, agency: { name: result.rule.name, effectLabel: result.rule.effectLabel, status: "DRAFT", version: result.rule.version } }); })}>Enregistrer en brouillon</button>}
         <button type="button" className="link-button" data-inline-library onClick={() => openLibraryAt(target.projectId, info.libraryTarget)}>Voir dans la Bibliothèque</button></footer>}
-      {!isQuestion && <small className="muted">Brouillon agence → impact → validation → publication : la règle se publie dans {info.libraryTarget.label}.</small>}
+      {!isQuestion && !isWork && <small className="muted">Brouillon agence → impact → validation → publication : la règle se publie dans {info.libraryTarget.label}.</small>}
     </>}
   </aside>;
 }
 
-/** Hôte unique des crayons des écrans qui n'ont pas leur propre drawer (questionnaire…) : écoute l'événement calepin:inline-personalize. Les tâches du Planning sont gérées par leur page. */
+/** Hôte unique des crayons des écrans qui n'ont pas leur propre drawer (questionnaire…) : écoute l'événement calepin:inline-personalize. Les activités du Planning sont gérées par leur page. */
 export function InlinePersonalizationHost({ projectId }) {
   const [target, setTarget] = useState(null);
   useEffect(() => {

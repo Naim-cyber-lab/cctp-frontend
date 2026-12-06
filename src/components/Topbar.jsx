@@ -6,7 +6,7 @@ import { useMyTasks } from '../hooks/useMyTasks';
 import { useWorkspaces } from '../hooks/useWorkspaces';
 
 // Navigation globale : « Projets » est l'unique entrée métier ; CCTP, DPGF et Consultation se travaillent depuis un projet (la vue « Vues agence » a été supprimée).
-const TITLES = { projects: 'Projets', consult: 'Consultations', quotes: 'DPGF', profile: 'Paramètres', tasks: 'Tâches', cctp: 'CCTP' };
+const TITLES = { projects: 'Projets', consult: 'Consultations', quotes: 'DPGF', profile: 'Paramètres', tasks: 'À faire', cctp: 'CCTP' };
 
 /** En-tête : trois espaces de travail (CCTP, DPGF, Consultation) ; à droite, les fonctions transverses (Tâches, Discussion, notifications) et l'espace de travail actif. */
 export function Topbar({ projectName, lotCount = 0, activeTab, onTabChange, onHome, user, onLogout, chatUnread = 0, notifications = null, onOpenTasks, onOpenDiscussion, tasksOpen = false, discussionOpen = false, onOpenSettings, onOpenLibrary, projectScope = false }) {
@@ -30,7 +30,7 @@ export function Topbar({ projectName, lotCount = 0, activeTab, onTabChange, onHo
     <nav className="workspace-tabs" aria-hidden="true" />
     <div/>
     <div className="account-area">
-      <button type="button" className={`topbar-function ${tasksOpen ? 'active' : ''}`} data-open-tasks title="Mes tâches" onClick={onOpenTasks}><CircleCheckBig size={16}/><span>Tâches</span>{tasks.count > 0 && <em className="tab-badge" data-task-badge="header" title={`${tasks.count} tâche${tasks.count > 1 ? 's' : ''} qui vous ${tasks.count > 1 ? 'sont assignées' : 'est assignée'}, pas encore terminée${tasks.count > 1 ? 's' : ''}`}>{tasks.count > 99 ? '99+' : tasks.count}</em>}</button>
+      <button type="button" className={`topbar-function ${tasksOpen ? 'active' : ''}`} data-open-tasks title="À faire : voir les éléments à traiter" onClick={onOpenTasks}><CircleCheckBig size={16}/><span>À faire</span>{tasks.count > 0 && <em className="tab-badge" data-task-badge="header" title={`${tasks.count} tâche${tasks.count > 1 ? 's' : ''} qui vous ${tasks.count > 1 ? 'sont assignées' : 'est assignée'}, pas encore terminée${tasks.count > 1 ? 's' : ''}`}>{tasks.count > 99 ? '99+' : tasks.count}</em>}</button>
       <button type="button" className={`topbar-function ${discussionOpen ? 'active' : ''}`} data-open-discussion title="Discussion de l’agence" onClick={onOpenDiscussion}><MessageCircle size={16}/><span>Discussion</span>{chatUnread > 0 && <em className="tab-badge" data-chat-badge="header">{chatUnread > 99 ? '99+' : chatUnread}</em>}</button>
       {notifications && <NotificationBell items={notifications.items} unread={notifications.unread} onOpen={notifications.onOpen} onMarkAllRead={notifications.onMarkAllRead}/>}
       <div className="workspace-switcher" ref={menuRef}>

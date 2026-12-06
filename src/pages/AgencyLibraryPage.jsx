@@ -25,7 +25,7 @@ const CATEGORIES = [
   ["faisabilite", "Faisabilité", [["feasrules", "Règles de faisabilité"]], true],
   ["cctp", "CCTP", [["questions", "Questions du CCTP"], ["clauses", "Textes & clauses"], ["templates", "Mise en page"], ["types", "Solutions types — avancé"]], true],
   ["dpgf", "DPGF", [["structure", "Lignes DPGF"], ["generation", "CCTP → DPGF"], ["consultationrules", "DPGF envoyée aux entreprises"], ["dpgfrules", "Ce qui est chiffré séparément"], ["prices", "Prix"]], false],
-  ["planning", "Planning", [["tasks", "Tâches & séquences"]], false],
+  ["planning", "Planning", [["tasks", "Activités & séquences"]], false],
 ];
 const SECTION_INTRO = {
   feasrules: "Les règles qui signalent un point à traiter ou une réserve selon le cadrage du projet.",
@@ -38,7 +38,7 @@ const SECTION_INTRO = {
   consultationrules: "Que voient et que doivent remplir les entreprises ?",
   dpgfrules: "Ce qui est compris dans le poste principal et ce qui devient une ligne séparée (plus-value, accessoire, option).",
   prices: "Toutes vos références de prix au même endroit : agence, historique et Standard Calepin.",
-  tasks: "Les tâches que Calepin crée dans le planning, leur source et leur place dans la séquence.",
+  tasks: "Les activités que Calepin crée dans le planning, leur source et leur place dans la séquence.",
 };
 // Sections qui restent atteignables (liens existants, assistant) mais ne sont plus des entrées de navigation : fusionnées dans « Textes & clauses » et « Prix ».
 const HIDDEN_SECTIONS = { writingblocks: "cctp", references: "dpgf", history: "dpgf", pricing: "dpgf" };
@@ -76,7 +76,7 @@ export function AgencyLibraryPage({ user, onOpenSettings, kind = "cctp", insertC
   const activeKey = { writingblocks: "clauses", references: "prices", history: "prices", pricing: "dpgfrules" }[section] || section;   // la section fusionnée reste visuellement active
   return <main className="agency-library layout-settings" data-agency-library data-agency-id={active?.id || ""} data-library-kind={kind === "estimation" ? "estimation" : undefined}>
     {onBack && <button type="button" className="secondary library-back" data-library-back onClick={onBack}><ArrowLeft size={15} /> {backLabel}</button>}
-    <header className="agency-library-head"><h1><BookOpenCheck size={24} style={{ verticalAlign: "-4px" }} /> Bibliothèque {isAgency ? (active?.name || "agence") : "personnelle"}</h1><p data-library-intro>Retrouvez ici les méthodes et personnalisations utilisées par {isAgency ? "votre agence" : "vous"} dans Calepin : questions, textes, règles, prix et tâches. La plupart des éléments peuvent aussi être personnalisés directement depuis un projet avec le bouton ✏️.</p></header>
+    <header className="agency-library-head"><h1><BookOpenCheck size={24} style={{ verticalAlign: "-4px" }} /> Bibliothèque {isAgency ? (active?.name || "agence") : "personnelle"}</h1><p data-library-intro>Retrouvez ici les méthodes et personnalisations utilisées par {isAgency ? "votre agence" : "vous"} dans Calepin : questions, textes, règles, prix et activités. La plupart des éléments peuvent aussi être personnalisés directement depuis un projet avec le bouton ✏️.</p></header>
     {isAgency && team && !canPublish && cctpSection && <p className="library-note" data-library-readonly title="Un administrateur ou un membre autorisé valide les modifications proposées."><Info size={13} /> {role === "viewer" ? "Lecture seule : votre rôle de lecteur ne permet pas de modifier la bibliothèque." : "Les modifications sont soumises à validation."}</p>}
     <nav className="library-sections library-categories" aria-label="Catégories de la bibliothèque">{categories.map(([id, label, sections]) => <button key={id} type="button" className={category === id ? "active" : ""} data-library-category={id} aria-pressed={category === id} onClick={() => { setSection(sections[0][0]); setQuery(""); }}>{label}</button>)}</nav>
     {currentSections.length > 0 && <nav className="library-sections library-groups" aria-label="Sections">{currentSections.map(([key, name]) => <button key={key} type="button" className={activeKey === key ? "active" : ""} data-library-section={key} onClick={() => { setSection(key); setQuery(""); }}>{name}</button>)}</nav>}

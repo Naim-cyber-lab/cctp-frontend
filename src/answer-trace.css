@@ -147,3 +147,7 @@
 .rule-history li button{white-space:nowrap;display:inline-flex;gap:5px;align-items:center;border:1px solid #cfd9d4;background:#fff;border-radius:999px;font:inherit;font-size:12px;font-weight:700;padding:5px 11px;cursor:pointer;color:#17382f}
 .rule-actions{display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap}
 .rule-actions button{display:inline-flex;align-items:center;gap:6px;border:1px solid #cfd9d4;background:#fff;border-radius:999px;font:inherit;font-size:13px;font-weight:700;padding:8px 16px;cursor:pointer;color:#17382f}.rule-actions button.primary{background:#17382f;color:#fff;border-color:#17382f}.rule-actions button:disabled{opacity:.5;cursor:default}
+
+/* PB9qbHD8 : plus de surbrillance permanente ; le passage ne s'éclaire qu'au survol de son petit cahier */
+::highlight(answer-trace){background-color:transparent;color:inherit}
+[data-trace-hover]{background:#eef3ef;border-radius:4px;transition:background .12s}

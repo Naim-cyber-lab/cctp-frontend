@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { UseDocuments } from "../components/UseDocuments";
+import { CompletionFilter } from "../components/CompletionFilter";
 import { FeasibilityAttention } from "../components/FeasibilityAttention";
 import { PlanningUnmatchedLines } from "../components/PlanningUnmatchedLines";
 import { InlinePersonalizationDrawer, InlinePersonalizationTrigger } from "../components/InlinePersonalization";
@@ -12,8 +13,8 @@ import "../planning.css";
 const COLS_KEY = "calepin.planning.columns", VIS_KEY = "calepin.planning.visibleColumns";
 const readStored = (key) => { try { return window.localStorage.getItem(key); } catch { return null; } };
 const writeStored = (key, value) => { try { window.localStorage.setItem(key, String(value)); } catch { /* stockage indisponible */ } };
-/** Colonnes de la grille : [clé, libellé, largeur par défaut, largeur minimale]. La colonne Tâche absorbe le séparateur Grille ↔ Gantt ; le Gantt prend tout l'espace restant. */
-const COLS = [["num", "N°", 40, 32], ["task", "Tâche", 280, 140], ["source", "Source", 75, 60], ["duration", "Durée", 75, 60], ["start", "Début", 105, 90], ["finish", "Fin", 105, 90], ["pred", "Prédécesseurs", 95, 75],
+/** Colonnes de la grille : [clé, libellé, largeur par défaut, largeur minimale]. La colonne Activité absorbe le séparateur Grille ↔ Gantt ; le Gantt prend tout l'espace restant. */
+const COLS = [["num", "N°", 40, 32], ["task", "Activité", 280, 140], ["source", "Source", 75, 60], ["duration", "Durée", 75, 60], ["start", "Début", 105, 90], ["finish", "Fin", 105, 90], ["pred", "Prédécesseurs", 95, 75],
   ["team", "Équipe", 70, 60], ["qty", "Quantité", 90, 60], ["progress", "% réalisé", 80, 60], ["astart", "Début réel", 105, 90], ["afinish", "Fin réelle", 105, 90]];
 const DEFAULT_ON = new Set(["num", "task", "source", "duration", "start", "finish", "pred"]); // les colonnes secondaires s'activent dans « Colonnes ▾ »
 const ALWAYS_ON = new Set(["num", "task"]);
@@ -47,7 +48,7 @@ const STATUS = {
 };
 const SOURCE = { GENERIC_PRODUCTIVITY_V1: "Rendement générique", USER_PLAN_EDIT: "Modifiée par vous", HISTORY_BASELINE_ACCEPTED: "Baseline de votre historique retenue", USER_PROFILE: "Votre historique", PROJECT_EXPLICIT: "Imposée au projet", GATE_ZERO_DURATION: "Jalon", UNRESOLVED: "Non résolue" };
 const CONFIDENCE = { HIGH: "Haute", MEDIUM: "Moyenne", LOW_MEDIUM: "Basse à moyenne", LOW: "Basse", UNRESOLVED: "—", STRUCTURAL: "Structurelle" };
-const EVENT_LABEL = { TASK_RESIZE: "Durée modifiée", TASK_MOVE: "Tâche déplacée", PIN_START: "Début imposé", UNPIN_START: "Imposition retirée", DEPENDENCY_ADD: "Lien ajouté", DEPENDENCY_REMOVE: "Lien retiré",
+const EVENT_LABEL = { TASK_RESIZE: "Durée modifiée", TASK_MOVE: "Activité déplacée", PIN_START: "Début imposé", UNPIN_START: "Imposition retirée", DEPENDENCY_ADD: "Lien ajouté", DEPENDENCY_REMOVE: "Lien retiré",
   RESOURCE_SCENARIO_CHANGE: "Scénario changé", TEAM_COUNT_CHANGE: "Équipes modifiées", HOLDPOINT_STATUS_CHANGE: "Prérequis mis à jour", REVERT_EVENT: "Annulation", ACCEPT_BASELINE: "Durée historique retenue", DURATION_MODE_CHANGE: "Mode de durée modifié", SCHEDULE_CONSTRAINT_CHANGE: "Date cible modifiée", ACTUAL_UPDATE: "Réalisé saisi", ANCHOR_CHANGE: "Date d’ancrage" };
 const fmt = (iso) => (iso ? new Date(`${iso}T00:00:00`).toLocaleDateString("fr-FR", { day: "2-digit", month: "short" }) : "—");
 const errorText = (error) => error?.detail?.message || error?.message || "Une erreur est survenue";
@@ -79,8 +80,8 @@ export function PlanningPage({ project, onNavigate }) {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("");
-  const [templateUpdates, setTemplateUpdates] = useState([]); // nouvelles versions de tâches types d'agence disponibles pour ce projet
-  const [templateDraft, setTemplateDraft] = useState(null); // tâche en cours d'enregistrement comme modèle agence
+  const [templateUpdates, setTemplateUpdates] = useState([]); // nouvelles versions d’activités types d'agence disponibles pour ce projet
+  const [templateDraft, setTemplateDraft] = useState(null); // activité en cours d'enregistrement comme modèle agence
   const [sync, setSync] = useState(""); // "", "updating", "ok", "error" : réalignement automatique sur le projet
   const [selected, setSelected] = useState(null);
   const [osDate, setOsDate] = useState("");
@@ -122,12 +123,12 @@ export function PlanningPage({ project, onNavigate }) {
   const [box, setBox] = useState(0), [colW, setColW] = useState(() => { try { return JSON.parse(readStored(COLS_KEY) || "{}") || {}; } catch { return {}; } }), [vis, setVis] = useState(() => { try { return JSON.parse(readStored(VIS_KEY) || "{}") || {}; } catch { return {}; } });
   const observer = useRef(null);
   const boxRef = useCallback((node) => { observer.current?.disconnect(); if (!node) return; setBox(node.clientWidth); if (typeof ResizeObserver !== "undefined") { observer.current = new ResizeObserver(() => setBox(node.clientWidth)); observer.current.observe(node); } }, []);
-  const compact = box > 0 && box < 1000; // petit écran : les colonnes secondaires se masquent, Tâche + Durée + Gantt restent
+  const compact = box > 0 && box < 1000; // petit écran : les colonnes secondaires se masquent, Activité + Durée + Gantt restent
   const isOn = (key) => ALWAYS_ON.has(key) || (key in vis ? vis[key] : DEFAULT_ON.has(key));
   const visibleCols = COLS.filter(([key]) => isOn(key) && !(compact && (key === "source" || key === "pred")));
   const rawWidth = (key) => { const col = COLS.find(([k]) => k === key); return Math.max(col[3], Number(colW[key]) || col[2]); };
   const rawGrid = visibleCols.reduce((sum, [key]) => sum + rawWidth(key), 0) + COL_GAP * (visibleCols.length - 1) + GRID_PAD;
-  const shrink = box ? Math.max(0, rawGrid - Math.max(360, box - 240)) : 0; // jamais plus de la place disponible : la colonne Tâche cède en premier (sans passer sous son minimum)
+  const shrink = box ? Math.max(0, rawGrid - Math.max(360, box - 240)) : 0; // jamais plus de la place disponible : la colonne Activité cède en premier (sans passer sous son minimum)
   const widthOf = (key) => (key === "task" ? Math.max(COLS[1][3], rawWidth("task") - shrink) : rawWidth(key));
   const GRID_W = visibleCols.reduce((sum, [key]) => sum + widthOf(key), 0) + COL_GAP * (visibleCols.length - 1) + GRID_PAD;
   const gridTemplate = visibleCols.map(([key]) => `${widthOf(key)}px`).join(" ");
@@ -163,7 +164,7 @@ export function PlanningPage({ project, onNavigate }) {
   const decideTemplate = (update, action) => run(async () => { const result = await decidePlanningTemplateUpdate(project.id, update.task_id, { action, expected_revision: plan.revision }); getPlanningTemplateUpdates(project.id).then((r) => setTemplateUpdates(r.updates || [])).catch(() => {}); return result; },
     { success: action === "apply" ? `« ${update.new_label} » appliqué à ce projet.` : "Version actuelle conservée pour ce projet." });
   const saveTemplate = (draft) => run(() => savePlanningTaskAsTemplate(project.id, draft.task_id, { mode: draft.mode, override_id: draft.mode === "update" ? draft.override_id : null, label: draft.label }).then((r) => { setTemplateDraft(null); return r; }),
-    { success: draft.mode === "update" ? "Nouvelle version du modèle agence enregistrée. Ce projet garde sa version." : "Tâche enregistrée comme modèle agence." });
+    { success: draft.mode === "update" ? "Nouvelle version du modèle agence enregistrée. Ce projet garde sa version." : "Activité enregistrée comme modèle agence." });
   const openTemplateDraft = async (row) => {
     let existing = [];
     try { existing = ((await searchPlanningTaskTemplates({ origin: "agency" })).templates || []).filter((item) => item.override_id); } catch { /* bibliothèque indisponible : création seule */ }
@@ -179,7 +180,7 @@ export function PlanningPage({ project, onNavigate }) {
       if (kind === "dpgf") setTaskItems((await getPlanningTaskProposals(project.id)).proposals || []);
     } catch (e) { setError(errorText(e)); }
   };
-  const addTask = (payload) => run(() => createPlanningTask(project.id, { ...payload, expected_revision: plan.revision }), { success: `Tâche « ${payload.label} » ajoutée au planning.` }).then((result) => { if (result) setTaskPanel(null); });
+  const addTask = (payload) => run(() => createPlanningTask(project.id, { ...payload, expected_revision: plan.revision }), { success: `Activité « ${payload.label} » ajoutée au planning.` }).then((result) => { if (result) setTaskPanel(null); });
   const commit = async () => {
     const result = await run(() => commitPlanning(project.id));
     if (result) { setNotice(result.events ? "✓ Modifications enregistrées automatiquement." : ""); setShowPending(false); await load(); }
@@ -251,7 +252,7 @@ export function PlanningPage({ project, onNavigate }) {
     const wantedKeys = new Set();
     for (const w of wanted) {
       const pred = taskByNumber[w.number];
-      if (!pred || pred.task_id === task.task_id) { setError(`Prédécesseur ${w.number} : tâche inexistante.`); return; }
+      if (!pred || pred.task_id === task.task_id) { setError(`Prédécesseur ${w.number} : activité inexistante.`); return; }
       wantedKeys.add(key(pred.task_id, w.type, w.lag));
       if (!current.some((l) => key(l.predecessor_task_id, l.relation_type || "FS", l.lag_workdays || 0) === key(pred.task_id, w.type, w.lag))) events.push({ event_type: "DEPENDENCY_ADD", payload: { predecessor: pred.task_id, successor: task.task_id, relation_type: w.type, lag_workdays: w.lag } });
     }
@@ -259,7 +260,7 @@ export function PlanningPage({ project, onNavigate }) {
     if (events.length) sendEvents(events, "Prédécesseurs mis à jour.");
   };
   const selectedTask = tasks.find((t) => t.task_id === selected);
-  // « Tâches à compléter » : durée manquante, ou date à confirmer ; chaque élément mène à la ligne et met la cellule en évidence
+  // « Activités à compléter » : durée manquante, ou date à confirmer ; chaque élément mène à la ligne et met la cellule en évidence
   const todo = tasks.flatMap((t) => (t.duration_team_days === null || t.duration_team_days === undefined ? [{ id: t.task_id, label: t.label, reason: "durée manquante", cell: "duration" }] : dated && !t.start ? [{ id: t.task_id, label: t.label, reason: "date à confirmer", cell: "start" }] : []));
   const todoIds = new Set(todo.map((item) => item.id));
   const dpgfRows = tasks.filter((t) => t.source_type === "DPGF").length;
@@ -282,7 +283,7 @@ export function PlanningPage({ project, onNavigate }) {
     const timer = window.setTimeout(() => { autosaveKey.current = key; commit(); }, 1200);
     return () => window.clearTimeout(timer);
   }, [plan?.revision, draftCount, busy]); // eslint-disable-line react-hooks/exhaustive-deps
-  // clic sur un événement (historique ou modifications en attente) : la tâche est sélectionnée, centrée dans le tableau et brièvement mise en évidence
+  // clic sur un événement (historique ou modifications en attente) : l’activité est sélectionnée, centrée dans le tableau et brièvement mise en évidence
   const selectFromHistory = (taskId) => { setSelected(taskId); setFilter("all"); setTimeout(() => { const row = document.querySelector(`[data-planning-row="${taskId}"]`); row?.scrollIntoView({ behavior: "smooth", block: "center" }); row?.classList.add("pln-row-pulse"); setTimeout(() => row?.classList.remove("pln-row-pulse"), 1800); }, 60); };
   const lastDraft = [...events].reverse().find((e) => !e.commit_id && !e.revert_of && !events.some((x) => x.revert_of === e.event_id));
 
@@ -303,7 +304,7 @@ export function PlanningPage({ project, onNavigate }) {
   return <PlanningShell project={project} onNavigate={onNavigate} drawerOpen={showJournal || showHistory || (showPending && draftCount > 0)}>
     <header className="pln-head pln-head-compact" data-planning-header>
       <div className="pln-actions pln-actions-left">
-        <button type="button" className="secondary" data-planning-free-task onClick={() => openTaskPanel("manual")}><Plus size={14} /> Tâche</button>
+        <button type="button" className="secondary" data-planning-free-task onClick={() => openTaskPanel("manual")}><Plus size={14} /> Activité</button>
         <button type="button" className="secondary" data-planning-library onClick={() => openTaskPanel("library")}><Plus size={14} /> Bibliothèque</button>
         <UseDocuments projectId={project.id} module="PLANNING" label="Utiliser des documents" />
       </div>
@@ -325,8 +326,8 @@ export function PlanningPage({ project, onNavigate }) {
     </header>
     {msp && <section className="pln-card" role="dialog" aria-label="Export Microsoft Project" data-planning-msp>
       <b>Exporter vers Microsoft Project</b>
-      <ul data-planning-msp-summary><li>{msp.tasks} tâche{msp.tasks > 1 ? "s" : ""} exportée{msp.tasks > 1 ? "s" : ""}</li><li>{msp.milestones} jalon{msp.milestones > 1 ? "s" : ""}</li><li>{msp.dependencies} dépendance{msp.dependencies > 1 ? "s" : ""}</li><li>Calendrier : {msp.calendar}</li><li>{msp.excluded} élément{msp.excluded > 1 ? "s" : ""} exclu{msp.excluded > 1 ? "s" : ""}</li></ul>
-      {msp.warnings.some((w) => w.code === "TASK_NOT_PLANNED") && <p className="pln-warn" data-planning-msp-unplanned>{msp.warnings.filter((w) => w.code === "TASK_NOT_PLANNED").length} tâche{msp.warnings.filter((w) => w.code === "TASK_NOT_PLANNED").length > 1 ? "s" : ""} non planifiée{msp.warnings.filter((w) => w.code === "TASK_NOT_PLANNED").length > 1 ? "s" : ""} ne seront pas incluses dans Microsoft Project.</p>}
+      <ul data-planning-msp-summary><li>{msp.tasks} activité{msp.tasks > 1 ? "s" : ""} exportée{msp.tasks > 1 ? "s" : ""}</li><li>{msp.milestones} jalon{msp.milestones > 1 ? "s" : ""}</li><li>{msp.dependencies} dépendance{msp.dependencies > 1 ? "s" : ""}</li><li>Calendrier : {msp.calendar}</li><li>{msp.excluded} élément{msp.excluded > 1 ? "s" : ""} exclu{msp.excluded > 1 ? "s" : ""}</li></ul>
+      {msp.warnings.some((w) => w.code === "TASK_NOT_PLANNED") && <p className="pln-warn" data-planning-msp-unplanned>{msp.warnings.filter((w) => w.code === "TASK_NOT_PLANNED").length} activité{msp.warnings.filter((w) => w.code === "TASK_NOT_PLANNED").length > 1 ? "s" : ""} non planifiée{msp.warnings.filter((w) => w.code === "TASK_NOT_PLANNED").length > 1 ? "s" : ""} ne seront pas incluses dans Microsoft Project.</p>}
       {msp.warnings.filter((w) => w.code !== "TASK_NOT_PLANNED").map((w, i) => <p key={i} className="pln-warn">{w.message}</p>)}
       {msp.blocking.map((b, i) => <p key={i} className="err" role="alert" data-planning-msp-blocking={b.code}>{b.message}</p>)}
       <p className="pln-muted">{msp.help}</p>
@@ -334,16 +335,16 @@ export function PlanningPage({ project, onNavigate }) {
         <button type="button" className="link-button" data-planning-msp-close onClick={() => setMsp(null)}>Fermer</button></div>
     </section>}
     {taskPanel && <section className="pln-card" data-planning-task-panel={taskPanel}>
-      <div className="pln-head"><div><b>{taskPanel === "library" ? "Bibliothèque de tâches" : "Créer une tâche libre"}</b></div><button type="button" className="secondary" onClick={() => setTaskPanel(null)}>Fermer</button></div>
-      {taskPanel === "manual" && <div className="pln-inline"><input aria-label="Libellé de la tâche" placeholder="Ex. Réception des supports" value={taskDraft.label} onChange={(e) => setTaskDraft({ ...taskDraft, label: e.target.value })} /><input aria-label="Durée en jours ouvrés" type="number" min="1" placeholder="Durée (facultative)" value={taskDraft.duration_working_days} onChange={(e) => setTaskDraft({ ...taskDraft, duration_working_days: e.target.value })} /><button type="button" className="primary" disabled={!taskDraft.label.trim() || busy} onClick={() => addTask({ label: taskDraft.label.trim(), duration_working_days: taskDraft.duration_working_days ? Number(taskDraft.duration_working_days) : null, source: "MANUAL" })}>Ajouter</button></div>}
+      <div className="pln-head"><div><b>{taskPanel === "library" ? "Bibliothèque d’activités" : "Créer une activité libre"}</b></div><button type="button" className="secondary" onClick={() => setTaskPanel(null)}>Fermer</button></div>
+      {taskPanel === "manual" && <div className="pln-inline"><input aria-label="Libellé de l’activité" placeholder="Ex. Réception des supports" value={taskDraft.label} onChange={(e) => setTaskDraft({ ...taskDraft, label: e.target.value })} /><input aria-label="Durée en jours ouvrés" type="number" min="1" placeholder="Durée (facultative)" value={taskDraft.duration_working_days} onChange={(e) => setTaskDraft({ ...taskDraft, duration_working_days: e.target.value })} /><button type="button" className="primary" disabled={!taskDraft.label.trim() || busy} onClick={() => addTask({ label: taskDraft.label.trim(), duration_working_days: taskDraft.duration_working_days ? Number(taskDraft.duration_working_days) : null, source: "MANUAL" })}>Ajouter</button></div>}
       {taskPanel === "library" && <div className="pln-task-choices">{taskItems.map((item) => <button type="button" className="secondary" key={item.template_id} onClick={() => addTask({ label: item.label, template_id: item.template_id, unit: item.default_unit, duration_working_days: item.default_duration_working_days, source: "TASK_LIBRARY" })}><b>{item.label}</b><small>{item.family} · {item.default_unit || "sans unité"} · Durée à renseigner</small></button>)}</div>}
-      {taskPanel === "dpgf" && <div className="pln-task-choices">{!taskItems.length && <p>Aucune ligne DPGF à proposer.</p>}{taskItems.map((item) => <button type="button" className="secondary" key={item.proposal_id} onClick={() => addTask({ label: item.template?.label || item.designation || "Tâche DPGF", template_id: item.template?.template_id, quantity: item.quantity, unit: item.unit, linked_dpgf_line_ids: [item.dpgf_line_id], source: "DPGF_PROPOSAL" })}><b>{item.template?.label || item.designation}</b><small>{item.quantity ?? "—"} {item.unit || ""} · {item.mapping_status === "EXACT" ? "correspondance exacte" : "à rapprocher"} · Durée à renseigner</small></button>)}</div>}
+      {taskPanel === "dpgf" && <div className="pln-task-choices">{!taskItems.length && <p>Aucune ligne DPGF à proposer.</p>}{taskItems.map((item) => <button type="button" className="secondary" key={item.proposal_id} onClick={() => addTask({ label: item.template?.label || item.designation || "Activité DPGF", template_id: item.template?.template_id, quantity: item.quantity, unit: item.unit, linked_dpgf_line_ids: [item.dpgf_line_id], source: "DPGF_PROPOSAL" })}><b>{item.template?.label || item.designation}</b><small>{item.quantity ?? "—"} {item.unit || ""} · {item.mapping_status === "EXACT" ? "correspondance exacte" : "à rapprocher"} · Durée à renseigner</small></button>)}</div>}
     </section>}
     {error && <div className="err" role="alert" data-planning-error>{error}</div>}
     {notice && <div className="pln-notice" role="status" data-planning-notice>{notice}</div>}
-    {templateUpdates.length > 0 && <section className="pln-card" data-planning-template-updates aria-label="Nouvelles versions de tâches types">
+    {templateUpdates.length > 0 && <section className="pln-card" data-planning-template-updates aria-label="Nouvelles versions d’activités types">
       {templateUpdates.map((update) => <div key={update.task_id} data-planning-template-update={update.task_id}>
-        <b>Une nouvelle version de cette tâche est disponible : « {update.task_label} »</b> <small className="pln-muted">v{update.from_version} → v{update.to_version}</small>
+        <b>Une nouvelle version de cette activité est disponible : « {update.task_label} »</b> <small className="pln-muted">v{update.from_version} → v{update.to_version}</small>
         <details><summary data-planning-template-changes>Voir les changements</summary>
           <ul>{update.changes.length ? update.changes.map((change) => <li key={change.field}>{change.field} : {change.before} → <b>{change.after}</b></li>) : <li>Aucun détail disponible pour cette version.</li>}</ul></details>
         <button type="button" className="secondary" data-planning-template-apply disabled={busy} onClick={() => decideTemplate(update, "apply")}>Appliquer à ce projet</button>{" "}
@@ -351,7 +352,7 @@ export function PlanningPage({ project, onNavigate }) {
     {templateDraft && <section className="pln-card" role="dialog" aria-label="Enregistrer comme modèle agence" data-planning-template-draft>
       <b>Enregistrer comme modèle agence</b>
       <label className="pln-inline">Nom du modèle <input data-planning-template-label value={templateDraft.label} maxLength={200} onChange={(e) => setTemplateDraft({ ...templateDraft, label: e.target.value })} /></label>
-      <label className="inline-check"><input type="radio" name="tpl-mode" data-planning-template-mode="create" checked={templateDraft.mode === "create"} onChange={() => setTemplateDraft({ ...templateDraft, mode: "create" })} /> Créer une nouvelle tâche agence</label>
+      <label className="inline-check"><input type="radio" name="tpl-mode" data-planning-template-mode="create" checked={templateDraft.mode === "create"} onChange={() => setTemplateDraft({ ...templateDraft, mode: "create" })} /> Créer une nouvelle activité agence</label>
       {templateDraft.existing.length > 0 && <label className="inline-check"><input type="radio" name="tpl-mode" data-planning-template-mode="update" checked={templateDraft.mode === "update"} onChange={() => setTemplateDraft({ ...templateDraft, mode: "update" })} /> Mettre à jour le modèle existant{" "}
         <select value={templateDraft.override_id} disabled={templateDraft.mode !== "update"} onChange={(e) => setTemplateDraft({ ...templateDraft, override_id: e.target.value })}>{templateDraft.existing.map((item) => <option key={item.override_id} value={item.override_id}>{item.label} (v{item.version})</option>)}</select></label>}
       <p className="pln-muted">Le standard Calepin et ce projet ne changent pas. Les autres projets de l’agence ne seront prévenus qu’avec une proposition, jamais en silence.</p>
@@ -380,11 +381,9 @@ export function PlanningPage({ project, onNavigate }) {
     </details>
 
     <section className="pln-strip" data-planning-strip>
-      <div className="pln-segmented" role="tablist" aria-label="Filtre des tâches" data-planning-filters>
-        <button type="button" role="tab" className={filter === "all" ? "on" : ""} data-planning-filter="all" aria-selected={filter === "all"} onClick={() => setFilter("all")}>Toutes les tâches</button>
-        <button type="button" role="tab" className={filter === "todo" ? "on" : ""} data-planning-filter="todo" aria-selected={filter === "todo"} aria-label={`À compléter, ${todo.length} tâche${todo.length > 1 ? "s" : ""}`} onClick={() => setFilter("todo")}>À compléter <span className={`pln-count ${todo.length === 0 ? "zero" : ""}`} data-planning-todo-count>{todo.length}</span></button></div>
-      {(projection?.issues || []).length > 0 ? <span className="pln-sync warn pln-un-banner" data-planning-dpgf-issues><span>⚠ <b>{projection.issues.length} ligne{projection.issues.length > 1 ? "s" : ""} du DPGF</b> n’{projection.issues.length > 1 ? "ont" : "a"} pas de tâche dans le planning</span> <button type="button" className="primary" data-planning-dpgf-issues-open aria-expanded={unmatchedOpen} onClick={() => setUnmatchedOpen(true)}>Traiter ces lignes</button></span>
-        : dpgfRows > 0 ? <span className="pln-sync" data-planning-dpgf-sync>{dpgfRows} tâche{dpgfRows > 1 ? "s" : ""} issue{dpgfRows > 1 ? "s" : ""} du DPGF · synchronisé</span> : null}
+      <CompletionFilter prefix="planning" allLabel="Toutes les activités" noun="activité" count={todo.length} value={filter} onChange={setFilter} />
+      {(projection?.issues || []).length > 0 ? <span className="pln-sync warn pln-un-banner" data-planning-dpgf-issues><span>⚠ <b>{projection.issues.length} ligne{projection.issues.length > 1 ? "s" : ""} du DPGF</b> n’{projection.issues.length > 1 ? "ont" : "a"} pas d’activité dans le planning</span> <button type="button" className="primary" data-planning-dpgf-issues-open aria-expanded={unmatchedOpen} onClick={() => setUnmatchedOpen(true)}>Traiter ces lignes</button></span>
+        : dpgfRows > 0 ? <span className="pln-sync" data-planning-dpgf-sync>{dpgfRows} activité{dpgfRows > 1 ? "s" : ""} issue{dpgfRows > 1 ? "s" : ""} du DPGF · synchronisé</span> : null}
     </section>
 
     {unmatchedOpen && <PlanningUnmatchedLines projectId={project.id} revision={plan.revision} onClose={() => setUnmatchedOpen(false)} onChanged={() => load()} onOpenDpgf={() => onNavigate?.("estimate")} />}
@@ -395,7 +394,7 @@ export function PlanningPage({ project, onNavigate }) {
           {[["day", "Jour"], ["week", "Semaine"], ["month", "Mois"]].map(([key, label]) => <button key={key} type="button" className={zoom === key ? "active" : "secondary"} data-planning-zoom-level={key} aria-pressed={zoom === key} onClick={() => setZoom(key)}>{label}</button>)}
           {dated && <button type="button" className="secondary" data-planning-today onClick={() => document.querySelector("[data-planning-today-line]")?.scrollIntoView({ inline: "center", block: "nearest", behavior: "smooth" })}>Aujourd’hui</button>}
         </div>
-        {filter === "todo" && todo.length === 0 && <p className="pln-todo-empty" role="status" data-planning-todo-empty>Aucune tâche à compléter. <button type="button" className="link-button" data-planning-todo-all onClick={() => setFilter("all")}>Voir toutes les tâches</button></p>}
+        {filter === "todo" && todo.length === 0 && <p className="pln-todo-empty" role="status" data-planning-todo-empty>Aucune activité à compléter. <button type="button" className="link-button" data-planning-todo-all onClick={() => setFilter("all")}>Voir toutes les activités</button></p>}
         <div className="pln-gantt-scroll">
           {targetIdx >= 0 && <i className={`pln-target-line ${targetGap > 0 ? "over" : ""}`} data-planning-target-line title={targetTitle} style={{ left: GRID_W + targetIdx * DAY_WIDTH }}><span className="pln-target-label" data-planning-target-label-chip>{plan.schedule_constraint.label || "Date cible"}{targetGap > 0 ? ` · +${targetGap} j` : ""}</span></i>}
           <div className="pln-axis" style={{ width: GRID_W + horizon * DAY_WIDTH, gridTemplateColumns: `${GRID_W}px 1fr` }}>
@@ -406,7 +405,7 @@ export function PlanningPage({ project, onNavigate }) {
                 onDoubleClick={(e) => { e.stopPropagation(); resizeCol(key, key === "task" ? fitTask(rows) : COLS.find(([k]) => k === key)[2]); }}
                 onPointerDown={(e) => { e.preventDefault(); e.stopPropagation(); const x0 = e.clientX, w0 = widthOf(key); const mv = (ev) => setColW((current) => ({ ...current, [key]: Math.max(COLS.find(([k]) => k === key)[3], Math.min(900, Math.round(w0 + ev.clientX - x0))) })); const up = (ev) => { window.removeEventListener("pointermove", mv); window.removeEventListener("pointerup", up); resizeCol(key, w0 + ev.clientX - x0); }; window.addEventListener("pointermove", mv); window.addEventListener("pointerup", up); }}
                 onKeyDown={(e) => { if (e.key === "ArrowLeft") resizeCol(key, widthOf(key) - 20); if (e.key === "ArrowRight") resizeCol(key, widthOf(key) + 20); }} /></span>)}
-              <i className="pln-splitter" data-planning-splitter role="separator" aria-orientation="vertical" aria-label="Séparateur grille et Gantt (ajuste la colonne Tâche)" tabIndex={0}
+              <i className="pln-splitter" data-planning-splitter role="separator" aria-orientation="vertical" aria-label="Séparateur grille et Gantt (ajuste la colonne Activité)" tabIndex={0}
                 onPointerDown={(e) => { e.preventDefault(); const x0 = e.clientX, w0 = widthOf("task"); const mv = (ev) => setColW((current) => ({ ...current, task: Math.max(COLS[1][3], Math.min(900, Math.round(w0 + ev.clientX - x0))) })); const up = (ev) => { window.removeEventListener("pointermove", mv); window.removeEventListener("pointerup", up); resizeCol("task", w0 + ev.clientX - x0); }; window.addEventListener("pointermove", mv); window.addEventListener("pointerup", up); }}
                 onKeyDown={(e) => { if (e.key === "ArrowLeft") resizeCol("task", widthOf("task") - 20); if (e.key === "ArrowRight") resizeCol("task", widthOf("task") + 20); }} /></div>
             {dated && origin && (() => { const today = cal.index(origin, new Date().toISOString().slice(0, 10)); return today >= 0 && today < horizon ? <i className="pln-today" data-planning-today-line style={{ left: GRID_W + today * DAY_WIDTH }} /> : null; })()}
@@ -417,9 +416,9 @@ export function PlanningPage({ project, onNavigate }) {
               <div className="pln-track">{groupSpan(row, rows, startOffset, finishOffset) && <div className="pln-summary-bar" data-planning-summary={row.row_id} style={{ left: groupSpan(row, rows, startOffset, finishOffset)[0] * DAY_WIDTH, width: (groupSpan(row, rows, startOffset, finishOffset)[1] - groupSpan(row, rows, startOffset, finishOffset)[0] + 1) * DAY_WIDTH }} />}</div></div>
             : <GanttRow key={row.row_id} row={row} number={numberOf[row.task_id]} gridWidth={GRID_W} template={gridTemplate} showCols={showCols} dayWidth={DAY_WIDTH} dated={dated} cal={cal} predecessors={predecessorText(row.task_id)} onPredecessors={(text) => commitPredecessors(row, text)}
                 onDuration={(days) => sendEvent({ event_type: "TASK_RESIZE", target_id: row.task_id, payload: { days } }, `Durée de « ${row.label} » modifiée (prévu, pas réalisé).`)}
-                onFinish={(date) => sendEvent({ event_type: "TASK_SET_FINISH", target_id: row.task_id, payload: { date } }, "Date de fin saisie : la durée de la tâche est recalculée (début et durée restent liés).")}
-                onStart={(date) => (date ? sendEvent({ event_type: "PIN_START", target_id: row.task_id, payload: { date } }, "Date de début imposée : la tâche ne sera plus déplacée automatiquement.") : sendEvent({ event_type: "UNPIN_START", target_id: row.task_id, payload: {} }))}
-                onDelete={() => { const used = (plan?.dependencies || []).filter((l) => l.predecessor_task_id === row.task_id || l.successor_task_id === row.task_id).length; if (!window.confirm(`Supprimer cette tâche du planning ?\n\nCette action supprimera uniquement la tâche du planning.${used ? `\n\nCette tâche est utilisée dans ${used} dépendance${used > 1 ? "s" : ""}. Sa suppression supprimera également ${used > 1 ? "ces liens" : "ce lien"} de dépendance.` : ""}`)) return; if (selected === row.task_id) setSelected(null); sendEvent({ event_type: "TASK_REMOVE", target_id: row.task_id, payload: {} }, `Tâche « ${row.label} » supprimée du planning.`); }}
+                onFinish={(date) => sendEvent({ event_type: "TASK_SET_FINISH", target_id: row.task_id, payload: { date } }, "Date de fin saisie : la durée de l’activité est recalculée (début et durée restent liés).")}
+                onStart={(date) => (date ? sendEvent({ event_type: "PIN_START", target_id: row.task_id, payload: { date } }, "Date de début imposée : l’activité ne sera plus déplacée automatiquement.") : sendEvent({ event_type: "UNPIN_START", target_id: row.task_id, payload: {} }))}
+                onDelete={() => { const used = (plan?.dependencies || []).filter((l) => l.predecessor_task_id === row.task_id || l.successor_task_id === row.task_id).length; if (!window.confirm(`Supprimer cette activité du planning ?\n\nCette action supprimera uniquement l’activité du planning.${used ? `\n\nCette activité est utilisée dans ${used} dépendance${used > 1 ? "s" : ""}. Sa suppression supprimera également ${used > 1 ? "ces liens" : "ce lien"} de dépendance.` : ""}`)) return; if (selected === row.task_id) setSelected(null); sendEvent({ event_type: "TASK_REMOVE", target_id: row.task_id, payload: {} }, `Activité « ${row.label} » supprimée du planning.`); }}
                 onOpenDetails={() => { setSelected(row.task_id); setDetailsOpen(true); window.setTimeout(() => document.querySelector("[data-planning-detail]")?.scrollIntoView({ behavior: "smooth", block: "start" }), 80); }}
                 flash={flash && flash.id === row.task_id ? flash.cell : null} dropMark={drag && drag.overId === row.task_id ? drag.pos : null} onDragStart={(e) => startDrag(row, e)} onReorder={(where) => moveTask(row.task_id, where)} onSaveTemplate={() => openTemplateDraft(row)}
                 start={startOffset(row)} finish={finishOffset(row)} horizon={horizon} offDays={offDays} workdaysTo={dated && origin ? (finishIdx) => cal.workdays(row.start, cal.dateAt(origin, finishIdx)) : null} selected={selected === row.task_id} onSelect={() => setSelected(row.task_id)} busy={busy}
@@ -435,7 +434,7 @@ export function PlanningPage({ project, onNavigate }) {
         <HoldpointPanel plan={plan} events={events} busy={busy} onToggle={(h) => run(() => patchPlanningHoldpoint(project.id, h.holdpoint_id, { status: h.status === "RESOLVED" ? "UNRESOLVED" : "RESOLVED", expected_revision: plan.revision }))} />
         {selectedTask && detailsOpen ? <TaskDetail onClose={() => setDetailsOpen(false)} history={events.filter((e) => e.history?.task_id === selectedTask.task_id)} task={selectedTask} todoReason={todo.find((item) => item.id === selectedTask.task_id)?.reason} plan={plan} busy={busy} dated={dated}
           onResize={(days) => sendEvent({ event_type: "TASK_RESIZE", target_id: selectedTask.task_id, payload: { days } }, "Durée prévue modifiée.")}
-          onPin={(date) => sendEvent({ event_type: "PIN_START", target_id: selectedTask.task_id, payload: { date } }, "Date de début imposée : la tâche ne sera plus déplacée automatiquement.")}
+          onPin={(date) => sendEvent({ event_type: "PIN_START", target_id: selectedTask.task_id, payload: { date } }, "Date de début imposée : l’activité ne sera plus déplacée automatiquement.")}
           onUnpin={() => sendEvent({ event_type: "UNPIN_START", target_id: selectedTask.task_id, payload: {} })}
           onRemoveLink={(link) => sendEvent({ event_type: "DEPENDENCY_REMOVE", target_id: link.link_id, payload: {} })}
           onAddLink={(predecessor, successor) => sendEvent({ event_type: "DEPENDENCY_ADD", payload: { predecessor, successor } }, "Relation ajoutée pour ce projet.")}
@@ -547,7 +546,7 @@ function GanttRow({ onDelete = () => {}, onSaveTemplate, row, number, gridWidth,
       <span className="pln-c-name"><span className="pln-name-line"><span className="pln-drag" data-planning-drag-handle role="button" tabIndex={0} aria-label={`Déplacer ${row.label}`} title="Glisser pour réordonner (Alt + ↑ / ↓ au clavier)" onClick={(e) => e.stopPropagation()} onPointerDown={onDragStart}
           onKeyDown={(e) => { if (e.altKey && e.key === "ArrowUp") { e.preventDefault(); onReorder("up"); } if (e.altKey && e.key === "ArrowDown") { e.preventDefault(); onReorder("down"); } }}>⋮⋮</span><b title={row.label}>{row.label}</b>
           <button type="button" className="link-button pln-details-btn" data-planning-details-open aria-label={`Détails de ${row.label}`} onPointerDown={(e) => e.stopPropagation()} onClick={(e) => { e.stopPropagation(); onOpenDetails(); }}>Détails</button><InlinePersonalizationTrigger onOpen={() => window.dispatchEvent(new CustomEvent("calepin:inline-personalize", { detail: { entityType: "planning_task", entityId: row.task_id } }))} />
-          <button type="button" className="link-button pln-delete-btn" data-planning-delete aria-label={`Supprimer ${row.label}`} title="Supprimer cette tâche du planning" onPointerDown={(e) => e.stopPropagation()} onClick={(e) => { e.stopPropagation(); onDelete(); }}>🗑</button></span>
+          <button type="button" className="link-button pln-delete-btn" data-planning-delete aria-label={`Supprimer ${row.label}`} title="Supprimer cette activité du planning" onPointerDown={(e) => e.stopPropagation()} onClick={(e) => { e.stopPropagation(); onDelete(); }}>🗑</button></span>
         {row.to_reconsider && <small data-planning-reconsider>à reconsidérer (ligne source retirée)</small>}
         {row.source_quantity !== null && row.source_quantity !== undefined && row.source_type === "DPGF" && <small data-planning-source-line={row.source_type}>{row.source_quantity} {row.source_unit || ""}</small>}</span>
       {showCols.has("source") && <span className="pln-c-source"><Badge tone="info" data-planning-source-badge={row.source_type || "CCTP"}>{SOURCE_BADGE[sourceKey] || sourceKey}</Badge></span>}
@@ -580,7 +579,7 @@ function HoldpointPanel({ plan, busy, onToggle, events = [] }) {
   if (!items.length) return null; // aucune interface externe : aucun panneau (carte 693)
   return <div className="pln-card" data-planning-holdpoints>
     <b data-planning-holdpoints-title>Prérequis avant démarrage — {items.filter((h) => h.status !== "RESOLVED").length} à confirmer</b>
-    <p className="pln-muted" style={{ margin: "2px 0 6px" }} title="Calepin signale les prérequis externes sans imposer la date d’intervention des autres lots.">Un prérequis externe est une condition qui dépend d’un autre lot, d’un tiers ou d’un événement hors du planning Calepin (par exemple « chape terminée »). Ce n’est pas un lien entre deux tâches du planning : Calepin ne planifie pas ce prérequis, il vous demande de confirmer qu’il est satisfait.</p>
+    <p className="pln-muted" style={{ margin: "2px 0 6px" }} title="Calepin signale les prérequis externes sans imposer la date d’intervention des autres lots.">Un prérequis externe est une condition qui dépend d’un autre lot, d’un tiers ou d’un événement hors du planning Calepin (par exemple « chape terminée »). Ce n’est pas un lien entre deux activités du planning : Calepin ne planifie pas ce prérequis, il vous demande de confirmer qu’il est satisfait.</p>
     <ul>{items.map((h) => {
       const task = (plan.rows || []).find((r) => r.task_id === h.task_id);
       const done = h.status === "RESOLVED", blocking = !done && h.blocking_mode === "BLOCKING_RELEASE";
@@ -590,10 +589,10 @@ function HoldpointPanel({ plan, busy, onToggle, events = [] }) {
         {task && <small>Condition nécessaire avant : <b>{task.label}</b></small>}
         <small>Responsable externe : un autre lot ou un tiers</small>
         <small data-planning-holdpoint-status>Statut : <b>{done ? "Prérequis satisfait" : blocking ? "Bloquant" : "À confirmer"}</b></small>
-        {!done && <small className="pln-muted" data-planning-holdpoint-effect>{blocking ? `La tâche${task ? ` « ${task.label} »` : ""} ne peut pas être datée tant que ce prérequis n’est pas confirmé.` : `Les dates de la tâche${task ? ` « ${task.label} »` : ""} restent provisoires tant que ce prérequis n’est pas confirmé.`}</small>}
+        {!done && <small className="pln-muted" data-planning-holdpoint-effect>{blocking ? `L’activité${task ? ` « ${task.label} »` : ""} ne peut pas être datée tant que ce prérequis n’est pas confirmé.` : `Les dates de l’activité${task ? ` « ${task.label} »` : ""} restent provisoires tant que ce prérequis n’est pas confirmé.`}</small>}
         {done && (() => {
           const last = [...events].reverse().find((e) => e.event_type === "HOLDPOINT_STATUS_CHANGE" && e.target_id === h.holdpoint_id && e.history);
-          return <small data-planning-holdpoint-confirmed style={{ color: "#1f5a46" }}>✓ Prérequis satisfait{task ? ` — la tâche « ${task.label} » peut être planifiée normalement.` : "."}{last?.history?.when ? ` Confirmé le ${last.history.when}${last.history.actor ? ` par ${last.history.actor}` : ""}.` : ""}</small>;
+          return <small data-planning-holdpoint-confirmed style={{ color: "#1f5a46" }}>✓ Prérequis satisfait{task ? ` — l’activité « ${task.label} » peut être planifiée normalement.` : "."}{last?.history?.when ? ` Confirmé le ${last.history.when}${last.history.actor ? ` par ${last.history.actor}` : ""}.` : ""}</small>;
         })()}
         <span style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
           {task && <button type="button" className="secondary" data-planning-holdpoint-goto onClick={goToTask}>Voir dans le planning</button>}
@@ -603,7 +602,7 @@ function HoldpointPanel({ plan, busy, onToggle, events = [] }) {
   </div>;
 }
 
-// Le détail d'une tâche n'affiche plus les phrases techniques redondantes (« Durée à renseigner : aucune valeur n'est inventée. », « La quantité n'influence pas la durée. »).
+// Le détail d'une activité n'affiche plus les phrases techniques redondantes (« Durée à renseigner : aucune valeur n'est inventée. », « La quantité n'influence pas la durée. »).
 const cleanExplanation = (text) => String(text || "").replace(/Durée à renseigner\s*:\s*aucune valeur n['’]est inventée\.?/gi, "").replace(/La quantité n['’]influence pas la durée\.?/gi, "").replace(/\s{2,}/g, " ").trim();
 
 function TaskDetail({ todoReason, onClose, history = [], task, plan, busy, dated, onResize, onPin, onUnpin, onRemoveLink, onAddLink, onActual, onAcceptBaseline, onMode, onMoveTask, onSaveTemplate, onOpenSource, onPersonalize }) {
@@ -621,7 +620,7 @@ function TaskDetail({ todoReason, onClose, history = [], task, plan, busy, dated
   const [depKind, setDepKind] = useState("after");
   const [depError, setDepError] = useState("");
   const labelOfTask = (id) => (plan.rows || []).find((r) => r.task_id === id)?.label || id;
-  // Ajout d'une dépendance : « commence après X » = X → cette tâche ; « doit être terminée avant X » = cette tâche → X. Refus des doublons et des cycles.
+  // Ajout d'une dépendance : « commence après X » = X → cette activité ; « doit être terminée avant X » = cette activité → X. Refus des doublons et des cycles.
   const addDependency = () => {
     const other = predecessor; if (!other) return;
     const from = depKind === "after" ? other : task.task_id, to = depKind === "after" ? task.task_id : other;
@@ -635,18 +634,18 @@ function TaskDetail({ todoReason, onClose, history = [], task, plan, busy, dated
     <div className="pln-chips" data-planning-status-chips><Badge tone={tone}>{(STATUS[task.schedule_status] || [task.schedule_status])[0]}</Badge></div>
     {todoReason && <p className="pln-warn" data-planning-detail-todo>À compléter : {todoReason === "durée manquante" ? "durée prévue" : "date à confirmer"}.</p>}
     <section className="pln-why" data-planning-why-block>
-      <h4>Pourquoi cette tâche existe ?</h4>
+      <h4>Pourquoi cette activité existe ?</h4>
       <p data-planning-why>{task.source_type === "DPGF"
-        ? <>Cette tâche a été créée depuis la ligne DPGF : <b>« {task.source_designation || task.label} »</b>{task.source_quantity != null ? ` — ${task.source_quantity} ${task.source_unit || ""}` : ""}</>
-        : task.source_type === "MANUAL" ? "Cette tâche a été ajoutée manuellement au Planning."
-        : <>Cette tâche a été créée depuis l’ouvrage CCTP : <b>{task.source_designation || task.label}</b></>}</p>
+        ? <>Cette activité a été créée depuis la ligne DPGF : <b>« {task.source_designation || task.label} »</b>{task.source_quantity != null ? ` — ${task.source_quantity} ${task.source_unit || ""}` : ""}</>
+        : task.source_type === "MANUAL" ? "Cette activité a été ajoutée manuellement au Planning."
+        : <>Cette activité a été créée depuis l’ouvrage CCTP : <b>{task.source_designation || task.label}</b></>}</p>
       {task.source_type === "DPGF" && <small className="pln-muted">Source : DPGF</small>}
       <div className="pln-inline">
         {onOpenSource && task.source_type !== "MANUAL" && <button type="button" className="link-button" data-planning-open-source onClick={onOpenSource}>Voir la source</button>}
         {onPersonalize && <button type="button" className="link-button" data-planning-personalize onClick={onPersonalize}>✏️ Personnaliser cette règle pour mon agence</button>}
       </div>
     </section>
-    {history.length > 0 && <details className="pln-task-history" data-planning-task-history><summary>Historique de cette tâche ({history.length})</summary><ul className="pln-history-list">{[...history].reverse().map((event) => <HistoryItem key={event.event_id} event={event} />)}</ul></details>}
+    {history.length > 0 && <details className="pln-task-history" data-planning-task-history><summary>Historique de cette activité ({history.length})</summary><ul className="pln-history-list">{[...history].reverse().map((event) => <HistoryItem key={event.event_id} event={event} />)}</ul></details>}
     {cleanExplanation(task.explanation) && <p className="pln-explain" data-planning-explain>{cleanExplanation(task.explanation)}</p>}
     <details className="pln-advanced" data-planning-advanced><summary>Détails techniques</summary>
       <div className="pln-chips">
@@ -656,7 +655,7 @@ function TaskDetail({ todoReason, onClose, history = [], task, plan, busy, dated
     </details>
     {task.missing_components?.length > 0 && <div className="pln-warn" data-planning-missing><b>Durée partielle</b> — non chiffrable : {task.missing_components.map((m) => m.label || m.component).join(", ")}. {task.missing_components[0].note}</div>}
     {task.conflict && <div className="pln-warn" role="alert" data-planning-conflict>
-      <b>Impossible : cette tâche ne peut pas démarrer avant le {fmt(task.conflict.earliest)}.</b>
+      <b>Impossible : cette activité ne peut pas démarrer avant le {fmt(task.conflict.earliest)}.</b>
       <div data-planning-conflict-why>{task.conflict.cause === "RESOURCE_CAPACITY" ? "Les équipes disponibles ne permettent pas de la placer plus tôt." : (() => {
         const before = links.filter((l) => l.successor_task_id === task.task_id && l.strength !== "RESOURCE_CAPACITY_ONLY").map((l) => (plan.rows || []).find((r) => r.task_id === l.predecessor_task_id)).filter(Boolean);
         return before.length ? <>Elle dépend de : {before.map((r) => `« ${r.label} »${r.finish ? ` (fin prévue le ${fmt(r.finish)})` : ""}`).join(", ")}, qui doit être terminée avant son démarrage.</> : "Une dépendance l’empêche de démarrer plus tôt.";
@@ -676,7 +675,7 @@ function TaskDetail({ todoReason, onClose, history = [], task, plan, busy, dated
           onBlur={() => { if (pinDate && !busy && pinDate !== (task.pinned_start || "")) commitPin(pinDate); }} />
         <button type="button" className="secondary" data-planning-apply-pin disabled={busy || !pinDate} onClick={() => commitPin(pinDate)}>Imposer</button>
         {task.pinned_start && <button type="button" className="link-button" data-planning-unpin onClick={onUnpin}>Retirer l’imposition</button>}</span>
-        <small className="pln-muted" data-planning-pin-help>Cette tâche ne sera plus déplacée automatiquement, sauf si une contrainte la rend impossible.</small>
+        <small className="pln-muted" data-planning-pin-help>Cette activité ne sera plus déplacée automatiquement, sauf si une contrainte la rend impossible.</small>
         {task.pinned_start && <small data-planning-pin-state className="pln-muted">Début imposé : {fmt(task.pinned_start)}{task.start && task.start !== task.pinned_start ? ` · début retenu : ${fmt(task.start)}` : ""}</small>}</label>}
       <div className="pln-field" data-planning-actual><b>Réalisé</b> <small>(séparé du prévu ; début et fin réels alimentent votre historique)</small>
         <span className="pln-inline"><input type="date" aria-label="Début réel" data-planning-actual-start value={actual.actual_start} onChange={(e) => setActual({ ...actual, actual_start: e.target.value })} />
@@ -684,19 +683,19 @@ function TaskDetail({ todoReason, onClose, history = [], task, plan, busy, dated
         <button type="button" className="secondary" data-planning-apply-actual disabled={busy || (!actual.actual_start && !actual.actual_finish)} onClick={() => onActual({ actual_start: actual.actual_start || null, actual_finish: actual.actual_finish || null })}>Enregistrer le réalisé</button></div>
     </>}
     <div className="pln-deps" data-planning-links><b>Dépendances</b>
-      <small className="pln-muted" title="Les dépendances permettent à Calepin d’enchaîner les tâches et de recalculer automatiquement les dates du Planning.">ⓘ Elles définissent l’ordre entre les tâches et permettent de recalculer les dates.</small>
+      <small className="pln-muted" title="Les dépendances permettent à Calepin d’enchaîner les activités et de recalculer automatiquement les dates du Planning.">ⓘ Elles définissent l’ordre entre les activités et permettent de recalculer les dates.</small>
       {[["after", "Commence après", links.filter((l) => l.successor_task_id === task.task_id)], ["before", "Doit précéder", links.filter((l) => l.predecessor_task_id === task.task_id)]].map(([kind, title, list]) => <div key={kind} data-planning-links-group={kind}>
         <b className="pln-deps-title">{title}</b>
         {list.length === 0 ? <p className="pln-muted">Aucune.</p> : <ul>{list.map((l) => <li key={l.link_id} data-planning-link={l.link_id} data-strength={l.strength}>
           <span>• {labelOfTask(kind === "after" ? l.predecessor_task_id : l.successor_task_id)}{l.lag_workdays ? <small> ({l.lag_workdays > 0 ? "+" : ""}{l.lag_workdays} j)</small> : null}</span>
           <Badge tone={l.strength === "HARD" ? "bad" : l.strength === "RESOURCE_CAPACITY_ONLY" ? "info" : "ok"}>{l.strength === "HARD" ? "Obligatoire" : l.strength === "RESOURCE_CAPACITY_ONLY" ? "Capacité équipe" : l.strength === "OBSERVED_ONLY" ? "Observé" : "Métier"}</Badge>
-          <button type="button" className="link-button" data-planning-remove-link={l.link_id} disabled={busy || !l.removable} title={l.removable ? "Retirer cette dépendance pour ce projet (la tâche n’est pas supprimée)" : l.strength === "RESOURCE_CAPACITY_ONLY" ? "Séquence due à la capacité des équipes : changez de scénario" : "Dépendance technique ou de sécurité : non supprimable"} onClick={() => onRemoveLink(l)}>Retirer</button>
+          <button type="button" className="link-button" data-planning-remove-link={l.link_id} disabled={busy || !l.removable} title={l.removable ? "Retirer cette dépendance pour ce projet (l’activité n’est pas supprimée)" : l.strength === "RESOURCE_CAPACITY_ONLY" ? "Séquence due à la capacité des équipes : changez de scénario" : "Dépendance technique ou de sécurité : non supprimable"} onClick={() => onRemoveLink(l)}>Retirer</button>
           {l.reason && <small className="pln-muted">{l.reason}</small>}</li>)}</ul>}</div>)}
       <fieldset className="pln-dep-add" data-planning-add-dependency>
         <legend>+ Ajouter une dépendance</legend>
-        <label className="inline-check"><input type="radio" name={`dep-kind-${task.task_id}`} data-planning-dep-kind="after" checked={depKind === "after"} onChange={() => setDepKind("after")} /> Cette tâche commence après</label>
-        <label className="inline-check"><input type="radio" name={`dep-kind-${task.task_id}`} data-planning-dep-kind="before" checked={depKind === "before"} onChange={() => setDepKind("before")} /> Cette tâche doit être terminée avant</label>
-        <span className="pln-inline"><select data-planning-add-predecessor value={predecessor} onChange={(e) => { setPredecessor(e.target.value); setDepError(""); }} aria-label="Choisir une tâche"><option value="">Choisir une tâche</option>{others.map((r) => <option key={r.task_id} value={r.task_id}>{r.label}</option>)}</select>
+        <label className="inline-check"><input type="radio" name={`dep-kind-${task.task_id}`} data-planning-dep-kind="after" checked={depKind === "after"} onChange={() => setDepKind("after")} /> Cette activité commence après</label>
+        <label className="inline-check"><input type="radio" name={`dep-kind-${task.task_id}`} data-planning-dep-kind="before" checked={depKind === "before"} onChange={() => setDepKind("before")} /> Cette activité doit être terminée avant</label>
+        <span className="pln-inline"><select data-planning-add-predecessor value={predecessor} onChange={(e) => { setPredecessor(e.target.value); setDepError(""); }} aria-label="Choisir une activité"><option value="">Choisir une activité</option>{others.map((r) => <option key={r.task_id} value={r.task_id}>{r.label}</option>)}</select>
           <button type="button" className="secondary" data-planning-add-link disabled={busy || !predecessor} onClick={addDependency}>Ajouter</button></span>
         {depError && <p className="err" role="alert" data-planning-dep-error>{depError}</p>}
       </fieldset></div>
@@ -801,7 +800,7 @@ function HistoryPanel({ history, activities, onChanged }) {
       </section>; })}
     {history.entries.filter((e) => !history.overview.some((o) => o.canonical_id === e.canonical_id)).length > 0 && <ul className="pln-obs-list">{history.entries.filter((e) => !history.overview.some((o) => o.canonical_id === e.canonical_id)).map(entryRow)}</ul>}
     <details data-planning-add-entry><summary>Ajouter une durée observée</summary>
-      <span className="pln-inline"><select data-planning-entry-activity aria-label="Tâche" value={form.canonical_id} onChange={(e) => setForm({ ...form, canonical_id: e.target.value })}><option value="">Tâche…</option>{unique.map((a) => <option key={a.canonical_id} value={a.canonical_id}>{a.label}</option>)}</select>
+      <span className="pln-inline"><select data-planning-entry-activity aria-label="Activité" value={form.canonical_id} onChange={(e) => setForm({ ...form, canonical_id: e.target.value })}><option value="">Activité…</option>{unique.map((a) => <option key={a.canonical_id} value={a.canonical_id}>{a.label}</option>)}</select>
         <input type="number" min="1" data-planning-entry-days aria-label="Durée observée (jours ouvrés)" placeholder="Jours ouvrés" value={form.duration_days} onChange={(e) => setForm({ ...form, duration_days: e.target.value })} />
         <input type="text" data-planning-entry-project aria-label="Projet source (facultatif)" placeholder="Projet — facultatif" value={form.project_name} onChange={(e) => setForm({ ...form, project_name: e.target.value })} />
         <select data-planning-entry-knowledge aria-label="Cette durée était" value={form.constraint_knowledge} onChange={(e) => setForm({ ...form, constraint_knowledge: e.target.value })}><option value="UNKNOWN">Motif non précisé</option><option value="KNOWN_NORMAL">Durée normale</option><option value="KNOWN_CONSTRAINED">Durée contrainte</option></select>
@@ -810,21 +809,21 @@ function HistoryPanel({ history, activities, onChanged }) {
   </div>;
 }
 
-/** Historique métier : phrases lisibles (tâche, modification, ancienne → nouvelle valeur, qui, quand) ; jamais d'identifiant ni de type d'événement technique. */
+/** Historique métier : phrases lisibles (activité, modification, ancienne → nouvelle valeur, qui, quand) ; jamais d'identifiant ni de type d'événement technique. */
 function HistoryItem({ event, onSelectTask }) {
   const h = event.history || {};
   const taskId = h.task_id;
-  return <li data-planning-event={event.event_type} className={`${h.state === "annulée" ? "reverted" : ""} ${taskId && onSelectTask ? "clickable" : ""}`} tabIndex={taskId && onSelectTask ? 0 : undefined} role={taskId && onSelectTask ? "button" : undefined} title={taskId && onSelectTask ? "Afficher la tâche dans le tableau" : undefined}
+  return <li data-planning-event={event.event_type} className={`${h.state === "annulée" ? "reverted" : ""} ${taskId && onSelectTask ? "clickable" : ""}`} tabIndex={taskId && onSelectTask ? 0 : undefined} role={taskId && onSelectTask ? "button" : undefined} title={taskId && onSelectTask ? "Afficher l’activité dans le tableau" : undefined}
     onClick={taskId && onSelectTask ? () => onSelectTask(taskId) : undefined} onKeyDown={taskId && onSelectTask ? (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onSelectTask(taskId); } } : undefined}>
     <b>{h.task}</b><span>{h.text}</span>{h.detail && <small>{h.detail}</small>}
     <small>{[h.actor, h.when].filter(Boolean).join(" · ")}{h.origin === "DPGF" ? " · depuis le DPGF" : ""} · {h.state}</small></li>;
 }
 // Catégories de l'historique (filtres du tiroir) : un événement appartient à une seule catégorie
-const JOURNAL_FILTERS = [["all", "Tous"], ["task", "Tâches"], ["date", "Dates"], ["duration", "Durées"], ["order", "Ordre"], ["resources", "Ressources"]];
+const JOURNAL_FILTERS = [["all", "Tous"], ["task", "Activités"], ["date", "Dates"], ["duration", "Durées"], ["order", "Ordre"], ["resources", "Ressources"]];
 const JOURNAL_KIND = { TASK_CREATE: "task", TASK_REMOVE: "task", DEPENDENCY_ADD: "task", DEPENDENCY_REMOVE: "task", PIN_START: "date", UNPIN_START: "date", ACTUAL_UPDATE: "date",
   TASK_RESIZE: "duration", ACCEPT_BASELINE: "duration", DURATION_MODE_CHANGE: "duration", TASK_REORDER: "order", TASK_MOVE: "order", TASK_SEQUENCE: "order", RESOURCE_SCENARIO_CHANGE: "resources" };
 
-/** Historique du planning : tiroir latéral (le Gantt reste en place, rien n'est ajouté sous lui). Langage métier, filtres, clic sur un événement = sélection de la tâche. */
+/** Historique du planning : tiroir latéral (le Gantt reste en place, rien n'est ajouté sous lui). Langage métier, filtres, clic sur un événement = sélection de l’activité. */
 function JournalPanel({ events, onClose, onSelectTask }) {
   const [filter, setFilter] = useState("all");
   const ordered = [...events].reverse();
@@ -837,9 +836,9 @@ function JournalPanel({ events, onClose, onSelectTask }) {
     {!visible.length ? <p className="pln-muted">Aucune modification pour l’instant.</p> : <ul className="pln-history-list">{visible.map((event) => <HistoryItem key={event.event_id} event={event} onSelectTask={onSelectTask} />)}</ul>}</aside>;
 }
 
-const PENDING_SUMMARY = [["order", "déplacement", "déplacements"], ["duration", "durée modifiée", "durées modifiées"], ["date", "date modifiée", "dates modifiées"], ["task", "tâche ajoutée, retirée ou reliée", "tâches ajoutées, retirées ou reliées"], ["resources", "changement de ressources", "changements de ressources"]];
+const PENDING_SUMMARY = [["order", "déplacement", "déplacements"], ["duration", "durée modifiée", "durées modifiées"], ["date", "date modifiée", "dates modifiées"], ["task", "activité ajoutée, retirée ou reliée", "activités ajoutées, retirées ou reliées"], ["resources", "changement de ressources", "changements de ressources"]];
 
-/** Modifications en attente d'enregistrement : ce qui a changé (tâche, ancienne → nouvelle valeur), résumé par type, annulation d'une modification précise. Aucun identifiant technique. */
+/** Modifications en attente d'enregistrement : ce qui a changé (activité, ancienne → nouvelle valeur), résumé par type, annulation d'une modification précise. Aucun identifiant technique. */
 function PendingPanel({ events, count, busy, onClose, onUndo, onSelectTask }) {
   const pending = events.filter((e) => !e.commit_id && !e.revert_of && !events.some((x) => x.revert_of === e.event_id)).reverse();
   const counts = {};
@@ -854,7 +853,7 @@ function PendingPanel({ events, count, busy, onClose, onUndo, onSelectTask }) {
       <button type="button" className="link-button" data-planning-pending-undo disabled={busy} onClick={() => onUndo(event)}>Annuler cette modification</button></li>)}</ul></aside>;
 }
 
-/** Largeur adaptée au contenu de la colonne Tâche : plus long libellé visible + poignée, bouton Détails et menu ; bornée pour rester raisonnable. */
+/** Largeur adaptée au contenu de la colonne Activité : plus long libellé visible + poignée, bouton Détails et menu ; bornée pour rester raisonnable. */
 function fitTask(rows) {
   const canvas = fitTask.canvas || (fitTask.canvas = document.createElement("canvas")), ctx = canvas.getContext("2d");
   ctx.font = "600 13px system-ui, sans-serif";

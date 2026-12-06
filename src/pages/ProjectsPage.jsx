@@ -518,7 +518,8 @@ export function ProjectsPage({
                       <li data-brick="consultation"><b>Consultation</b><span>{loaded ? (pulse.consultations.total ? `${pulse.consultations.open} ouverte${pulse.consultations.open > 1 ? "s" : ""} · ${pulse.consultations.received} offre${pulse.consultations.received > 1 ? "s" : ""} reçue${pulse.consultations.received > 1 ? "s" : ""}` : "Aucune consultation") : "…"}</span></li>
                       {loaded && pulse.attention > 0 && <li className="attention" data-brick-attention><b>{pulse.attention} point{pulse.attention > 1 ? "s" : ""} à traiter</b></li>}
                       {loaded && <li className="next" data-brick-next><b>Prochaine action</b><span>{pulse.next.label}</span></li>}
-                      <li className="project-bricks-progress"><div className="project-progress"><i><span style={{ width: `${progress}%` }} /></i><b>{progress}%</b></div></li>
+                      <li className="project-bricks-progress" data-project-preparation={loaded ? pulse.preparation.pct : ""}><details className="project-prep"><summary title="Préparation du projet : calculée à partir de l’état de chaque module"><span className="project-prep-label">Préparation du projet</span><div className="project-progress"><i><span style={{ width: `${loaded ? pulse.preparation.pct : progress}%` }} /></i><b>{loaded ? pulse.preparation.pct : progress}%</b></div></summary>
+                        {loaded && <ul className="project-prep-detail" data-project-preparation-detail>{pulse.preparation.parts.map((part) => <li key={part.key}><span>{part.label}</span><b>{part.pct} %</b><small>poids {part.share} %</small></li>)}<li className="muted"><small>Calcul basé sur l’état des modules du projet. Les points à traiter ne modifient pas ce pourcentage.</small></li></ul>}</details></li>
                     </ul>;
                   })() : <>
                   <p data-project-lots>

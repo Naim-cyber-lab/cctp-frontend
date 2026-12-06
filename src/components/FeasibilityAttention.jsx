@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { apiFetch } from "../api/client";
 
 /** FEAS-IMPACT-MODULES-001 / FEAS-MODULES-USE-001 : points et informations de la faisabilité que l'agence a choisi d'adresser à ce module (CCTP, DPGF ou Planning).
- *  La carte ne modifie jamais la faisabilité. Dans le Planning et la DPGF, un bouton explicite reprend un point (tâche du planning, ligne libre de la DPGF) : rien n'est créé sans clic. */
+ *  La carte ne modifie jamais la faisabilité. Dans le Planning et la DPGF, un bouton explicite reprend un point (activité du planning, ligne libre de la DPGF) : rien n'est créé sans clic. */
 const MODULE_OF = { cctp: "CCTP", estimate: "DPGF", planning: "PLANNING" };
 const STATUS_TEXT = { AVAILABLE: "Résolu", TO_DO: "À faire", TO_ORDER: "À commander", ORDERED: "Commandé", IN_PROGRESS: "En cours", BLOCKED: "Bloqué", NOT_REQUIRED: "Non nécessaire" };
 

@@ -7,15 +7,15 @@ import { cctpStatusLabel } from "../utils/statuses";
 const clamp = (value) => Math.max(0, Math.min(100, Math.round(value || 0)));
 
 const frDate = (iso) => (iso ? new Date(`${String(iso).slice(0, 10)}T00:00:00`).toLocaleDateString("fr-FR", { day: "numeric", month: "short", year: "numeric" }) : "");
-/** Résumé du planning : tâches, durée et dates ; « non généré » quand il n'existe pas encore (jamais inventé). */
+/** Résumé du planning : activités, durée et dates ; « non généré » quand il n'existe pas encore (jamais inventé). */
 function planningSummary(planning) {
   if (!planning?.exists) return { value: "Non généré", hint: "Générer le planning", pct: 0 };
   const tasks = (planning.rows || []).filter((row) => row.row_type === "TASK");
-  if (!tasks.length) return { value: "Aucune tâche", hint: "Ajouter des tâches", pct: 0 };
+  if (!tasks.length) return { value: "Aucune activité", hint: "Ajouter des activités", pct: 0 };
   const starts = tasks.map((row) => row.start).filter(Boolean).sort(), finishes = tasks.map((row) => row.finish).filter(Boolean).sort();
   const period = starts.length && finishes.length ? `${frDate(starts[0])} → ${frDate(finishes[finishes.length - 1])}` : "";
   const dated = tasks.filter((row) => row.start && row.finish).length;
-  return { value: `${tasks.length} tâche${tasks.length > 1 ? "s" : ""}${period ? ` · ${period}` : ""}`, hint: dated < tasks.length ? `${tasks.length - dated} tâche${tasks.length - dated > 1 ? "s" : ""} sans date` : "", pct: dated / tasks.length * 100 };
+  return { value: `${tasks.length} activité${tasks.length > 1 ? "s" : ""}${period ? ` · ${period}` : ""}`, hint: dated < tasks.length ? `${tasks.length - dated} activité${tasks.length - dated > 1 ? "s" : ""} sans date` : "", pct: dated / tasks.length * 100 };
 }
 
 export function ProjectOverviewPage({ project, progress = 0, onNavigate, planningEnabled = false }) {

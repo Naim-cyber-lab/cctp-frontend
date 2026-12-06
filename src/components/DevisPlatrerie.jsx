@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { createPriceReference, getEconomicsLibrary, getPlanningProjection } from "../api/client";
 import { CircleAlert, ExternalLink, Info, Plus, Trash2, X } from "lucide-react";
+import { PlanningUnmatchedLines } from "./PlanningUnmatchedLines";
 import { InlinePersonalizationDrawer, InlinePersonalizationTrigger } from "./InlinePersonalization";
 import "../devis-platrerie.css";
 
@@ -326,12 +327,13 @@ export function LotTable({ devis, lotId, engine, editable, onOpenWork, filter = 
   )).filter((row) => filter !== "todo" || row.amount === null || row.amount === undefined);
   // résultat de la projection Planning de chaque ligne (sans avoir à ouvrir le Planning) ; silencieux si le module Planning est désactivé ou pas encore généré
   const [projection, setProjection] = useState({});
+  const [assocFor, setAssocFor] = useState(null), [projectionTick, setProjectionTick] = useState(0);   // « Associer au planning » : même moteur que « Traiter ces lignes » du Planning
   useEffect(() => {
     let live = true;
     if (!devis.cctpId || devis.saving) return undefined;
     getPlanningProjection(devis.cctpId).then((result) => { if (live) setProjection(result?.exists ? result.projection || {} : {}); }).catch(() => { if (live) setProjection({}); });
     return () => { live = false; };
-  }, [devis.cctpId, devis.saving, manual.length]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [devis.cctpId, devis.saving, manual.length, projectionTick]); // eslint-disable-line react-hooks/exhaustive-deps
   const groups = [];
   for (const line of engine ? data.lines : []) {
     if (filter === "todo" && !TODO_STATUS.includes(line.status)) continue;
@@ -385,14 +387,15 @@ export function LotTable({ devis, lotId, engine, editable, onOpenWork, filter = 
         {manual.map((row, index) => <tr key={row.id} className="devis-row devis-manual-row" data-devis-manual-line data-devis-line-id={row.id}>
           <td className="muted">{index + 1}</td>
           <td><input value={row.designation} placeholder="Désignation" disabled={!editable} data-devis-manual-designation onChange={(event) => updateManual(row.id, { designation: event.target.value })} />
-            {projection[row.id] && <small className="devis-planning-link" data-dpgf-planning={projection[row.id].state} style={{ display: "block", color: "#5b6157" }}>Planning : {projection[row.id].text}</small>}</td>
+            {projection[row.id] && <small className="devis-planning-link" data-dpgf-planning={projection[row.id].state} style={{ display: "block", color: "#5b6157" }}>Planning : {projection[row.id].state === "UNMAPPED" ? "à définir" : projection[row.id].text}{projection[row.id].state === "UNMAPPED" && editable && <> <button type="button" className="link-button" data-dpgf-associate-planning={row.id} onClick={() => setAssocFor(row.id)}>Associer au planning</button></>}</small>}
+            {assocFor === row.id && <PlanningUnmatchedLines projectId={devis.cctpId} revision={0} onlyKey={row.id} onClose={() => setAssocFor(null)} onChanged={() => setProjectionTick((n) => n + 1)} />}</td>
           <td><input value={row.shortDescription || row.description || ""} placeholder="Description (facultatif)" disabled={!editable} onChange={(event) => updateManual(row.id, { shortDescription: event.target.value })} /></td>
           <td><select value={row.unit} disabled={!editable} onChange={(event) => updateManual(row.id, { unit: event.target.value })}>{[...new Set([row.unit, ...UNITS])].filter(Boolean).map((unit) => <option key={unit}>{unit}</option>)}</select></td>
           <td className="num"><input type="number" min="0" step="any" value={asInput(row.quantity?.value)} disabled={!editable} placeholder="—" data-devis-manual-qty onChange={(event) => updateManual(row.id, { quantity: { value: event.target.value } })} /></td>
           <td className="num"><input type="number" min="0" step="any" value={asInput(row.unitPrice)} disabled={!editable} placeholder="—" data-devis-manual-price onChange={(event) => updateManual(row.id, { unitPrice: event.target.value })} /></td>
           <td className="num total" data-devis-manual-amount>{row.amount === null || row.amount === undefined ? "—" : money.format(row.amount)}</td>
           <td>{row.itemKey || row.origin === "LIBRARY" || row.sourceOrigin === "LIBRARY" ? <span className="devis-pl-status library" data-devis-origin="LIBRARY_ADDED" title="Ajouté depuis la bibliothèque">Bibliothèque</span> : <span className="devis-pl-status manual" data-devis-origin="MANUAL">Manuel</span>}</td>
-          <td className="act">{editable && <button type="button" title="Supprimer l'élément" onClick={() => removeManual(row.id)}><Trash2 size={15} /></button>}</td>
+          <td className="act">{editable && <button type="button" title="Supprimer cette ligne du DPGF" aria-label="Supprimer cette ligne du DPGF" onClick={() => { if (window.confirm(`Supprimer cette ligne du DPGF ?\n\n« ${row.designation || "Ligne sans désignation"} »\n\nCette ligne a été ajoutée manuellement : elle sera supprimée du DPGF.`)) removeManual(row.id); }}><Trash2 size={15} /></button>}</td>
         </tr>)}
         {editable && <tr className="devis-add-row"><td colSpan={colSpan}><button type="button" className="devis-add" data-devis-add onClick={() => addManual(lotId)}><Plus size={14} /> Ajouter un élément</button>
           <button type="button" className="devis-add" data-devis-add-library aria-expanded={libraryOpen} onClick={() => setLibraryOpen(!libraryOpen)}><Plus size={14} /> Ajouter depuis la bibliothèque</button>

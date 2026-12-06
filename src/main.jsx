@@ -2,6 +2,8 @@ import { PageErrorBoundary } from './components/PageErrorBoundary';
 import { VoiceProvider } from './hooks/VoiceContext';
 import './page-recovery.css';
 import ReactDOM from 'react-dom/client';
+import { installMenuBehavior } from './menuBehavior';
+installMenuBehavior();
 import { App } from './App';
 import { AuthProvider } from './auth/AuthContext';
 import './styles.css';

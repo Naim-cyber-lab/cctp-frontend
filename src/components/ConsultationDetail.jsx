@@ -42,27 +42,37 @@ function DpgfQuantityCard({ id, data, run }) {
     const current = Object.fromEntries((preview?.rows || []).filter((row) => row.override !== "INHERIT").map((row) => [row.key, row.override]));
     await apiFetch(`/consultations/${id}/settings`, { method: "PUT", body: JSON.stringify({ quantityLineOverrides: { ...current, [key]: value } }) });
   });
+  const modeLabel = QUANTITY_MODES.find(([value]) => value === mode)?.[1] || "";
+  const empty = preview && (summary?.lines || 0) === 0;
   return (
     <article className="consult-card" data-dpgf-quantity-card>
-      <h4>DPGF envoyé aux entreprises</h4>
-      <fieldset disabled={locked} style={{ border: 0, padding: 0 }}><legend>Quantités</legend>
-        {QUANTITY_MODES.map(([value, label, help]) => <label key={value} className="inline-check" style={{ display: "block" }}>
-          <input type="radio" name="quantity-mode" data-dpgf-quantity-mode={value} checked={mode === value} onChange={() => choose(value)} /> <b>{label}</b><small className="muted" style={{ display: "block", marginLeft: 22 }}>{help}</small></label>)}
+      <h4>{locked ? "DPGF transmise" : "Contenu de la DPGF transmise"}</h4>
+      <p className="consult-hint">{locked ? "Paramètres figés à l’envoi : les entreprises ont reçu cette version. Pour les modifier, créez une nouvelle version du dossier." : "Choisissez quelles informations les entreprises recevront pour établir leur offre."}</p>
+      <fieldset disabled={locked} style={{ border: 0, padding: 0, margin: 0 }}><legend>{locked ? "Quantités" : "Que souhaitez-vous transmettre comme quantités ?"}</legend>
+        <div className="consult-qty-cards" style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(190px, 1fr))", gap: 10, marginTop: 6 }}>
+          {QUANTITY_MODES.map(([value, label, help]) => <label key={value} className="consult-qty-card" data-selected={mode === value ? "true" : "false"} style={{ display: "grid", gap: 4, alignContent: "start", padding: "10px 12px", border: `2px solid ${mode === value ? "#1f5a46" : "#dfe5df"}`, borderRadius: 12, background: mode === value ? "#f1f7f3" : "#fff", cursor: locked ? "default" : "pointer" }}>
+            <span><input type="radio" name="quantity-mode" data-dpgf-quantity-mode={value} checked={mode === value} onChange={() => choose(value)} /> <b>{label}</b></span><small className="muted">{help}</small></label>)}
+        </div>
       </fieldset>
-      <p className="consult-hint">Vos quantités internes restent dans le DPGF, l’estimation et le planning ; seul le fichier transmis change. Les prix et estimations du MOE ne sont jamais transmis.</p>
+      <p className="consult-hint" data-dpgf-private style={{ margin: "8px 0" }}>🔒 <b>Vos prix MOE restent internes.</b> Les prix unitaires, estimations et historiques de prix de votre agence ne sont jamais transmis aux entreprises.</p>
       {summary && <div data-dpgf-preview>
-        <p data-dpgf-summary><b>{summary.lines} poste{summary.lines > 1 ? "s" : ""} transmis</b> · {summary.moePricesTransmitted} prix MOE transmis{mode !== "COMPANY_TO_FILL" && <> · {summary.quantitiesGiven} quantité{summary.quantitiesGiven > 1 ? "s" : ""} renseignée{summary.quantitiesGiven > 1 ? "s" : ""}</>}</p>
+        <div data-dpgf-summary style={{ display: "flex", gap: 16, flexWrap: "wrap", padding: "8px 12px", background: "#f6f9f7", borderRadius: 10 }}>
+          <span><b>{summary.lines}</b> poste{summary.lines > 1 ? "s" : ""}</span>
+          {mode !== "COMPANY_TO_FILL" && <span><b>{summary.quantitiesGiven}</b> quantité{summary.quantitiesGiven > 1 ? "s" : ""} transmise{summary.quantitiesGiven > 1 ? "s" : ""}</span>}
+          <span data-dpgf-moe-hidden>Prix MOE : masqués ✓{summary.moePricesTransmitted > 0 ? ` (${summary.moePricesTransmitted} transmis !)` : ""}</span>
+          {locked && <span>Quantités : {modeLabel}</span>}</div>
         {mode !== "COMPANY_TO_FILL" && summary.quantitiesMissingInProject > 0 && <p className="warn" data-dpgf-missing>{summary.quantitiesMissingInProject} poste{summary.quantitiesMissingInProject > 1 ? "s n’ont" : " n’a"} pas de quantité : complétez le DPGF ou envoyez malgré tout.</p>}
         {preview.notice && <p className="consult-hint" data-dpgf-notice>{preview.notice}</p>}
-        <table className="consult-table compact"><thead><tr>{preview.columns.map((column) => <th key={column}>{column}</th>)}</tr></thead>
-          <tbody>{preview.rows.slice(0, 12).map((row, index) => <tr key={index}><td>{row.lot}</td><td>{row.designation}</td><td>{row.unit}</td><td data-dpgf-qty>{row.quantity ?? ""}</td><td /><td /></tr>)}</tbody></table>
-        {preview.rows.length > 12 && <p className="muted">… et {preview.rows.length - 12} autres postes.</p>}
-        {summary.overrides > 0 && <p data-dpgf-overrides-count>{summary.overrides} poste{summary.overrides > 1 ? "s" : ""} traité{summary.overrides > 1 ? "s" : ""} à part (exception au mode choisi).</p>}
-        <details data-dpgf-line-overrides><summary>Traiter certains postes autrement</summary>
-          <p className="consult-hint">Par défaut chaque poste suit le mode ci-dessus. Vous pouvez par exemple communiquer les quantités de cloisons et laisser l’entreprise quantifier les réservations.</p>
+        {empty ? <div className="consult-empty" data-dpgf-empty><b>Aucun poste DPGF à transmettre.</b><br />Ajoutez ou sélectionnez des postes avant de finaliser le dossier de consultation.</div>
+          : <><h5 style={{ margin: "10px 0 4px" }}>Aperçu de la DPGF transmise</h5>
+            <table className="consult-table compact"><thead><tr>{preview.columns.map((column) => <th key={column}>{column}</th>)}</tr></thead>
+              <tbody>{preview.rows.slice(0, 12).map((row, index) => <tr key={index}><td>{row.lot}</td><td>{row.designation}</td><td>{row.unit}</td><td data-dpgf-qty>{row.quantity ?? ""}</td><td /><td /></tr>)}</tbody></table>
+            {preview.rows.length > 12 && <p className="muted">… et {preview.rows.length - 12} autres postes.</p>}</>}
+        {!empty && <details data-dpgf-line-overrides><summary>Personnaliser certains postes{summary.overrides > 0 && <b data-dpgf-overrides-count style={{ marginLeft: 8 }}>{summary.overrides} exception{summary.overrides > 1 ? "s" : ""}</b>}</summary>
+          <p className="consult-hint">Définir un comportement différent pour certaines lignes : quantité communiquée, indicative ou à renseigner par l’entreprise. Par défaut chaque poste suit le réglage général.</p>
           <table className="consult-table compact"><tbody>{preview.rows.map((row) => <tr key={row.key} data-dpgf-line={row.key}><td>{row.designation}</td><td>
             <select disabled={locked} value={row.override} data-dpgf-line-override aria-label={`Quantité de ${row.designation}`} onChange={(e) => chooseLine(row.key, e.target.value)}>
-              <option value="INHERIT">Comme la consultation</option><option value="PROVIDED">Communiquer la quantité</option><option value="COMPANY_TO_FILL">À renseigner par l’entreprise</option></select></td></tr>)}</tbody></table></details>
+              <option value="INHERIT">Comme la consultation</option><option value="PROVIDED">Communiquer la quantité</option><option value="COMPANY_TO_FILL">À renseigner par l’entreprise</option></select></td></tr>)}</tbody></table></details>}
       </div>}
     </article>
   );
@@ -159,6 +169,36 @@ function OptionsEditor({ id, data, run }) {
   );
 }
 
+/** Convention d'indice personnalisée : préfixe, séquence numérique ou alphabétique, valeur de départ, séparateur — avec aperçu avant enregistrement. */
+const sequenceLabel = (p, n) => {
+  if (!p || (p.kind !== "number" && p.kind !== "letters")) return null;
+  const start = String(p.start || "").trim();
+  let body;
+  if (p.kind === "number") { if (!/^\d+$/.test(start)) return null; body = String(parseInt(start, 10) + n - 1).padStart(start.length, "0"); }
+  else { if (!/^[A-Za-z]+$/.test(start)) return null; let v = 0; for (const ch of start.toUpperCase()) v = v * 26 + (ch.charCodeAt(0) - 64); v += n - 1; body = ""; while (v > 0) { const r = (v - 1) % 26; body = String.fromCharCode(65 + r) + body; v = Math.floor((v - 1) / 26); } }
+  const prefix = String(p.prefix || ""); return `${prefix}${prefix ? p.separator || "" : ""}${body}`;
+};
+function RevisionPatternForm({ saved, onSave }) {
+  const [draft, setDraft] = useState(saved || { prefix: "", kind: "number", start: "01", separator: "" });
+  const [error, setError] = useState("");
+  const preview = [1, 2, 3].map((n) => sequenceLabel(draft, n));
+  const valid = preview.every(Boolean);
+  const set = (patch) => { setError(""); setDraft({ ...draft, ...patch }); };
+  const same = saved && JSON.stringify({ prefix: saved.prefix || "", kind: saved.kind, start: saved.start, separator: saved.separator || "" }) === JSON.stringify({ prefix: draft.prefix || "", kind: draft.kind, start: draft.start, separator: draft.separator || "" });
+  return <div data-consult-pattern style={{ display: "grid", gap: 6, marginTop: 6 }}>
+    <b>Format personnalisé</b>
+    <label>Préfixe <small className="muted">(facultatif)</small><input data-pattern-prefix maxLength={12} value={draft.prefix || ""} placeholder="Ex. V, IND, REV-, DCE-" onChange={(e) => set({ prefix: e.target.value })} /></label>
+    <label>Séquence<select data-pattern-kind value={draft.kind} onChange={(e) => set({ kind: e.target.value, start: e.target.value === "number" ? "01" : "A" })}><option value="number">Numérique</option><option value="letters">Lettres</option></select></label>
+    <label>Valeur de départ<input data-pattern-start maxLength={6} value={draft.start || ""} placeholder={draft.kind === "number" ? "0, 1, 01, 001…" : "A"} onChange={(e) => set({ start: e.target.value })} /></label>
+    <label>Séparateur <small className="muted">(facultatif)</small><select data-pattern-separator value={draft.separator || ""} onChange={(e) => set({ separator: e.target.value })}><option value="">aucun</option><option value="-">-</option><option value="_">_</option><option value=".">.</option></select></label>
+    <div data-pattern-preview><small className="muted">Aperçu des prochaines versions</small><br /><b>{valid ? preview.join(" → ") : "—"}</b></div>
+    {!valid && <small className="err" role="alert">Définissez votre convention personnalisée avant d’enregistrer.</small>}
+    {error && <small className="err" role="alert">{error}</small>}
+    <div><button type="button" className="secondary" data-pattern-save disabled={!valid || same} onClick={() => onSave({ prefix: draft.prefix || "", kind: draft.kind, start: String(draft.start).trim(), separator: draft.separator || "" })}>{same ? "Enregistré" : "Enregistrer la convention"}</button></div>
+    {!saved && <small className="muted">Tant que la convention n’est pas enregistrée, la publication est bloquée : aucune version A, B, C n’est générée.</small>}
+  </div>;
+}
+
 export function ConsultationDetail({ id, project, initialTab, onBack }) {
   const [data, setData] = useState(null);
   const [directory, setDirectory] = useState([]);
@@ -184,6 +224,7 @@ export function ConsultationDetail({ id, project, initialTab, onBack }) {
   }, [id]);
   useEffect(() => { refresh(); apiFetch("/companies").then((d) => setDirectory(d.companies)).catch(() => {}); }, [refresh]);
   const run = async (fn) => { setBusy(true); setError(""); try { await fn(); await refresh(); } catch (e) { setError(e.message); } finally { setBusy(false); } };
+  const saveSettings = (patch) => run(() => apiFetch(`/consultations/${id}/settings`, { method: "PUT", body: JSON.stringify(patch) }));
   if (!data) return <div className="quotes-loading"><LoaderCircle className="spin" /> {error || "Chargement…"}</div>;
   const editable = ["DRAFT", "READY"].includes(data.status);
   const save = (patch) => run(async () => { setData(await apiFetch(`/consultations/${id}`, { method: "PUT", body: JSON.stringify(patch) })); });
@@ -204,7 +245,7 @@ export function ConsultationDetail({ id, project, initialTab, onBack }) {
   };
   const openHistory = async (companyId) => { try { setHistory(await apiFetch(`/companies/${companyId}/history`)); } catch (e) { setError(e.message); } };
   const projectLots = (project?.selected || data.lots.map((l) => l.lotId)).filter((lotId) => lotId && !String(lotId).startsWith("__"));
-  const nextIndex = data.nextRevisionLabel || "A";
+  const nextIndex = data.nextRevisionLabel ?? "A";
   const lotsWithoutEstimate = data.lots.filter((l) => !l.estimateAmount);
   const current = data.revisions.find((r) => r.active);
   const previousRevision = current && data.revisions.find((r) => r.index === current.previousIndex);
@@ -284,13 +325,13 @@ export function ConsultationDetail({ id, project, initialTab, onBack }) {
             {step === 5 && <>
               <h3>6 · Envoyer</h3>
               <p data-consult-confirm>Vous allez publier la <b>première version du DCE</b> et l'envoyer à <b>{data.companies.length}</b> entreprise{data.companies.length > 1 ? "s" : ""}, avec une date limite {data.responseDeadline ? `au ${dateTime.format(new Date(data.responseDeadline))}` : "non renseignée"}.</p>
-              <p className="consult-hint">Elle sera enregistrée comme <b>Indice {nextIndex}</b> afin de conserver l'historique des futurs envois. Vous n'avez rien à saisir.</p>
+              {nextIndex ? <p className="consult-hint">Elle sera enregistrée comme <b>Indice {nextIndex}</b> afin de conserver l'historique des futurs envois. Vous n'avez rien à saisir.</p> : <p className="consult-hint err" role="alert" data-consult-pattern-missing>Définissez votre convention de numérotation personnalisée (ci-dessous) avant de publier.</p>}
               <details className="consult-help" data-consult-help><summary>Qu'est-ce qu'une version du DCE ?</summary>
                 <p>Une version correspond à l'état exact du dossier transmis aux entreprises à un instant donné. Si vous modifiez ensuite le CCTP, la DPGF ou les documents de consultation, vous pourrez créer une nouvelle version afin de conserver l'historique des dossiers reçus par chaque entreprise.</p></details>
               <details className="consult-help"><summary>Numérotation des versions</summary>
                 <label>Convention<select value={data.revisionConvention} data-consult-convention onChange={(e) => saveSettings({ revisionConvention: e.target.value })}><option value="letters">Lettres (A, B, C…)</option><option value="zero">Numérique depuis 0 (0, 1, 2…)</option><option value="one">Numérique depuis 1 (1, 2, 3…)</option><option value="custom">Personnalisée</option></select></label>
-                {data.revisionConvention === "custom" && <label>Libellés dans l'ordre, séparés par des virgules<input defaultValue={(data.settings?.revisionCustom || []).join(", ")} placeholder="ex. PRO, DCE1, DCE2" onBlur={(e) => saveSettings({ revisionCustom: e.target.value.split(",").map((x) => x.trim()).filter(Boolean) })} /></label>}</details>
-              <div className="consult-buttons"><button className="primary" data-consult-publish disabled={busy || data.status !== "READY"} onClick={() => publish("publish")}><Send size={15} /> Publier le dossier et inviter</button>{blocking && <span className="consult-hint">Complétez d'abord : lots, entreprises et date limite (étape 5).</span>}</div>
+                {data.revisionConvention === "custom" && <RevisionPatternForm saved={data.revisionPattern} onSave={(pattern) => saveSettings({ revisionPattern: pattern })} />}</details>
+              <div className="consult-buttons"><button className="primary" data-consult-publish disabled={busy || data.status !== "READY" || !nextIndex} onClick={() => publish("publish")}><Send size={15} /> Publier le dossier et inviter</button>{blocking && <span className="consult-hint">Complétez d'abord : lots, entreprises et date limite (étape 5).</span>}</div>
             </>}
             <div className="consult-buttons wizard-nav">
               <button disabled={step === 0} data-wizard-prev onClick={() => setStep(step - 1)}><ArrowLeft size={14} /> Précédent</button>
