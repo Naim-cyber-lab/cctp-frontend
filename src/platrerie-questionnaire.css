@@ -80,3 +80,23 @@
 .pl-other-input{margin-top:6px;width:100%}.pl-req-table{display:grid;gap:6px;margin:8px 0}.pl-req-row{display:grid;grid-template-columns:1.2fr 1fr 1.4fr 32px;gap:6px;align-items:center}.pl-req-row.head{font-size:12px;color:#64748b}.pl-req-row button{border:0;background:transparent;cursor:pointer;font-size:18px}
 
 .pl-works-empty{display:flex;flex-direction:column;align-items:center;gap:8px}.pl-works-empty p{margin-bottom:8px}
+
+/* 07 Finalisation : écran de contrôle vertical, pleine largeur (plus de liste poussée dans une colonne étroite). */
+.pl-final{display:grid;gap:12px;margin:0 0 14px;width:100%}
+.pl-final-card{border:1px solid #dfe6df;border-radius:12px;background:#fff;padding:14px 16px;min-width:0}
+.pl-final-card h3{margin:0 0 6px;font-size:13px;text-transform:uppercase;letter-spacing:.04em;color:#4b5a54}
+.pl-final-card p{margin:4px 0;font-size:13.5px;line-height:1.5;overflow-wrap:anywhere}
+.pl-final-big{font-size:18px!important}
+.pl-final-note{color:#6b7280}
+.pl-final-counts{list-style:none;margin:6px 0 0;padding:0;display:grid;gap:4px;font-size:13.5px}
+.pl-final-counts i{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:6px}
+.pl-final-list{display:grid;gap:8px;margin-top:10px}
+.pl-final-group{border-top:1px solid #eef0ec;padding-top:6px}
+.pl-final-group>summary{cursor:pointer;font-weight:600;font-size:13px;padding:4px 0}
+.pl-final-row{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:8px 0;border-top:1px solid #f3f5f1}
+.pl-final-q{display:grid;gap:2px;min-width:0;flex:1}
+.pl-final-q b{font-weight:500;font-size:13.5px;overflow-wrap:anywhere}
+.pl-final-q small{color:#6b7280;font-size:12px}
+.pl-final-row .secondary{flex:none}
+.pl-final-confirm-list{margin:6px 0 0 18px;padding:0;font-size:13.5px}
+@media(max-width:600px){.pl-final-row{flex-direction:column;align-items:stretch}}

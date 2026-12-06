@@ -136,6 +136,29 @@ export function questionnaireStats(manifest,state){
 const REVIEW_FILTERS=[['all','Tous'],['toverify','À vérifier'],['tofill','À compléter'],['found','Trouvés dans les documents'],['conflict','Conflits']];
 const where=item=>`${item.documentName||'document'}${item.page?` — p.${item.page}`:''}`;
 
+/** 07 Finalisation : écran de contrôle avant génération — pleine largeur, du plus important au moins important (obligatoire / recommandé / facultatif / à confirmer). Une question vide n'est jamais lue « Non ». */
+function FinalisationReview({review,completed,total,open,onToggle,onGo}){
+ const LEVELS={mandatory:['Obligatoire','#b42318'],recommended:['Recommandé','#b45309'],optional:['Facultatif','#2563a8']};
+ const count=review.missing.length;
+ return <section className="pl-final" data-finalisation-review>
+  <div className="pl-final-card" data-final-state><h3>État du questionnaire</h3>
+   <p className="pl-final-big"><b>{completed}</b> / {total} réponses renseignées</p>
+   <ul className="pl-final-counts">{review.mandatory>0&&<li data-final-count="mandatory"><i style={{background:LEVELS.mandatory[1]}}/> {review.mandatory} information{review.mandatory>1?'s':''} importante{review.mandatory>1?'s':''} manquante{review.mandatory>1?'s':''}</li>}
+    {review.toConfirm.length>0&&<li data-final-count="confirm"><i style={{background:'#c2710c'}}/> {review.toConfirm.length} réponse{review.toConfirm.length>1?'s':''} à confirmer</li>}
+    {review.recommended>0&&<li data-final-count="recommended"><i style={{background:LEVELS.recommended[1]}}/> {review.recommended} information{review.recommended>1?'s':''} recommandée{review.recommended>1?'s':''}</li>}
+    {review.optional>0&&<li data-final-count="optional"><i style={{background:LEVELS.optional[1]}}/> {review.optional} information{review.optional>1?'s':''} facultative{review.optional>1?'s':''}</li>}
+    {count===0&&review.toConfirm.length===0&&<li data-final-count="none">Rien ne manque : le questionnaire est complet.</li>}</ul></div>
+  {count>0&&<div className="pl-final-card" data-unanswered-yesno><h3>Informations à compléter</h3>
+   <p><b>{count} réponse{count>1?'s restent non renseignées':' reste non renseignée'}.</b></p>
+   <p className="pl-final-note">Une question non renseignée n’est jamais interprétée comme « Non ».</p>
+   <button type="button" className="secondary" data-final-toggle aria-expanded={open} onClick={onToggle}>{open?'Masquer les questions':'Afficher les questions'}</button>
+   {open&&<div className="pl-final-list" data-final-list>{Object.entries(review.groups).map(([step,items])=><details key={step} open className="pl-final-group"><summary>{step.replace(/^d+s*/,'')} — {items.length}</summary>
+    {items.map(item=><div key={item.scope+item.id} className="pl-final-row" data-final-row={item.id}><span className="pl-final-q"><b>{item.question.label}</b><small>{item.work?(item.work.answers?.['Q-W01']||item.work.label||'Ouvrage')+' · ':''}{item.widgetTitle} · <em style={{color:LEVELS[item.level][1]}}>{LEVELS[item.level][0]}</em></small></span><button type="button" className="secondary" onClick={()=>onGo(item)}>Répondre</button></div>)}</details>)}</div>}</div>}
+  {review.toConfirm.length>0&&<div className="pl-final-card" data-final-confirm><h3>À confirmer</h3><p><b>{review.toConfirm.length} réponse{review.toConfirm.length>1?'s restent':' reste'} à confirmer.</b></p>
+   <ul className="pl-final-confirm-list">{review.toConfirm.map(item=><li key={item.scope+item.id}><button type="button" className="link-button" onClick={()=>onGo(item)}>{item.question.label}</button></li>)}</ul></div>}
+ </section>;
+}
+
 /** Provenance d'une réponse issue des documents : trouvée (vert), à confirmer (bleu), modifiée / confirmée, ou conflit à arbitrer. */
 function ProvenanceBar({prov,conflict,onConfirm,onUseCandidate,onOpenSource}){
  if(conflict&&!conflict.resolved)return <div className="pl-conflict" data-conflict={conflict.questionId} role="group" aria-label="Documents contradictoires">
@@ -180,6 +203,19 @@ export function PlatrerieQuestionnaire({focus,manifest,state,candidates,onOpenPr
  const stats=useMemo(()=>questionnaireStats(manifest,state),[manifest,state]);
  // CCTP-08 : une question Oui/Non sans réponse a trois états (non renseignée / Oui / Non). Non renseignée n'est JAMAIS lue comme « Non » : on la signale avant la génération.
  const unansweredYesNo=useMemo(()=>enumerateQuestions(manifest,state).filter(item=>!item.answered&&item.question.answer_type==='single'&&/^non\s*;|(^|;\s*)non(\s*;|$)/i.test(String(item.question.options||''))&&/(^|;\s*)oui(\s*;|$)/i.test(String(item.question.options||''))),[manifest,state]);
+ // 07 Finalisation : mêmes questions applicables que le questionnaire (enumerateQuestions), classées par niveau, groupées par étape.
+ const finalReview=useMemo(()=>{
+  const rules=manifest.applicability?.rules||{};const widgetOf=id=>widgets.find(w=>w.questions.includes(id));
+  const missing=[];const toConfirm=[];
+  enumerateQuestions(manifest,state).forEach(item=>{
+   const widget=widgetOf(item.id);const base={...item,step:widget?.step||'Autres',widgetTitle:widget?.title||''};
+   if(!item.answered){const isYesNo=item.question.answer_type==='single'&&/(^|;s*)oui(s*;|$)/i.test(String(item.question.options||''));
+    const level=rules[item.id]?.display?.required_when_visible?'mandatory':isYesNo?'recommended':'optional';missing.push({...base,level});}
+   else if(String(item.value)==='À confirmer')toConfirm.push(base);
+  });
+  const groups={};missing.forEach(item=>{(groups[item.step]=groups[item.step]||[]).push(item)});
+  return {missing,toConfirm,groups,mandatory:missing.filter(i=>i.level==='mandatory').length,recommended:missing.filter(i=>i.level==='recommended').length,optional:missing.filter(i=>i.level==='optional').length};
+ },[manifest,state,widgets]);
  const documentReview=Boolean(state.provenance&&Object.keys(state.provenance).length)||Boolean((state.conflicts||[]).length);
  const [stepIndex,setStepIndex]=useState(0);
  const [activeWorkId,setActiveWorkId]=useState(state.works[0]?.id||null);
@@ -194,7 +230,7 @@ export function PlatrerieQuestionnaire({focus,manifest,state,candidates,onOpenPr
  const [editingId,setEditingId]=useState(null);
  const activeWork=state.works.find(item=>item.id===activeWorkId)||state.works[0]||null;
  const [dismissed,setDismissed]=useState([]);
- const [recapOpen,setRecapOpen]=useState(false);
+ const [recapOpen,setRecapOpen]=useState(false);const [finalListOpen,setFinalListOpen]=useState(false);
  const filtering=reviewFilter!=='all'&&documentReview;
  const showMain=!recapOpen&&!filtering;
  const asText=value=>Array.isArray(value)?value.join(' ; '):String(value??'');
@@ -239,6 +275,7 @@ export function PlatrerieQuestionnaire({focus,manifest,state,candidates,onOpenPr
  const canGenerate=readyWorks.length>0;
  const workName=work=>work.answers['Q-W01']||work.label;
  const goCreate=()=>{setStepIndex(Math.max(0,steps.indexOf('02 Ouvrages')));startCreate()};
+ const goToFinalItem=item=>{if(item.work){goToQuestion(item.work,item.id);return}const widget=widgets.find(w=>w.questions.includes(item.id));if(widget){setRecapOpen(false);setStepIndex(Math.max(0,steps.indexOf(widget.step)));setOpen(widget.id)}};
  const goToQuestion=(work,qid)=>{const widget=widgets.find(item=>item.questions.includes(qid)&&widgetFits(item,work.family));setRecapOpen(false);setActiveWorkId(work.id);if(!widget){goDescribe(work);return}const index=steps.indexOf(widget.step);setStepIndex(Math.max(0,index));if(widget.step==='02 Ouvrages')editWork(work.id);else{setEditingId(null);setOpen(widget.id)}};
  useEffect(()=>{
   if(!focus?.questionId)return;
@@ -316,6 +353,7 @@ export function PlatrerieQuestionnaire({focus,manifest,state,candidates,onOpenPr
   </section>}
   {showMain&&gated&&<div className="pl-gate"><Layers3 size={20}/><b>Créez d’abord un ouvrage</b><p>Les caractéristiques, performances et interfaces se renseignent ouvrage par ouvrage. Retournez à l’étape « 02 Ouvrages » pour en créer un avant de continuer.</p><button className="secondary" onClick={()=>setStepIndex(steps.indexOf('02 Ouvrages'))}>Aller à « Ouvrages »</button></div>}
   {showMain&&!isOuvragesStep&&!gated&&<>
+   {isLastStep&&canGenerate&&<FinalisationReview review={finalReview} completed={completed} total={total} open={finalListOpen} onToggle={()=>setFinalListOpen(value=>!value)} onGo={goToFinalItem}/>}
    {stepHasWorkWidgets&&state.works.length>1&&<div className="pl-worktabs">{state.works.map(work=><button key={work.id} className={work.id===activeWorkId?'on':''} onClick={()=>setActiveWorkId(work.id)}>{work.answers['Q-W01']||work.label}</button>)}</div>}
    {stepHasWorkWidgets&&activeWork&&<div className="pl-work-context" data-work-context><span><small>Ouvrage décrit</small><b>{workName(activeWork)}</b></span>{state.templateOrigin?.[activeWork.id]&&<span className="pl-template-origin" data-template-origin><Layers3 size={12}/> Prérempli depuis : <b>{state.templateOrigin[activeWork.id].templateName}</b> (version {state.templateOrigin[activeWork.id].versionNumber||1}) — à vérifier</span>}<button type="button" onClick={()=>goDescribe(activeWork)} data-work-edit-identity><Pencil size={12}/> Modifier l’ouvrage</button>{isAgency&&projectId&&<button type="button" data-save-as-template onClick={()=>setTemplateWork(activeWork)}><Layers3 size={12}/> Enregistrer comme modèle d’ouvrage</button>}</div>}{templateWork&&<SaveWorkTemplateModal projectId={projectId} work={templateWork} onClose={()=>setTemplateWork(null)}/>}
    <div className="pl-widgets">{stepWidgets.filter(widget=>widgetFits(widget,activeWork?.family)).map(widget=>{
@@ -343,7 +381,6 @@ export function PlatrerieQuestionnaire({focus,manifest,state,candidates,onOpenPr
     }}/><ProvenanceBar prov={prov} conflict={conflict} onConfirm={()=>onProvenance?.(scopeKey,question.id,{validation:'CONFIRMED_BY_USER'})} onUseCandidate={candidate=>onResolveConflict?.(conflict.id,candidate)} onOpenSource={item=>onOpenProof?.(item)}/></div>})}</div>}</section>
    })}</div>
   </>}
-  {isLastStep&&canGenerate&&unansweredYesNo.length>0&&<div className="pl-blocked" role="status" data-unanswered-yesno style={{margin:'8px 0'}}><span><Info size={15}/> <b>{unansweredYesNo.length} question{unansweredYesNo.length>1?'s':''} Oui/Non sans réponse.</b> Une question non renseignée n’est jamais présentée comme un « Non » : elle reste une information manquante. Répondez-y pour qu’elle soit prise en compte dans le document.</span><ul style={{margin:'6px 0 0 18px',padding:0,fontSize:13}}>{unansweredYesNo.slice(0,6).map(item=><li key={item.scope+item.id}><button type="button" className="link-button" onClick={()=>{if(item.work){goToQuestion(item.work,item.id);return}const widget=widgets.find(w=>w.questions.includes(item.id));if(widget){setRecapOpen(false);setStepIndex(Math.max(0,steps.indexOf(widget.step)));setOpen(widget.id)}}}>{item.question.label}</button></li>)}{unansweredYesNo.length>6&&<li>… et {unansweredYesNo.length-6} autre{unansweredYesNo.length-6>1?'s':''}</li>}</ul></div>}
   <footer>{isLastStep&&!canGenerate
    ?<div className="pl-blocked" role="alert"><span><Info size={15}/> <b>Génération impossible pour l’instant.</b> {blockReason}</span><div><button className="secondary" onClick={()=>emptyWork?goDescribe(emptyWork):goCreate()}>{emptyWork?`Décrire « ${workName(emptyWork)} »`:'Créer mon premier ouvrage'} <ArrowRight size={13}/></button></div></div>
    :<span><Info size={15}/> {completed}/{total} renseignées · remplissez le plus possible, et passez les questions dont vous ne connaissez pas encore la réponse.</span>}
