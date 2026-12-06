@@ -28,6 +28,21 @@ export function ThreadButton({ projectId, module, entityType, entityId, label, s
     <MessageCircle size={14} />{open > 0 && <em>{entry.messages}</em>}</button>;
 }
 
+const SECTION_OF = { FEASIBILITY: "feasibility", CCTP: "cctp", DPGF: "estimate", PLANNING: "planning", CONSULTATION: "consultation", DOCUMENTS: "documents" };
+/** COLLAB-04 : ouvre le module de l’objet, fait défiler jusqu’à son 💬 et le surligne quelques secondes. Le projet doit déjà être ouvert. */
+export async function goToThreadObject({ module, entityType, entityId }) {
+  const wait = async (find, ms = 12000) => { const end = Date.now() + ms; while (Date.now() < end) { const found = find(); if (found) return found; await new Promise((r) => setTimeout(r, 200)); } return null; };
+  const section = SECTION_OF[module];
+  if (section) { const nav = await wait(() => document.querySelector(`[data-project-section="${section}"]`)); nav?.click(); }
+  const button = await wait(() => document.querySelector(`[data-thread-btn="${module}:${entityType}:${entityId}"]`));
+  if (!button) return false;
+  const target = button.closest("[data-point], tr, li, article, [data-gantt-row]") || button;
+  target.scrollIntoView({ block: "center", behavior: "smooth" });
+  target.setAttribute("data-thread-highlight", "");
+  setTimeout(() => target.removeAttribute("data-thread-highlight"), 4000);
+  return true;
+}
+
 /** Un fil : messages, réponse (le premier message crée le fil), résoudre / rouvrir. */
 export function ThreadView({ target, onBack, onOpenProject }) {
   const { projectId } = target;
@@ -79,6 +94,7 @@ export function ThreadView({ target, onBack, onOpenProject }) {
         <button type="submit" className="primary" disabled={busy || !body.trim()} data-thread-send>Envoyer</button>
         {thread.id && thread.status === "OPEN" && <button type="button" className="secondary" disabled={busy} data-thread-resolve onClick={() => status("resolve")}><Check size={13} /> Résoudre</button>}
         {thread.id && thread.status !== "OPEN" && <button type="button" className="secondary" disabled={busy} data-thread-reopen onClick={() => status("reopen")}><RotateCcw size={13} /> Réouvrir</button>}
+        {thread.module !== "PROJECT" && thread.status !== "ARCHIVED" && <button type="button" className="secondary" data-thread-locate onClick={() => window.dispatchEvent(new CustomEvent("calepin:goto-thread-object", { detail: { projectId, module: thread.module, entityType: thread.entityType, entityId: thread.entityId } }))}>Voir l’élément</button>}
         {onOpenProject && <button type="button" className="link-button" data-thread-goto onClick={() => onOpenProject(projectId)}>Ouvrir le projet</button>}
       </div></form>}
   </div>;

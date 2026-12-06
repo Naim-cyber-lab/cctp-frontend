@@ -608,3 +608,7 @@ tr:hover .thread-btn,.pln-row:hover .thread-btn,.thread-btn:focus-visible,.threa
 .thread-btn:hover{background:#eef3ef;color:#315f51}
 .thread-btn em{font-style:normal;font-size:11px;font-weight:700}
 .thread-btn[data-thread-open="0"].has-thread{color:#9aa39e}
+[data-thread-highlight] { outline: 2px solid var(--accent, #2563eb); outline-offset: 2px; border-radius: 6px; animation: thread-flash 1.2s ease-in-out 3; }
+@keyframes thread-flash { 50
+[data-thread-highlight] { outline: 2px solid var(--accent, #2563eb); outline-offset: 2px; border-radius: 6px; animation: thread-flash 1.2s ease-in-out 3; }
+@keyframes thread-flash { 50% { background: rgba(37, 99, 235, .12); } }

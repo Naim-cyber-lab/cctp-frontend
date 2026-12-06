@@ -18,6 +18,7 @@ import { useProjects } from "./hooks/useProjects";
 import { WorkspaceProvider, useWorkspaces } from "./hooks/useWorkspaces";
 import { TasksPanel } from "./components/TasksPanel";
 import { DiscussionPanel } from "./components/DiscussionPanel";
+import { goToThreadObject } from "./components/ProjectThreads";
 import { PersonalDocumentsPanel } from "./components/PersonalDocumentsPanel";
 import { NewProjectEntry } from "./components/NewProjectEntry";
 import { useAuth } from "./auth/AuthContext";
@@ -409,6 +410,10 @@ function AuthenticatedApp({ user, onLogout }) {
     setDiscussionOpen(true);
     setTeamIntent({ conversationId, nonce: Date.now() });
   };
+  // COLLAB-04 : « Voir l’élément » depuis un fil : ouvre le projet (s’il ne l’est pas déjà), ferme le panneau et mène jusqu’à l’objet.
+  const gotoThreadRef = useRef(null);
+  gotoThreadRef.current = (detail) => { setDiscussionOpen(false); if (detail.projectId !== project?.id || !String(view).startsWith("project-")) openProject(detail.projectId); goToThreadObject(detail); };
+  useEffect(() => { const go = (event) => gotoThreadRef.current?.(event.detail); window.addEventListener("calepin:goto-thread-object", go); return () => window.removeEventListener("calepin:goto-thread-object", go); }, []);
   // Depuis une discussion : ouvre MON CCTP directement sur sa page d'aperçu.
   const openPreview = (id) => {
     setLoadError("");
