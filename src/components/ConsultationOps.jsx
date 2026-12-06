@@ -19,9 +19,9 @@ const AUDIT = {
   "offer.document_viewed": "Document d'offre consulté", "question.asked": "Question reçue", "question.answered": "Réponse du MOE", "clarification.asked": "Précision demandée", "clarification.answered": "Précision fournie",
   "clarification.decision": "Décision notée", "award.decided": "Lot attribué", "planning.added": "Ajouté au planning", "deadline.approaching": "Date limite proche", "email.sent": "E-mail envoyé", "email.failed": "E-mail non envoyé",
 };
-// Quatre entrées au premier niveau : Suivi | Analyse (comparatif → attribution) | Échanges | Plus ▾ (planning, indices, notes, journal, export)
-const ANALYSIS = [["compare", "Comparatif"], ["award", "Attribution"]];
-const MORE = [["settings", "Paramètres de consultation"], ["planning", "Planning"], ["revisions", "Indices"], ["notes", "Notes"], ["audit", "Journal"], ["export", "Export"]];
+// CONSULT-02/03 : trois onglets métier — Suivi | Analyse (un seul écran : comparaison, points de vigilance, puis décision du MOE) | Échanges — et un menu ⋯ pour les fonctions occasionnelles.
+// Le Planning n'a plus d'entrée ici (module Planning du projet).
+const MORE = [["settings", "Paramètres"], ["revisions", "Historique des versions du DCE"], ["notes", "Notes"], ["audit", "Historique"], ["export", "Exporter"]];
 
 async function download(path, name) {
   const response = await fetch(`${API}${path}`, { credentials: "include" });
@@ -53,15 +53,13 @@ export function ConsultationOps({ data, id, project, run, setLinks, onError, tab
         <li><button className={tab === "tracking" ? "active" : ""} data-ops-tab="tracking" onClick={() => setTab("tracking")}>Suivi</button></li>
         <li><button className={inAnalysis ? "active" : ""} data-ops-group="analysis" onClick={() => !inAnalysis && setTab("compare")}>Analyse</button></li>
         <li><button className={tab === "exchanges" ? "active" : ""} data-ops-tab="exchanges" onClick={() => setTab("exchanges")}>Échanges</button></li>
-        <li className="ops-more"><button className={inMore ? "active" : ""} data-ops-more aria-haspopup="menu" aria-expanded={moreOpen} onClick={() => setMoreOpen((value) => !value)}>{inMore ? MORE.find(([key]) => key === tab)[1] : "Plus"} {moreOpen ? "▴" : "▾"}</button>
+        <li className="ops-more"><button className={inMore ? "active" : ""} data-ops-more aria-haspopup="menu" aria-expanded={moreOpen} aria-label={inMore ? MORE.find(([key]) => key === tab)[1] : "Autres fonctions de la consultation"} title="Paramètres, historique, notes, export" onClick={() => setMoreOpen((value) => !value)}>{inMore ? MORE.find(([key]) => key === tab)[1] : "⋯"}</button>
           {moreOpen && <div className="sel-bar-menu ops-more-menu" role="menu" data-ops-menu>{MORE.map(([key, label]) => <button key={key} type="button" role="menuitem" data-ops-tab={key} onClick={() => { setTab(key); setMoreOpen(false); }}>{label}</button>)}</div>}</li>
       </nav>
-      {inAnalysis && <nav className="ops-secondary-tabs" data-ops-secondary aria-label="Analyse">{ANALYSIS.map(([key, label]) => <button key={key} type="button" className={tab === key ? "active" : ""} data-ops-tab={key} onClick={() => setTab(key)}>{label}</button>)}</nav>}
       {tab === "tracking" && <Tracking {...shared} />}
-      {tab === "compare" && <Analysis {...shared} />}
+      {inAnalysis && <><Analysis {...shared} /><h3 data-ops-decision-heading style={{ margin: "18px 0 6px" }}>Décision du MOE</h3><Award {...shared} /></>}
       {tab === "settings" && <Settings {...shared} />}
       {tab === "exchanges" && <Exchanges {...shared} />}
-      {tab === "award" && <Award {...shared} />}
       {tab === "planning" && <Planning {...shared} />}
       {tab === "revisions" && <Revisions {...shared} />}
       {tab === "notes" && <Notes {...shared} />}

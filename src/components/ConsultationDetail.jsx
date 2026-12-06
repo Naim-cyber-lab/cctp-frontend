@@ -230,8 +230,8 @@ export function ConsultationDetail({ id, project, initialTab, onBack }) {
   const [currentOpsTab, setCurrentOpsTab] = useState(initialTab || "tracking");
   const submittedCount = (data?.companies || []).filter((company) => company.status === "SUBMITTED").length;
   // Une action principale selon l'état ; les autres (prolonger, clôturer, rouvrir, historique, annuler) sont dans •••
-  const cta = !data ? null : ["PUBLISHED", "IN_PROGRESS"].includes(data.status) ? (submittedCount > 0 ? { label: "Analyser les offres", tab: "compare" } : { label: "Voir le suivi", tab: "tracking" })
-    : ["CLOSED", "ANALYSIS"].includes(data.status) ? { label: "Voir l'analyse", tab: "compare" } : data.status === "AWARDED" ? { label: "Voir l'attribution", tab: "award" } : null;
+  // CONSULT-02 : plus de bouton « Voir l'analyse » / « Analyser les offres » — l'onglet Analyse est déjà visible juste dessous (un seul chemin).
+  const cta = null;
   const [opsKey, setOpsKey] = useState(0);
   const [extend, setExtend] = useState(null);
   const refresh = useCallback(async () => {
