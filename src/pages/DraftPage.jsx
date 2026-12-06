@@ -25,6 +25,7 @@ import { useEffect, useRef, useState } from "react";
 import { useCatalog } from "../catalog/CatalogContext";
 import { OrganizationTasks } from "../components/OrganizationTasks";
 import { CctpConsistencyAudit } from "../components/CctpConsistencyAudit";
+import { ProjectGeneralInfo } from "../components/ProjectGeneralInfo";
 import { useMyTasks } from "../hooks/useMyTasks";
 import "../draft-header.css";
 
@@ -67,6 +68,7 @@ const chapterProgress = (section) => {
 };
 
 export function DraftPage({
+  onOpenGeneralInfo,
   project,
   projects,
   progress,
@@ -274,6 +276,7 @@ export function DraftPage({
             </div>
           </div>
         </header>
+        <ProjectGeneralInfo projectId={project.id} onOpen={() => onOpenGeneralInfo?.()} />
         {importingCctp && <ImportCctpModal onClose={() => setImportingCctp(false)} onImport={onImportCctp} />}
         {tasksOpen && <div className="task-modal-backdrop" onMouseDown={(event) => event.target === event.currentTarget && setTasksOpen(false)}><div className="task-modal" role="dialog" aria-modal="true" aria-label="Tâches du CCTP"><OrganizationTasks project={project} projects={projects} onClose={() => setTasksOpen(false)} /></div></div>}
         <div className="document-card">
