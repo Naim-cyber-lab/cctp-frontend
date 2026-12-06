@@ -94,6 +94,18 @@ function Tracking({ id, data, revision, run, setLinks, goTo, onError }) {
   const kpi = t.kpi;
   return (
     <section data-ops-panel="tracking">
+      {(() => {
+        // SRNOZf3v : le dossier envoyé reste consultable en lecture ; l’état clos / attribué est dit clairement
+        const sent = (data.revisions || []).find((r) => r.active) || (data.revisions || [])[data.revisions.length - 1];
+        const winners = (data.awards || []).filter((a) => a.company);
+        const closed = ["CLOSED", "AWARDED"].includes(t.status);
+        if (!sent && !closed) return null;
+        return <aside className="consult-card" data-ops-sent-summary data-ops-state={t.status}>
+          {closed && <b data-ops-closed-banner>{t.status === "AWARDED" ? "Consultation attribuée" : "Consultation clôturée"}{winners.length ? ` · Entreprise retenue : ${winners.map((a) => `${a.company} (lot ${a.lotId})`).join(", ")}` : ""}</b>}
+          {sent && <p style={{ margin: "4px 0" }} data-ops-sent-line>Version envoyée : indice {sent.index}{sent.createdAt ? ` · envoyée le ${dateTime.format(new Date(sent.createdAt))}` : ""} · {kpi.invited} entreprise{kpi.invited > 1 ? "s" : ""}</p>}
+          {sent && <button type="button" className="secondary" data-ops-view-sent onClick={() => download(`/consultations/${id}/dce.pdf?revision=${sent.index}`, `DCE-${sent.index}.pdf`).catch(() => {})}><Download size={13} /> Voir le dossier envoyé</button>}
+        </aside>;
+      })()}
       <div className="kpi-row" data-ops-kpi>
         <span><b>{kpi.invited}</b> invitée{kpi.invited > 1 ? "s" : ""}</span><span><b>{kpi.opened}</b> ont ouvert</span><span><b>{kpi.submitted}</b> réponse{kpi.submitted > 1 ? "s" : ""}</span>
         <span><b>{kpi.declined}</b> déclin{kpi.declined > 1 ? "s" : ""}</span><span><b>{kpi.pending}</b> en attente</span>
