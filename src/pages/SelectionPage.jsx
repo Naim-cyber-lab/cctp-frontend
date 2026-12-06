@@ -68,6 +68,8 @@ export function SelectionPage({
   const documentData = initial?.sections?.__document || {};
   const [projectProfile,setProjectProfile]=useState({projectType:documentData.projectType||"",client:documentData.client||"",marketType:documentData.marketType||""});
   const [contacts, setContacts] = useState(documentData.coverContacts || "");
+  const [coverFields, setCoverFields] = useState(documentData.coverFields || {});
+  const [structuredCover, setStructuredCover] = useState(documentData.coverLayout === "structured");
   const [subtitle, setSubtitle] = useState(documentData.coverSubtitle || "");
   const [logos, setLogos] = useState(documentData.coverLogos || []);
   const [coverLabel, setCoverLabel] = useState(
@@ -721,6 +723,19 @@ export function SelectionPage({
               }
             />
           </label>
+          <fieldset className="cover-structured" data-cover-structured>
+            <legend>Page de garde structurée (facultatif)</legend>
+            <label>
+              <input type="checkbox" data-cover-structured-toggle checked={structuredCover} onChange={(event) => setStructuredCover(event.target.checked)} />
+              <span> Utiliser la mise en page Calepin avec les champs ci-dessous</span>
+            </label>
+            {structuredCover && [["operation", "Nom de l’opération"], ["address", "Adresse"], ["moa", "Maître d’ouvrage"], ["moe", "Maître d’œuvre"], ["lot", "Lot"], ["phase", "Phase"], ["date", "Date"], ["revision", "Indice de révision"], ["extra", "Informations complémentaires"]].map(([key, label]) => (
+              <label key={key}>
+                <span>{label}</span>
+                <input data-cover-field={key} value={coverFields[key] || ""} onChange={(event) => setCoverFields({ ...coverFields, [key]: event.target.value })} />
+              </label>
+            ))}
+          </fieldset>
           <label className="cover-logo-picker">
             <ImagePlus size={18} />
             <b>Ajouter des logos</b>
@@ -968,6 +983,8 @@ export function SelectionPage({
                     {
                       coverSubtitle: subtitle,
                       coverContacts: contacts,
+                      coverFields,
+                      ...(structuredCover ? { coverLayout: "structured" } : documentData.coverLayout === "structured" ? { coverLayout: "" } : {}),
                       coverLogos: logos,
                       coverLabelText: coverLabel,
                       coverElements,
