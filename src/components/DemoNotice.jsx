@@ -2,8 +2,8 @@ import { useEffect, useState } from "react";
 import { apiFetch } from "../api/client";
 
 const TEXT = {
-  dpgf: "Projet exemple : les quantités et les prix de ce DPGF sont des données de démonstration (hypothèses et benchmark hors région), pas des valeurs extraites du CCTP.",
-  feasibility: "Projet exemple : surfaces, niveaux et quantités du cadrage sont des hypothèses de démonstration ; seule la surface existante provient du dossier public.",
+  dpgf: "Projet de démonstration : les quantités et les prix de ce DPGF sont des données de démonstration (hypothèses), jamais des valeurs extraites des documents du DCE.",
+  feasibility: "Projet de démonstration : les faits issus des documents citent leur source ; le classement ERP et l’effectif restent à confirmer.",
 };
 
 /** Mention « Donnée de démonstration » : visible uniquement sur le projet exemple, jamais sur un vrai projet. */

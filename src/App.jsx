@@ -661,7 +661,7 @@ function AuthenticatedApp({ user, onLogout }) {
         <NewProjectEntry
           planningEnabled={planningEnabled}
           onImport={importAndOpen}
-          onExample={async () => { const seeded = await apiFetch("/demo-seed/DEMO_MOY_AISNE_CURRENT_STACK_V2", { method: "POST", body: "{}" }); await refresh(); openProject(seeded.projectId); }}
+          onExample={async () => { const seeded = await apiFetch("/demo-seed-v3/DEMO_MDS_MOY_V3_FINAL", { method: "POST", body: "{}" }); await refresh(); openProject(seeded.projectId); }}
           onCancel={goHome}
           onChoose={async (entry, name, mode = "EMPTY", files = []) => {
             if (entry === "cctp") {

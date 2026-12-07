@@ -45,7 +45,7 @@ export function ProjectOverviewPage({ project, progress = 0, onNavigate, plannin
   const [demoKey, setDemoKey] = useState(project.sections?.__document?.seedKey || null);
   useEffect(() => { let live = true; if (!demoKey) apiFetch(`/cctps/${project.id}`).then((full) => { if (live) setDemoKey(full?.sections?.__document?.seedKey || null); }).catch(() => {}); return () => { live = false; }; }, [project.id]); // eslint-disable-line react-hooks/exhaustive-deps
   const [resetting, setResetting] = useState(false), [confirmReset, setConfirmReset] = useState(false);
-  const resetDemo = async () => { setResetting(true); try { await apiFetch(`/demo-seed/${demoKey}?reset=true`, { method: "POST", body: "{}" }); window.location.assign(window.location.pathname); } catch { setResetting(false); } };
+  const resetDemo = async () => { setResetting(true); try { await apiFetch(`/${demoKey.includes("_V3_") ? "demo-seed-v3" : "demo-seed"}/${demoKey}?reset=true`, { method: "POST", body: "{}" }); window.location.assign(window.location.pathname); } catch { setResetting(false); } };
   const stageNext = { cctp: summary.bricks.cctp, estimate: summary.bricks.estimate, consultation: summary.bricks.consultation };
   const cards = [
     { id: "feasibility", label: "Faisabilité", Icon: ClipboardCheck, value: summary.feasibility.label, pct: summary.feasibility.pct, hint: summary.feasibility.exists ? "" : summary.feasibility.action, cta: summary.feasibility.cta },

@@ -482,6 +482,7 @@ export function ProjectsPage({
                     <span>
                       <FileText size={20} />
                     </span>
+                    {String(project.demoSeedKey || "").includes("_V3_") && <em className="project-new-badge" data-demo-badge>Démo</em>}
                     {project.isNew && <em className="project-new-badge" data-new-badge>Nouveau</em>}
                     <i
                       data-review-badge={project.reviewStatus || "brouillon"}
