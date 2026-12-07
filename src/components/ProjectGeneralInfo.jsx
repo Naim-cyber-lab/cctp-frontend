@@ -7,6 +7,31 @@ const OCCUPIED = { TRUE: "Site occupé", FALSE: "Site non occupé" };
 
 /** PROJECT-01 (première étape) : encart « Informations générales du projet » au-dessus des lots.
  *  La source de vérité est le cadrage de la Faisabilité : aucune copie, aucune ressaisie. Une absence de réponse n'est jamais présentée comme « Non ». */
+function useProjectFacts(projectId) {
+  const [project, setProject] = useState(null);
+  useEffect(() => {
+    let live = true;
+    const load = () => apiFetch(`/cctps/${projectId}/feasibility/canonical`).then((data) => { if (live) setProject(data?.state?.project || {}); }).catch(() => { if (live) setProject({}); });
+    load();
+    window.addEventListener("calepin:feasibility-changed", load);
+    return () => { live = false; window.removeEventListener("calepin:feasibility-changed", load); };
+  }, [projectId]);
+  return project;
+}
+
+/** PROJECT-01 §10 : contexte général du projet en tête d'un lot — lecture seule (jamais de copie locale du formulaire) ; « Voir les informations générales » ramène à la fiche projet. */
+export function ProjectContextSummary({ projectId }) {
+  const project = useProjectFacts(projectId);
+  if (!project) return null;
+  const drivers = project.cadrage_drivers || {};
+  const values = [NATURE[project.project_nature], USAGE[drivers.building_type], OCCUPIED[project.occupied_site]].filter(Boolean);
+  return <section data-project-context style={{ border: "1px solid var(--line, #dde3df)", borderRadius: 10, padding: "8px 12px", margin: "8px 0", display: "grid", gap: 4 }}>
+    <b>Contexte général du projet</b>
+    {values.length ? <span data-project-context-values>{values.join(" · ")}</span> : <small data-project-context-empty>Les informations générales du projet ne sont pas encore renseignées. Elles sont communes à tous les lots.</small>}
+    <div><button type="button" className="link-button" data-project-context-open onClick={() => window.dispatchEvent(new CustomEvent("calepin:open-general-info"))}>Voir les informations générales</button></div>
+  </section>;
+}
+
 export function ProjectGeneralInfo({ projectId, onOpen }) {
   const [project, setProject] = useState(null);
   useEffect(() => {

@@ -175,6 +175,9 @@ function AuthenticatedApp({ user, onLogout }) {
     document.addEventListener("pointerdown", closeOutside);
     return () => document.removeEventListener("pointerdown", closeOutside);
   }, [tasksOpen, discussionOpen]);
+  const navigateProjectRef = useRef(null);
+  useEffect(() => { navigateProjectRef.current = navigateProject; });
+  useEffect(() => { const open = () => navigateProjectRef.current?.("feasibility"); window.addEventListener("calepin:open-general-info", open); return () => window.removeEventListener("calepin:open-general-info", open); }, []);
   useEffect(() => { const open = () => setDiscussionOpen(true); window.addEventListener("cctp:open-discussion", open); return () => window.removeEventListener("cctp:open-discussion", open); }, []);
   const [cctpSection, setCctpSection] = useState("documents"); // CCTP : « Documents » | « Bibliothèque agence »
   const [settingsSection, setSettingsSection] = useState({ id: "account", nonce: 0 });

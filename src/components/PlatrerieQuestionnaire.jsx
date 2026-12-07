@@ -6,6 +6,7 @@ import { useWorkspaces } from '../hooks/useWorkspaces';
 import { downloadWorksRecap, listWorkTemplates, listQuestionChanges } from '../api/client';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { isQuestionVisible } from '../utils/questionnaireLogic';
+import { ProjectContextSummary } from './ProjectGeneralInfo';
 
 const parseOptions=value=>(value||'').split(';').map(item=>item.trim()).filter(Boolean);
 const isProjectQuestion=id=>/^Q-(?:P|R)\d+$/.test(id);
@@ -300,6 +301,7 @@ export function PlatrerieQuestionnaire({focus,manifest,state,candidates,onOpenPr
  return <section className="pl-questionnaire" onChangeCapture={remember} onClickCapture={remember} onInputCapture={remember}>
   <header><button onClick={onBack}><ArrowLeft size={16}/> Modifier ma demande</button><div><span><FileSearch size={18}/></span><div><b>Questionnaire canonique Plâtrerie</b><small>Décrivez vos ouvrages · seules les questions pertinentes sont affichées</small></div></div><div className="pl-doc-modes">{DOC_MODES.map(mode=><button key={mode.id} className={docMode===mode.id?'on':''} onClick={()=>onChangeDocMode(mode.id)}><FileText size={13}/><span><b>{mode.label}</b><small>{mode.hint}</small></span></button>)}</div><strong>{completed}/{total} renseignées</strong></header>
   <div className="pl-progress"><i style={{width:`${total?Math.min(100,completed/total*100):0}%`}}/></div>
+ {projectId&&<ProjectContextSummary projectId={projectId}/>}
   {(()=>{const entries=Object.values(state.provenance||{}).flatMap(scope=>Object.values(scope||{}));const docs=entries.filter(item=>item.level==='PUBLIC_DCE').length,demo=entries.filter(item=>item.level==='DEMO_HYPOTHESIS'&&item.validation!=='CONFIRMED_BY_USER').length;return docs+demo>0?<><p className="pl-demo-works" data-demo-works><b>Ouvrages proposés</b> : {state.works.map(work=>work.label||work.id).join(' · ')}</p><p className="pl-demo-summary" data-demo-provenance-summary><b>Questionnaire prérempli</b> · {docs} réponse{docs>1?'s':''} trouvée{docs>1?'s':''} dans les documents · {demo} hypothèse{demo>1?'s':''} de démo à confirmer</p></>:null})()}
   {(documentReview||onAddDocuments)&&<section className="pl-review" data-document-review>
    {documentReview&&<><b>Revue des données extraites</b>
