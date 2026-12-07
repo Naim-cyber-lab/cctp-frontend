@@ -184,8 +184,8 @@ export async function listNotifications(){return apiFetch('/notifications')}
 export async function markNotificationsRead(ids){return apiFetch('/notifications/read',{method:'POST',body:JSON.stringify({ids:ids||null})})}
 export async function listSnapshots(cctpId){return apiFetch(`/cctps/${cctpId}/snapshots`)}
 export async function createSnapshot(cctpId,name){return apiFetch(`/cctps/${cctpId}/snapshots`,{method:'POST',body:JSON.stringify({name})})}
-export async function compareSnapshot(cctpId,snapshotId){return apiFetch(`/cctps/${cctpId}/snapshots/${snapshotId}/compare`)}
-export async function restoreSnapshot(cctpId,snapshotId){return apiFetch(`/cctps/${cctpId}/snapshots/${snapshotId}/restore`,{method:'POST'})}
+export async function compareSnapshot(cctpId,snapshotId,against){return apiFetch(`/cctps/${cctpId}/snapshots/${snapshotId}/compare${against?`?against=${against}`:''}`)}
+export async function restoreSnapshot(cctpId,snapshotId,lot){return apiFetch(`/cctps/${cctpId}/snapshots/${snapshotId}/restore${lot?`?lot=${encodeURIComponent(lot)}`:''}`,{method:'POST'})}
 export async function deleteSnapshot(cctpId,snapshotId){return apiFetch(`/cctps/${cctpId}/snapshots/${snapshotId}`,{method:'DELETE'})}
 export async function listCctpChat(cctpId){return apiFetch(`/cctps/${cctpId}/chat`)}
 export async function sendCctpChat(cctpId,body,replyToId=null,quote=null){return apiFetch(`/cctps/${cctpId}/chat`,{method:'POST',body:JSON.stringify({body,replyToId,quote})})}

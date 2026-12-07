@@ -40,6 +40,7 @@ export function VersionHistory({ project, canRestore }) {
   const [error, setError] = useState("");
   const [editing, setEditing] = useState(null);
   const [labelDraft, setLabelDraft] = useState("");
+  const [against, setAgainst] = useState("");
 
   const load = useCallback(async () => {
     try {
@@ -51,10 +52,10 @@ export function VersionHistory({ project, canRestore }) {
 
   const act = async (work) => { setBusy(true); setError(""); try { await work(); await load(); } catch (reason) { setError(reason.message); } finally { setBusy(false); } };
   const save = () => act(async () => { await createSnapshot(project.id, name); setName(""); });
-  const compare = async (snapshot) => {
-    if (comparison?.id === snapshot.id) { setComparison(null); return; }
+  const compare = async (snapshot, other = against) => {
+    if (comparison?.id === snapshot.id && !other && comparison.against === null) { setComparison(null); return; }
     setBusy(true);
-    try { setComparison({ id: snapshot.id, ...(await compareSnapshot(project.id, snapshot.id)) }); setError(""); }
+    try { setComparison({ id: snapshot.id, ...(await compareSnapshot(project.id, snapshot.id, other || undefined)) }); setError(""); }
     catch (reason) { setError(reason.message); } finally { setBusy(false); }
   };
   const saveLabel = (group) => act(async () => { await labelLiveVersion(project.id, group.id, labelDraft); setEditing(null); });
@@ -80,12 +81,13 @@ export function VersionHistory({ project, canRestore }) {
         <div className="vh-row">
           <span><b>{snapshot.name}</b><small>{snapshot.email.split("@")[0]} · {dateTime(snapshot.createdAt)}</small></span>
           <button type="button" title="Comparer avec le document actuel" aria-label="Comparer cette version avec le document actuel" data-snapshot-compare disabled={busy} onClick={() => compare(snapshot)}><GitCompareArrows size={14} /></button>
-          {canRestore && <button type="button" title="Restaurer cette version" aria-label="Restaurer cette version nommée" data-snapshot-restore disabled={busy} onClick={() => act(() => restoreSnapshot(project.id, snapshot.id))}><RotateCcw size={14} /></button>}
+          {canRestore && <button type="button" title="Restaurer cette version" aria-label="Restaurer cette version nommée" data-snapshot-restore disabled={busy} onClick={() => { if (window.confirm(`Restaurer tout le document à « ${snapshot.name} » ? L’état actuel est gardé dans une version « Avant restauration ».`)) act(() => restoreSnapshot(project.id, snapshot.id)); }}><RotateCcw size={14} /></button>}
           <button type="button" title="Supprimer cette version" aria-label="Supprimer cette version nommée" data-snapshot-delete disabled={busy} onClick={() => act(() => deleteSnapshot(project.id, snapshot.id))}><Trash2 size={13} /></button>
         </div>
         {comparison?.id === snapshot.id && <div className="vh-compare" data-snapshot-comparison>
-          {!comparison.changes.length && <p className="vh-nochange">Le document est identique à cette version.</p>}
-          {comparison.changes.map((change) => <section key={change.key}><h5>{blockLabel(change.key)} <Stat added={change.added} removed={change.removed} /></h5><DiffText ops={change.ops} /></section>)}
+          <div className="vh-against" data-compare-against><label>Comparer avec <select value={against} aria-label="Comparer avec" data-compare-against-select onChange={(event) => { setAgainst(event.target.value); compare(snapshot, event.target.value); }}><option value="">le document actuel</option>{(snapshots || []).filter((other) => other.id !== snapshot.id).map((other) => <option key={other.id} value={other.id}>{other.name}</option>)}</select></label>{comparison.summary && <small data-compare-summary>{comparison.summary.added} ajout(s), {comparison.summary.removed} suppression(s) dans {comparison.changes.length} passage(s)</small>}</div>
+          {!comparison.changes.length && <p className="vh-nochange">{comparison.against ? "Ces deux versions sont identiques." : "Le document est identique à cette version."}</p>}
+          {comparison.changes.map((change) => <section key={change.key}><h5>{blockLabel(change.key)} <Stat added={change.added} removed={change.removed} />{canRestore && !comparison.against && change.key.startsWith("body-") && <button type="button" className="vh-lot-restore" data-snapshot-restore-lot={change.key.slice(5)} disabled={busy} onClick={() => { if (window.confirm(`Ramener le lot ${change.key.slice(5)} à « ${snapshot.name} » ? L’état actuel est gardé dans une version « Avant restauration ».`)) act(async () => { await restoreSnapshot(project.id, snapshot.id, change.key.slice(5)); setComparison(null); }); }}>Restaurer ce lot</button>}</h5><DiffText ops={change.ops} /></section>)}
         </div>}
       </li>)}</ul>
     </section>
