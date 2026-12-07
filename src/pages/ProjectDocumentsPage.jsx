@@ -2,6 +2,7 @@ import { Archive, Download, File, FolderOpen, Plus, RotateCcw, Search } from "lu
 import { useEffect, useRef, useState } from "react";
 import { ThreadButton, useThreadSummary } from "../components/ProjectThreads";
 import { DocumentReview } from "../components/DocumentReview";
+import { ExtractedFacts } from "../components/ExtractedFacts";
 import { apiFetch, attachmentFileUrl, listAttachments, updateAttachment, uploadAttachment, dissociateAttachment } from "../api/client";
 
 export const DOCUMENT_CATEGORIES = [["plans", "Plans"], ["notices", "Notices"], ["etudes", "Études"], ["cctp_importes", "CCTP importés"], ["programme", "Programme MOA"], ["doe", "DOE"], ["diagnostics", "Diagnostics"], ["topographie", "Topographie"], ["geotechnique", "Géotechnique"], ["urbanisme", "Documents urbanisme"], ["photos", "Photos"], ["anciennes_pieces", "Anciennes pièces marché"], ["metres", "Métrés / quantitatifs"], ["devis", "Devis / références de prix"], ["bordereaux", "Bordereaux de prix"], ["fournisseurs", "Documents fournisseurs"], ["entreprises", "Documents entreprises"], ["autres", "Autres"]];
@@ -63,6 +64,7 @@ export function ProjectDocumentsPage({ project, startWith = null, initialFiles =
     {error && <div className="project-documents-error" role="alert">{error}</div>}{uploadStatus && <div className="documents-analysis-progress" role="status" aria-live="polite"><span className="documents-progress-dot" aria-hidden="true"/> {uploadStatus}</div>}
     {items.length === 0 ? <button type="button" className="documents-dropzone" onClick={() => input.current?.click()}><FolderOpen size={30}/><b>Déposez les documents du projet ici</b><span>PDF, Word, Excel et images — ils restent disponibles dans tout le projet.</span></button> : <>
       <DocumentReview project={project} documents={items} onOpenCctpQuestionnaire={() => onNavigate("cctp")} />
+      <ExtractedFacts project={project} documents={items} />
       <div className="documents-toolbar" data-doc-toolbar>
         <label className="library-search"><Search size={15}/><input type="search" data-doc-search value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Rechercher un document…" aria-label="Rechercher un document"/></label>
         <label className="inline-check"><input type="checkbox" data-doc-show-archived checked={showArchived} onChange={(event) => setShowArchived(event.target.checked)}/> Archivés ({archived.length})</label>

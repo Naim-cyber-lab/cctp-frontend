@@ -1,0 +1,15 @@
+.ef-extract { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.ef-extract select { min-width: 220px; max-width: 100%; }
+.ef-card .dr-value { font-size: 16px; }
+.ef-scope { font-weight: 500; color: #52665e; font-size: 12.5px; }
+.ef-excerpt { display: block; margin-top: 3px; padding-left: 8px; border-left: 3px solid #cfe0d6; color: #3f554c; font-style: italic; }
+.ef-conf { font-size: 11.5px; font-weight: 700; border-radius: 99px; padding: 1px 9px; }
+.ef-HIGH { background: #e1f3e6; color: #17603a; }
+.ef-MEDIUM { background: #fdf3d8; color: #7a5b00; }
+.ef-LOW { background: #fbe3e0; color: #8a2a1f; }
+.ef-inferred { background: #e8eefb; color: #2a4a8a; }
+.ef-actions, .ef-edit { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 4px; }
+.ef-edit input { min-width: 160px; }
+.ef-edit .ef-unit { min-width: 70px; width: 90px; }
+.ef-conflicts .dr-card { border-color: #e6b8b0; background: #fff8f7; }
+@media (max-width: 640px) { .ef-extract select, .ef-extract button { width: 100%; } .ef-actions button { flex: 1 1 auto; } }
