@@ -52,8 +52,8 @@ export function ExtractedFacts({ project, documents = [] }) {
   const card = (f, actions = true) => {
     const s = source(f);
     return <li key={f.fact_id} className="dr-card ef-card" data-fact={f.fact_id}>
-      <div className="dr-head"><b>{f.label}</b><span className={`ef-conf ef-${f.confidence?.level}`}>{CONFIDENCE[f.confidence?.level] || "À vérifier"}</span>{s.inferred && <span className="ef-conf ef-inferred">Déduit du document</span>}</div>
-      <div className="dr-value">{f.value_label}{f.scope?.id && f.scope.id !== f.scope.type ? <small className="ef-scope"> · {f.scope.id}</small> : null}</div>
+      <div className="dr-head"><b>{f.label}</b>{f.status === "VALIDATED" ? <span className="ef-conf ef-HIGH">Validé</span> : f.status === "REJECTED" ? <span className="ef-conf ef-LOW">Rejeté</span> : ["STALE", "SUPERSEDED"].includes(f.status) ? <span className="ef-conf ef-MEDIUM">Obsolète</span> : <span className={`ef-conf ef-${f.confidence?.level}`}>{CONFIDENCE[f.confidence?.level] || "À vérifier"}</span>}{s.inferred && <span className="ef-conf ef-inferred">Déduit du document</span>}</div>
+      <div className="dr-value">{f.value_label}{f.scope?.id && !["UNKNOWN", f.scope.type, f.value_label].includes(f.scope.id) ? <small className="ef-scope"> · {f.scope.id}</small> : f.scope?.id === "UNKNOWN" ? <small className="ef-scope"> · ouvrage à préciser</small> : null}</div>
       <ul className="dr-sources"><li><b>{s.name}</b>{s.page ? ` · page ${s.page}` : ""}{s.excerpt ? <q className="ef-excerpt">{s.excerpt}</q> : null}</li></ul>
       {actions && f.status !== "VALIDATED" && (editing?.id === f.fact_id ? <div className="ef-edit">
         {f.options ? <select value={editing.value} onChange={(e) => setEditing({ ...editing, value: e.target.value })} aria-label="Nouvelle valeur">{f.options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}</select>
