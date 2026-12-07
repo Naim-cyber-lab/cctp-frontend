@@ -33,7 +33,7 @@ export function ProjectContextSummary({ projectId }) {
 }
 
 export function ProjectGeneralInfo({ projectId, onOpen }) {
-  const [project, setProject] = useState(null);
+  const [project, setProject] = useState(null), [editing, setEditing] = useState(false);
   useEffect(() => {
     let live = true;
     const load = () => apiFetch(`/cctps/${projectId}/feasibility/canonical`).then((data) => { if (live) setProject(data?.state?.project || {}); }).catch(() => { if (live) setProject({}); });
@@ -57,6 +57,33 @@ export function ProjectGeneralInfo({ projectId, onOpen }) {
       ? <p data-general-info-empty style={{ margin: 0 }}>Ces informations sont communes à tous les lots et ne seront demandées qu’une seule fois.</p>
       : <p data-general-info-summary style={{ margin: 0 }}>{items.filter((item) => item.value).map((item) => item.key === "description" ? "Description renseignée" : item.value).join(" · ")}</p>}
     <small data-general-info-count>{done} / {items.length} renseignée{done > 1 ? "s" : ""}{missing > 0 ? ` · ${missing} information${missing > 1 ? "s" : ""} générale${missing > 1 ? "s" : ""} reste${missing > 1 ? "nt" : ""} à renseigner` : ""}</small>
-    <div><button type="button" className="secondary" data-general-info-open onClick={onOpen}>{done === 0 ? "Renseigner les généralités" : "Voir / Modifier"}</button></div>
+    {editing ? <GeneralInfoEditor projectId={projectId} onClose={() => setEditing(false)} /> : <div style={{ display: "flex", gap: 8 }}><button type="button" className="secondary" data-general-info-edit onClick={() => setEditing(true)}>{done === 0 ? "Renseigner les généralités" : "Modifier"}</button><button type="button" className="link-button" data-general-info-open onClick={onOpen}>Ouvrir dans la Faisabilité</button></div>}
   </section>;
+}
+
+const TRI = { TRUE: "Oui", FALSE: "Non", UNKNOWN: "À confirmer" };
+
+/** PROJECT-01 : édition directe des généralités dans l'encart. Une seule donnée métier (celle du cadrage de Faisabilité) : on relit l'état canonique, on modifie le champ, on enregistre ; UNKNOWN reste « À confirmer », jamais « Non ». */
+function GeneralInfoEditor({ projectId, onClose }) {
+  const [state, setState] = useState(null), [error, setError] = useState(""), [busy, setBusy] = useState(false);
+  useEffect(() => { apiFetch(`/cctps/${projectId}/feasibility/canonical`).then((data) => setState(data?.state || null)).catch(() => setError("Impossible de charger les informations générales.")); }, [projectId]);
+  if (!state) return <p>{error || "Chargement…"}</p>;
+  const project = state.project || {}, drivers = project.cadrage_drivers || {}, scenario = (state.scenarios || [])[0];
+  const edit = (mutate) => setState((current) => { const next = structuredClone(current); mutate(next); return next; });
+  const save = async () => {
+    setBusy(true); setError("");
+    try { await apiFetch(`/cctps/${projectId}/feasibility/canonical`, { method: "PUT", body: JSON.stringify({ state }) }); window.dispatchEvent(new CustomEvent("calepin:feasibility-changed")); onClose(); }
+    catch (e) { setError(String(e?.message || "Enregistrement impossible.")); } finally { setBusy(false); }
+  };
+  const constraints = ((state.site_and_regulatory || {}).operational_constraints || []).join("\n");
+  return <form data-general-info-editor onSubmit={(event) => { event.preventDefault(); save(); }} style={{ display: "grid", gap: 8 }}>
+    <label>Nature de l’opération<select data-gi-field="nature" value={project.project_nature || "UNKNOWN"} onChange={(e) => edit((s2) => { s2.project.project_nature = e.target.value; })}>{Object.entries({ ...NATURE, UNKNOWN: "À confirmer" }).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></label>
+    <label>Destination du bâtiment<select data-gi-field="usage" value={drivers.building_type || "UNKNOWN"} onChange={(e) => edit((s2) => { s2.project.cadrage_drivers = { ...(s2.project.cadrage_drivers || {}), building_type: e.target.value }; })}>{Object.entries({ ...USAGE, UNKNOWN: "À confirmer" }).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></label>
+    <label>Site occupé pendant les travaux<select data-gi-field="occupied" value={project.occupied_site || "UNKNOWN"} onChange={(e) => edit((s2) => { s2.project.occupied_site = e.target.value; })}>{Object.entries(TRI).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></label>
+    {scenario && <label>Phasage particulier requis<select data-gi-field="phasing" value={scenario.phasing?.required || "UNKNOWN"} onChange={(e) => edit((s2) => { s2.scenarios[0].phasing = { ...(s2.scenarios[0].phasing || {}), required: e.target.value }; })}>{Object.entries(TRI).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></label>}
+    <label>Description de l’opération<textarea data-gi-field="description" rows={3} value={project.programme_summary || ""} onChange={(e) => edit((s2) => { s2.project.programme_summary = e.target.value || null; })} /></label>
+    <label>Contraintes et conditions d’intervention (une par ligne)<textarea data-gi-field="constraints" rows={3} value={constraints} onChange={(e) => edit((s2) => { s2.site_and_regulatory = { ...(s2.site_and_regulatory || {}), operational_constraints: e.target.value.split("\n").map((l) => l.trim()).filter(Boolean) }; })} /></label>
+    {error && <p className="err" role="alert">{error}</p>}
+    <div style={{ display: "flex", gap: 8 }}><button type="submit" className="primary" disabled={busy} data-gi-save>Enregistrer</button><button type="button" className="secondary" data-gi-cancel onClick={onClose}>Annuler</button></div>
+  </form>;
 }
