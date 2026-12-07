@@ -87,7 +87,8 @@ export function ThreadView({ target, onBack, onOpenProject }) {
       {thread.messages.length === 0 ? <li className="panel-empty">Aucun message : écrivez le premier pour ouvrir la discussion.</li> : thread.messages.map((m) => <li key={m.id} data-thread-message><b>{m.author}</b><span>{m.body}</span></li>)}
     </ul>
     {error && <p className="err" role="alert">{error}</p>}
-    {thread.status !== "ARCHIVED" && <form onSubmit={send} style={{ display: "grid", gap: 6 }}>
+    {thread.entityType === "CCTP_COMMENT" && <div data-thread-mirror style={{ display: "grid", gap: 6 }}><small>Commentaire ancré au texte du CCTP : on y répond directement dans le document, cette vue est en lecture seule.</small><button type="button" className="secondary" data-thread-locate onClick={() => onOpenProject?.(projectId)}>Ouvrir le projet</button></div>}
+    {thread.status !== "ARCHIVED" && thread.entityType !== "CCTP_COMMENT" && <form onSubmit={send} style={{ display: "grid", gap: 6 }}>
       {suggestions.length > 0 && <ul data-mention-list style={{ listStyle: "none", margin: 0, padding: 4, border: "1px solid var(--line, #ddd)", borderRadius: 6, background: "var(--surface, #fff)" }}>{suggestions.map((p) => <li key={p.userId}><button type="button" className="link-button" data-mention-option={p.name} onClick={() => setBody(body.replace(/@([\w.-]*)$/, `@${p.name} `))}>@{p.name}</button></li>)}</ul>}
       <textarea rows={2} value={body} onChange={(event) => setBody(event.target.value)} placeholder="Votre message… (@ pour mentionner)" aria-label="Votre message" data-thread-input />
       <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
