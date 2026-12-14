@@ -2,6 +2,7 @@ import { Bot, Check, ChevronDown, ExternalLink, MapPin, Maximize2, Minus, PanelL
 import { useEffect, useMemo, useRef, useState } from "react";
 import { apiFetch, downloadCctp, downloadDpgf, downloadPlanning } from "../api/client";
 import "../site-assistant.css";
+import { TOURS } from "./guidedTours";
 
 const STARTERS = [
   "Que puis-je faire sur cette page ?",
@@ -43,6 +44,9 @@ export function revealAssistantTarget(element) {
 
 export function SiteAssistant({ project, view, chapterId = null, onNavigate, onRefresh, onRemoveLot, onOpenLot, onOpenConsultation }) {
   const [open, setOpen] = useState(false);
+  const guideRef = useRef(null);
+  const projectRef = useRef(project); projectRef.current = project; // mode guidé en cours : { stopped, pending: { resolve, reject, kind, id } }
+  const [guiding, setGuiding] = useState(null);
   // AI-PANEL-UX-01 : placement de l'Assistant — ancré à droite (par défaut), ancré à gauche, détaché (flottant), réduit. La conversation et le contexte ne sont jamais réinitialisés.
   const [placement, setPlacement] = useState(() => readPlacement());
   useEffect(() => { writePlacement(placement); }, [placement]);
@@ -166,12 +170,15 @@ export function SiteAssistant({ project, view, chapterId = null, onNavigate, onR
   const send = async (text = draft) => {
     const message = String(text || "").trim();
     if (!message || busy) return;
+    if (guideRef.current?.pending?.kind === "text") { setDraft(""); answerGuide(message, message); return; }
+    if (guideRef.current) { setDraft(""); setMessages((items) => [...items, { role: "user", content: message }, { role: "assistant", content: "Je suis en train de vous guider : répondez avec les boutons ci-dessus, ou cliquez sur « Arrêter » pour reprendre la main." }]); return; }
     const userMessage = { role: "user", content: message, scene };
     setMessages((items) => [...items, userMessage]); setDraft(""); setBusy(true); setError("");
     const slowTimer = setTimeout(() => setSlow(true), 6000);
     try {
       const data = await apiFetch("/assistant/site/chat", { method: "POST", body: JSON.stringify({ message, history: messages.slice(-20).map(({ role, content }) => ({ role, content })), context }) });
       setMessages((items) => [...items, { role: "assistant", content: data.answer, scene, confirmations: data.confirmations || [], actions: data.actions || [], results: data.results || [], suggestions: data.suggestions || [] }]);
+      setMessages((items) => [...items, { role: "assistant", content: data.answer, scene, confirmations: data.confirmations || [], actions: data.actions || [], results: data.results || [], suggestions: data.suggestions || [], videos: data.videos || [] }]);
       const autoActions = (data.actions || []).filter((action) => action.auto); // navigation explicite (« ouvre le planning », « rentre dans ce lot ») : exécutée aussitôt, sans second clic
       if (autoActions.length) { autoActions.forEach(runAction); announceArrival(autoActions.some((action) => action.name === "open_consultation"), autoActions.some((action) => action.arguments?.project_id && action.arguments?.destination !== "projects")); }
     } catch (reason) { setError(reason?.message || "L’assistant est indisponible."); }
@@ -223,6 +230,7 @@ export function SiteAssistant({ project, view, chapterId = null, onNavigate, onR
 
   // navigation directe : un module du projet, un autre projet, ou un lot du projet ouvert
   const runAction = (action) => {
+    if (action?.name === "start_guided") { startGuide(action.arguments?.tour); return; }
     if (action?.name === "download_project_export") {
       const { project_id: id, project_name: name = "Projet", format } = action.arguments || {};
       const operation = format === "cctp_pdf" ? downloadCctp(id, "pdf", name)
@@ -242,6 +250,52 @@ export function SiteAssistant({ project, view, chapterId = null, onNavigate, onR
     if (destination) onNavigate?.(destination, action.arguments.project_id || project?.id || null, action.arguments.section || null, action.arguments.focus || null);
   };
   const navigate = runAction;
+
+  // --- Mode guidé : l'Assistant manipule le site à la place de l'utilisateur, une question à la fois (voir guidedTours.js) ---
+  const startGuide = async (tourId) => {
+    const tour = TOURS[tourId];
+    if (!tour || guideRef.current) return;
+    const state = { stopped: false, pending: null };
+    guideRef.current = state; setGuiding(tour.title); setOpen(true);
+    const add = (entry) => setMessages((items) => [...items, { role: "assistant", guided: true, ...entry }]);
+    const io = {
+      say: (content) => { io.check(); add({ content }); },
+      ask: (content, { kind = "text", options = [], extras = [] } = {}) => { io.check(); const id = `g${Date.now()}${Math.random()}`; add({ content, guide: { id, kind, options, extras } });
+        return new Promise((resolve, reject) => { state.pending = { resolve, reject, kind, id }; }); },
+      check: () => { if (state.stopped) throw new Error("__guide_stopped__"); },
+      project: () => projectRef.current,
+      openLot: (lotId) => { if (!onOpenLot || !projectRef.current?.id) return false; setLastLot(String(lotId)); onOpenLot(String(lotId)); return true; },
+      // Ajoute des lots au projet ouvert (même effet que « Ajouter un lot »), puis recharge le projet affiché.
+      addLots: async (ids) => {
+        const current = projectRef.current;
+        if (!current?.id) throw new Error("aucun projet ouvert");
+        const full = await apiFetch(`/cctps/${current.id}`);
+        const selected = [...new Set([...(full.selected || []), ...ids])];
+        const sections = { ...(full.sections || {}) };
+        ids.forEach((id) => { if (!sections[id]) sections[id] = {}; });
+        await apiFetch(`/cctps/${current.id}`, { method: "PATCH", body: JSON.stringify({ selected, sections }) });
+        await onRefresh?.();
+        for (let i = 0; i < 50 && !(projectRef.current?.selected || []).length; i += 1) await new Promise((r) => setTimeout(r, 200));
+      },
+    };
+    try { await tour.run(io); }
+    catch (reason) { if (!state.stopped) add({ content: `Je n’ai pas pu terminer cette étape (${reason?.message || "erreur inconnue"}). Vous pouvez reprendre la main sur la page, ou me redemander de l’aide.` }); }
+    finally { guideRef.current = null; setGuiding(null); }
+  };
+  const answerGuide = (value, label) => {
+    const pending = guideRef.current?.pending;
+    if (!pending) return;
+    guideRef.current.pending = null;
+    setMessages((items) => [...items.map((item) => item.guide?.id === pending.id ? { ...item, guide: { ...item.guide, answered: true } } : item), { role: "user", content: label }]);
+    pending.resolve(value);
+  };
+  const stopGuide = () => {
+    const state = guideRef.current;
+    if (!state) return;
+    state.stopped = true;
+    state.pending?.reject(new Error("__guide_stopped__"));
+    setMessages((items) => [...items.map((item) => item.guide && !item.guide.answered ? { ...item, guide: { ...item.guide, answered: true } } : item), { role: "assistant", content: "Mode guidé arrêté : vous avez de nouveau la main. Ce qui a déjà été fait reste en place." }]);
+  };
 
   // AI-CHAT-AUTO-SCROLL-BOTTOM-01 : l'Assistant s'ouvre toujours sur le dernier échange ; on suit la conversation tant que l'utilisateur est en bas,
   // et on ne le force pas à redescendre s'il relit l'historique (bouton « Revenir au dernier message »).
@@ -289,6 +343,7 @@ export function SiteAssistant({ project, view, chapterId = null, onNavigate, onR
         </span>
       </div>
       <div className="site-assistant-thread" ref={threadRef} onScroll={onThreadScroll} data-assistant-thread>
+        {guiding && <div className="site-assistant-guiding" data-assistant-guiding role="status"><span><b>Calepin agit pour vous</b> · {guiding}</span><button type="button" onClick={stopGuide} data-assistant-guide-stop>Arrêter</button></div>}
         {!messages.length && <div className="site-assistant-empty"><span><Sparkles size={21}/></span><h3>Que souhaitez-vous accomplir ?</h3><p>Je peux expliquer une page, retrouver un projet, préparer un CCTP et proposer des actions. Rien n’est modifié sans votre confirmation.</p><div>{(skill?.starters || STARTERS_BY_VIEW[view] || STARTERS).map((item) => <button type="button" key={item} onClick={() => send(item)}>{item}</button>)}</div>{skill?.capabilities?.length ? <ul className="site-assistant-capabilities" data-site-assistant-capabilities aria-label="Ce que je sais faire sur cette page">{skill.capabilities.filter((item) => item.id !== "where" && item.id !== "help").map((item) => <li key={item.id}><button type="button" onClick={() => send(item.example)} title={`Exemple : ${item.example}`}>{item.label}</button></li>)}</ul> : null}</div>}
         {messages.map((item, messageIndex) => {
           const before = messages.slice(0, messageIndex).reverse().find((entry) => entry.scene)?.scene;
@@ -297,6 +352,8 @@ export function SiteAssistant({ project, view, chapterId = null, onNavigate, onR
           {changed && <div className="site-assistant-divider" data-site-assistant-divider><span>Vous êtes passé sur : {item.scene.page}{item.scene.project ? ` · ${item.scene.project}` : ""}</span></div>}
         <article className={item.role}>
           <div>{item.content}</div>
+          {item.guide && !item.guide.answered && <GuideAnswer guide={item.guide} onAnswer={answerGuide}/>}
+          {item.videos?.map((video) => <figure key={video.id} className="site-assistant-video" data-assistant-video={video.id}><video src={video.url} poster={video.poster} controls preload="metadata" playsInline/><figcaption>{video.title} · <a href={video.url} target="_blank" rel="noreferrer">ouvrir en grand</a></figcaption></figure>)}
           {item.results?.map((result, index) => result.result?.proposal ? <details key={index} className="site-assistant-proposal"><summary>Voir la proposition de CCTP <ChevronDown size={14}/></summary><pre>{result.result.proposal}</pre></details> : null)}
           {item.confirmations?.map((action, actionIndex) => <div key={`${action.name}-${actionIndex}`} className={`site-assistant-confirm ${action.done ? "done" : ""}`}><span><b>{action.label}</b><small>{action.warning || Object.entries(action.arguments || {}).filter(([key]) => !["content", "expected_hash"].includes(key)).map(([key, value]) => `${key} : ${Array.isArray(value) ? value.join(", ") : value}`).join(" · ")}</small>{action.preview?.changed && <details className="site-assistant-diff"><summary>Voir les modifications · +{action.preview.added} / −{action.preview.removed}</summary><div><section><b>Avant</b><pre>{action.preview.before || "(vide)"}</pre></section><section><b>Après</b><pre>{action.preview.after || "(vide)"}</pre></section></div></details>}</span><button type="button" disabled={busy || action.done} onClick={() => confirm(messageIndex, actionIndex, action.token, action)}>{action.done ? <><Check size={14}/> Appliqué</> : "Confirmer"}</button></div>)}
           {item.undoToken && <button type="button" className="site-assistant-undo" disabled={busy} onClick={() => undo(messageIndex, item.undoToken)}><RotateCcw size={14}/> Annuler la modification</button>}
@@ -314,4 +371,19 @@ export function SiteAssistant({ project, view, chapterId = null, onNavigate, onR
       <footer>Les modifications demandent toujours votre confirmation.</footer>
     </section>}
   </div>;
+}
+
+/** Réponse à une question du mode guidé : boutons de choix, sélection de fichiers, ou texte (zone de saisie habituelle). */
+function GuideAnswer({ guide, onAnswer }) {
+  const [files, setFiles] = useState([]);
+  const extras = guide.extras?.length ? <div className="site-assistant-guide-choices" data-assistant-guide-extras>{guide.extras.map((option) => <button type="button" key={option.value} data-guide-option={option.value} onClick={() => onAnswer(option.value, option.label)}>{option.label}</button>)}</div> : null;
+  if (guide.kind === "choice") return <div className="site-assistant-guide-choices" data-assistant-guide-choices>{guide.options.map((option) => <button type="button" key={option.value} data-guide-option={option.value} onClick={() => onAnswer(option.value, option.label)}>{option.label}</button>)}</div>;
+  if (guide.kind === "multi") return <div className="site-assistant-guide-files" data-assistant-guide-multi>
+    <div className="site-assistant-guide-multi">{guide.options.map((option) => <label key={option.value}><input type="checkbox" data-guide-check={option.value} checked={files.includes(option.value)} onChange={(event) => setFiles((items) => event.target.checked ? [...items, option.value] : items.filter((v) => v !== option.value))}/> {option.label}</label>)}</div>
+    <div className="site-assistant-guide-choices"><button type="button" disabled={!files.length} data-guide-multi-ok onClick={() => onAnswer(files, guide.options.filter((o) => files.includes(o.value)).map((o) => o.label).join(", "))}>Valider {files.length ? `(${files.length})` : ""}</button></div>{extras}</div>;
+  if (guide.kind === "files") return <div className="site-assistant-guide-files" data-assistant-guide-files>
+    <input type="file" multiple data-guide-file accept=".pdf,.doc,.docx,.xls,.xlsx,.xlsm,.csv,.txt,.png,.jpg,.jpeg,.webp" onChange={(event) => setFiles([...event.target.files])}/>
+    <div className="site-assistant-guide-choices"><button type="button" disabled={!files.length} data-guide-files-ok onClick={() => onAnswer(files, files.map((file) => file.name).join(", "))}>Importer {files.length ? `(${files.length})` : ""}</button>
+    <button type="button" data-guide-files-skip onClick={() => onAnswer([], "Sans document pour l’instant")}>Passer</button></div></div>;
+  return <><small className="site-assistant-guide-hint" data-assistant-guide-text>Écrivez votre réponse ci-dessous puis appuyez sur Entrée.</small>{extras}</>;
 }

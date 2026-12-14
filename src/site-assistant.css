@@ -82,3 +82,16 @@ body.assistant-docked-left .app { margin-left: var(--assistant-dock-w); min-widt
 .clause-modal .price-modal-row > label { min-width: 0; }
 .clause-modal .price-modal-row input, .clause-modal .price-modal-row select { width: 100%; min-width: 0; box-sizing: border-box; }
 .clause-modal .consult-hint { width: 100%; max-width: 100%; box-sizing: border-box; }
+.site-assistant-video { margin: 8px 0 0; border: 1px solid #e3e3e8; border-radius: 10px; overflow: hidden; background: #111; }
+.site-assistant-video video { display: block; width: 100%; max-height: 260px; background: #111; }
+.site-assistant-video figcaption { padding: 6px 10px; font-size: 12px; background: #fff; color: #333; }
+.site-assistant-guiding { position: sticky; top: 0; z-index: 3; display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; padding: 8px 12px; background: #fff7dc; border: 1px solid #f5b400; border-radius: 10px; font-size: 13px; }
+.site-assistant-guiding button { border: 1px solid #c98f00; background: #fff; border-radius: 8px; padding: 4px 10px; cursor: pointer; font-weight: 600; }
+.site-assistant-guide-choices { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.site-assistant-guide-choices button { border: 1px solid #1f5a46; background: #fff; color: #1f5a46; border-radius: 999px; padding: 6px 12px; cursor: pointer; font-weight: 600; }
+.site-assistant-guide-choices button:hover:not(:disabled) { background: #1f5a46; color: #fff; }
+.site-assistant-guide-choices button:disabled { opacity: .5; cursor: default; }
+.site-assistant-guide-files { margin-top: 8px; display: grid; gap: 6px; font-size: 13px; }
+.site-assistant-guide-hint { display: block; margin-top: 6px; color: #6b7a73; }
+.site-assistant-guide-multi { display: grid; gap: 4px; max-height: 220px; overflow: auto; padding: 6px 8px; border: 1px solid #dfe5df; border-radius: 8px; background: #fff; }
+.site-assistant-guide-multi label { display: flex; gap: 6px; align-items: center; cursor: pointer; }
