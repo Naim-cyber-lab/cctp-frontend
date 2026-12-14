@@ -25,16 +25,76 @@ export async function waitFor(find, { timeout = 20000, interval = 200 } = {}) {
 export const byText = (selector, pattern) => () =>
   [...document.querySelectorAll(selector)].find((el) => el.offsetParent !== null && pattern.test(el.innerText || el.textContent || ""));
 
-/** Entoure l'élément d'un cadre jaune le temps que l'utilisateur voie ce que l'Assistant touche. */
+/** Curseur de l'Assistant : une flèche qui se déplace toute seule vers ce qu'il va toucher, puis « clique » (effet waouh du mode guidé). */
+function guidedCursor() {
+  let cursor = document.querySelector("[data-guided-cursor]");
+  if (!cursor) {
+    cursor = document.createElement("div");
+    cursor.setAttribute("data-guided-cursor", "");
+    cursor.className = "calepin-guided-cursor";
+    cursor.innerHTML = '<svg width="34" height="40" viewBox="0 0 34 40" aria-hidden="true"><path d="M3 2 L3 32 L11 25 L17 38 L23 35 L17 22 L28 22 Z" fill="#0f2e25" stroke="#c9f25d" stroke-width="2.5" stroke-linejoin="round"/></svg><span>Calepin</span>';
+    Object.assign(cursor.style, { left: `${window.innerWidth - 120}px`, top: `${window.innerHeight - 120}px` });
+    document.body.appendChild(cursor);
+  }
+  return cursor;
+}
+export function removeGuidedCursor() { document.querySelectorAll("[data-guided-cursor], [data-guided-ripple], [data-guided-frame]").forEach((node) => node.remove()); }
+/** Cadre lumineux autour de tout l'écran + bandeau en haut : on voit clairement que c'est l'Assistant qui pilote le site. */
+export function showGuidedFrame(title, onStop) {
+  document.querySelector("[data-guided-frame]")?.remove();
+  const frame = document.createElement("div");
+  frame.setAttribute("data-guided-frame", "");
+  frame.className = "calepin-guided-frame";
+  const pill = document.createElement("div");
+  pill.className = "calepin-guided-pill";
+  pill.innerHTML = '<i></i><b>Calepin pilote le site</b>';
+  const label = document.createElement("span"); label.textContent = title || ""; pill.appendChild(label);
+  const stop = document.createElement("button");
+  stop.type = "button"; stop.textContent = "Reprendre la main"; stop.setAttribute("data-guided-frame-stop", "");
+  stop.addEventListener("click", () => onStop?.());
+  pill.appendChild(stop); frame.appendChild(pill);
+  document.body.appendChild(frame);
+}
+async function moveCursorTo(element) {
+  const cursor = guidedCursor();
+  const rect = element.getBoundingClientRect();
+  const x = Math.min(window.innerWidth - 40, Math.max(4, rect.left + Math.min(rect.width / 2, 60)));
+  const y = Math.min(window.innerHeight - 44, Math.max(4, rect.top + Math.min(rect.height / 2, 24)));
+  const from = cursor.getBoundingClientRect();
+  const distance = Math.hypot(from.left - x, from.top - y);
+  const duration = Math.round(Math.min(1100, Math.max(450, distance * 0.9)));   // plus c'est loin, plus le trajet est long, comme une vraie main
+  cursor.style.transition = `left ${duration}ms cubic-bezier(.45,.05,.25,1), top ${duration}ms cubic-bezier(.45,.05,.25,1)`;
+  cursor.style.left = `${x}px`; cursor.style.top = `${y}px`;
+  await sleep(duration + 80);
+}
+/** Le curseur appuie : il se tasse et une onde part du point de clic. */
+export async function press() {
+  const cursor = document.querySelector("[data-guided-cursor]");
+  if (!cursor) return;
+  const rect = cursor.getBoundingClientRect();
+  const ripple = document.createElement("div");
+  ripple.setAttribute("data-guided-ripple", "");
+  ripple.className = "calepin-guided-ripple";
+  Object.assign(ripple.style, { left: `${rect.left + 3}px`, top: `${rect.top + 2}px` });
+  document.body.appendChild(ripple);
+  cursor.classList.add("pressed");
+  await sleep(160);
+  cursor.classList.remove("pressed");
+  setTimeout(() => ripple.remove(), 700);
+  await sleep(120);
+}
+
+/** Amène le curseur de l'Assistant sur l'élément et l'entoure, le temps que l'utilisateur voie ce que l'Assistant touche. */
 export async function highlight(element, ms = 900) {
   if (!element) return;
   element.scrollIntoView({ block: "center", behavior: "smooth" });
   await sleep(350);
+  await moveCursorTo(element);
   const rect = element.getBoundingClientRect();
   const ring = document.createElement("div");
   ring.setAttribute("data-guided-ring", "");
   Object.assign(ring.style, { position: "fixed", left: `${rect.left - 6}px`, top: `${rect.top - 6}px`, width: `${rect.width + 12}px`, height: `${rect.height + 12}px`,
-    border: "4px solid #f5b400", borderRadius: "12px", zIndex: 2147483000, pointerEvents: "none", boxShadow: "0 0 0 6px rgba(245,180,0,.18)", transition: "opacity .3s" });
+    border: "4px solid #c9f25d", borderRadius: "12px", zIndex: 2147483000, pointerEvents: "none", boxShadow: "0 0 0 6px rgba(201,242,93,.25), 0 0 24px rgba(201,242,93,.6)", transition: "opacity .3s" });
   document.body.appendChild(ring);
   await sleep(ms);
   ring.style.opacity = "0";
@@ -43,6 +103,7 @@ export async function highlight(element, ms = 900) {
 
 export async function clickEl(element) {
   await highlight(element);
+  await press();
   element.click();
   await sleep(300);
 }
@@ -50,6 +111,7 @@ export async function clickEl(element) {
 /** Saisie visible dans un champ contrôlé par React, lettre par lettre. */
 export async function typeInto(element, value) {
   await highlight(element, 500);
+  await press();
   const proto = element.tagName === "TEXTAREA" ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
   const setter = Object.getOwnPropertyDescriptor(proto, "value").set;
   element.focus();
@@ -132,7 +194,7 @@ function readQuestion(q) {
   if (select) {
     if (select.value) return null; // déjà répondue
     return { title, kind: "choice", options: [...select.options].filter((o) => o.value).map((o) => ({ value: o.value, label: o.textContent.trim() })),
-      apply: async (value) => { await highlight(select, 500); Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value").set.call(select, value); select.dispatchEvent(new Event("change", { bubbles: true })); await sleep(400); } };
+      apply: async (value) => { await highlight(select, 500); await press(); Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value").set.call(select, value); select.dispatchEvent(new Event("change", { bubbles: true })); await sleep(400); } };
   }
   const chips = [...q.querySelectorAll("button")].filter((b) => visible(b) && b.innerText.trim() && !b.closest("[data-question-help]") && !b.hasAttribute("data-question-help"));
   if (q.classList.contains("pl-multi") || chips.length > 1) {
@@ -466,6 +528,7 @@ const rowUnit = (row) => { const sel = row.querySelector("[data-devis-unit]"); r
 
 async function fillNumber(input, value) {
   await highlight(input, 400);
+  await press();
   input.focus();
   Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(input, String(value));
   ["input", "change"].forEach((type) => input.dispatchEvent(new Event(type, { bubbles: true })));

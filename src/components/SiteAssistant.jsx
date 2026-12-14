@@ -2,7 +2,7 @@ import { Bot, Check, ChevronDown, ExternalLink, MapPin, Maximize2, Minus, PanelL
 import { useEffect, useMemo, useRef, useState } from "react";
 import { apiFetch, downloadCctp, downloadDpgf, downloadPlanning } from "../api/client";
 import "../site-assistant.css";
-import { TOURS } from "./guidedTours";
+import { TOURS, removeGuidedCursor, showGuidedFrame } from "./guidedTours";
 
 const STARTERS = [
   "Que puis-je faire sur cette page ?",
@@ -257,6 +257,7 @@ export function SiteAssistant({ project, view, chapterId = null, onNavigate, onR
     if (!tour || guideRef.current) return;
     const state = { stopped: false, pending: null };
     guideRef.current = state; setGuiding(tour.title); setOpen(true);
+    showGuidedFrame(tour.title, () => stopGuideRef.current?.());
     const add = (entry) => setMessages((items) => [...items, { role: "assistant", guided: true, ...entry }]);
     const io = {
       say: (content) => { io.check(); add({ content }); },
@@ -280,7 +281,7 @@ export function SiteAssistant({ project, view, chapterId = null, onNavigate, onR
     };
     try { await tour.run(io); }
     catch (reason) { if (!state.stopped) add({ content: `Je n’ai pas pu terminer cette étape (${reason?.message || "erreur inconnue"}). Vous pouvez reprendre la main sur la page, ou me redemander de l’aide.` }); }
-    finally { guideRef.current = null; setGuiding(null); }
+    finally { guideRef.current = null; setGuiding(null); removeGuidedCursor(); }
   };
   const answerGuide = (value, label) => {
     const pending = guideRef.current?.pending;
@@ -289,6 +290,7 @@ export function SiteAssistant({ project, view, chapterId = null, onNavigate, onR
     setMessages((items) => [...items.map((item) => item.guide?.id === pending.id ? { ...item, guide: { ...item.guide, answered: true } } : item), { role: "user", content: label }]);
     pending.resolve(value);
   };
+  const stopGuideRef = useRef(null);
   const stopGuide = () => {
     const state = guideRef.current;
     if (!state) return;
@@ -296,6 +298,8 @@ export function SiteAssistant({ project, view, chapterId = null, onNavigate, onR
     state.pending?.reject(new Error("__guide_stopped__"));
     setMessages((items) => [...items.map((item) => item.guide && !item.guide.answered ? { ...item, guide: { ...item.guide, answered: true } } : item), { role: "assistant", content: "Mode guidé arrêté : vous avez de nouveau la main. Ce qui a déjà été fait reste en place." }]);
   };
+
+  stopGuideRef.current = stopGuide;
 
   // AI-CHAT-AUTO-SCROLL-BOTTOM-01 : l'Assistant s'ouvre toujours sur le dernier échange ; on suit la conversation tant que l'utilisateur est en bas,
   // et on ne le force pas à redescendre s'il relit l'historique (bouton « Revenir au dernier message »).
