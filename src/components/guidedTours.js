@@ -331,6 +331,36 @@ async function launchConsultation(io) {
     }
   }
 
+  // 1 bis · Estimation MOE par lot (confidentielle) : préremplie depuis la DPGF, on ne demande que les lots vides.
+  await sleep(800);
+  const emptyEstimates = [...document.querySelectorAll("[data-consult-lot]")].filter((row) => { const input = row.querySelector("[data-consult-estimate]"); return input && !input.value; });
+  if (emptyEstimates.length) {
+    const go = await io.ask(`${emptyEstimates.length} lot${emptyEstimates.length > 1 ? "s n’ont" : " n’a"} pas d’estimation MOE. Elle sert à comparer les offres et reste confidentielle (jamais visible des entreprises). On la renseigne ?`, { kind: "choice", options: [{ value: "yes", label: "Oui" }, { value: "no", label: "Non, plus tard" }] });
+    if (go === "yes") {
+      for (const lotId of emptyEstimates.map((row) => row.getAttribute("data-consult-lot"))) {
+        io.check();
+        const row = document.querySelector(`[data-consult-lot="${lotId}"]`);
+        const input = row?.querySelector("[data-consult-estimate]");
+        if (!input) continue;
+        await highlight(row, 500);
+        const name = row.innerText.split("\n")[0].replace(/\s+/g, " ").trim() || lotId;
+        let value = null;
+        for (;;) {
+          const answer = await io.ask(`Estimation MOE du lot « ${name} » en € HT ?`, { kind: "text", extras: [{ value: SKIP, label: "Passer ce lot" }] });
+          if (answer === SKIP) break;
+          value = parseNumber(answer);
+          if (value != null && value >= 0) break;
+          io.say("Je n’ai pas compris ce montant : écrivez par exemple « 85000 ».");
+        }
+        if (value == null) continue;
+        input.focus();
+        await setNative(input, String(Math.round(value)), ["input"]);
+        input.blur();
+        await sleep(1200);
+      }
+    }
+  }
+
   // 2 · Entreprises
   await wizardStep(2);
   const select = await waitFor("[data-consult-add-company]");
@@ -360,7 +390,27 @@ async function launchConsultation(io) {
   }
   await sleep(800);
   const invited = document.querySelectorAll("[data-consult-company]").length;
-  io.say(invited ? `${invited} entreprise${invited > 1 ? "s" : ""} invitée${invited > 1 ? "s" : ""}. Par défaut, chacune est invitée sur tous les lots : vous pourrez ajuster lot par lot dans le tableau.` : "Aucune entreprise n’a pu être ajoutée : vous pourrez le faire dans l’étape « Entreprises ».");
+  io.say(invited ? `${invited} entreprise${invited > 1 ? "s" : ""} invitée${invited > 1 ? "s" : ""}. Par défaut, chacune est invitée sur tous les lots.` : "Aucune entreprise n’a pu être ajoutée : vous pourrez le faire dans l’étape « Entreprises ».");
+  // Lots invités par entreprise : seulement utile s'il y a plusieurs lots.
+  const lotIdsNow = [...new Set([...document.querySelectorAll("[data-consult-company] input[type=checkbox]")].map((box) => box.parentElement.innerText.trim()))];
+  if (invited && lotIdsNow.length > 1) {
+    const adjust = await io.ask("Chaque entreprise doit-elle répondre sur tous les lots ?", { kind: "choice", options: [{ value: "all", label: "Oui, tous les lots" }, { value: "adjust", label: "Non, je choisis par entreprise" }] });
+    if (adjust === "adjust") {
+      for (const companyId of [...document.querySelectorAll("[data-consult-company]")].map((row) => row.getAttribute("data-consult-company"))) {
+        io.check();
+        const row = document.querySelector(`[data-consult-company="${companyId}"]`);
+        if (!row) continue;
+        await highlight(row, 500);
+        const name = (row.querySelector("b")?.innerText || "cette entreprise").trim();
+        const boxes = [...row.querySelectorAll("input[type=checkbox]")];
+        const picked = await io.ask(`Sur quels lots « ${name} » est-elle invitée ?`, { kind: "multi", options: boxes.map((box) => ({ value: box.parentElement.innerText.trim(), label: `Lot ${box.parentElement.innerText.trim()}` })) });
+        for (const lotId of lotIdsNow) {
+          const box = [...document.querySelectorAll(`[data-consult-company="${companyId}"] input[type=checkbox]`)].find((b) => b.parentElement.innerText.trim() === lotId);
+          if (box && box.checked !== picked.includes(lotId)) { await clickEl(box); await sleep(900); }
+        }
+      }
+    }
+  }
 
   // 3 · Dossier
   await wizardStep(3);
@@ -472,7 +522,7 @@ async function dpgfAndPlanning(io) {
   const planTab = [...document.querySelectorAll('[data-project-section="planning"]')].find(visible);
   if (planTab) await clickEl(planTab);
   const generate = await waitFor("[data-planning-generate]", { timeout: 20000 }).catch(() => null);
-  if (!generate) { io.say("Un planning existe déjà pour ce projet : il est affiché. Vous pouvez ajuster les durées et dates directement dans le tableau."); return; }
+  if (!generate) { io.say("Un planning existe déjà pour ce projet : il est affiché."); await planningFollowUp(io); return; }
   const os = document.querySelector("[data-planning-os]");
   if (os) {
     const monday = new Date(); monday.setDate(monday.getDate() + ((8 - monday.getDay()) % 7 || 7));
@@ -491,7 +541,69 @@ async function dpgfAndPlanning(io) {
   const tasks = document.querySelectorAll("[data-planning-row]").length;
   const gantt = document.querySelector("[data-planning-gantt]");
   if (gantt) await highlight(gantt, 1500);
-  io.say(tasks ? `Le planning est généré : ${tasks} tâche${tasks > 1 ? "s" : ""}. Les durées manquantes sont signalées ; vous pouvez ajuster chaque durée ou date directement dans le tableau.` : "Le planning n’a pas pu être calculé : le message à l’écran indique ce qui manque (le plus souvent, des ouvrages ou des quantités).");
+  if (!tasks) { io.say("Le planning n’a pas pu être calculé : le message à l’écran indique ce qui manque (le plus souvent, des ouvrages ou des quantités)."); return; }
+  io.say(`Le planning est généré : ${tasks} tâche${tasks > 1 ? "s" : ""}.`);
+  await planningFollowUp(io);
+}
+
+// Après génération : durées « À renseigner » une par une, puis prérequis avant démarrage.
+const rowTitle = (row) => (row.querySelector(".pln-c-name b")?.innerText || "cette activité").trim();
+async function planningFollowUp(io) {
+  const missing = () => [...document.querySelectorAll("[data-planning-row]")].filter((row) => row.querySelector("[data-planning-to-fill]"));
+  const todo = missing();
+  if (todo.length) {
+    const go = await io.ask(`${todo.length} activité${todo.length > 1 ? "s n’ont" : " n’a"} pas encore de durée (« À renseigner »). On les renseigne maintenant ?`, { kind: "choice", options: [{ value: "yes", label: "Oui, une par une" }, { value: "no", label: "Non, plus tard" }] });
+    if (go === "yes") {
+      const ids = todo.map((row) => row.getAttribute("data-planning-row"));
+      for (const [i, id] of ids.entries()) {
+        io.check();
+        const row = document.querySelector(`[data-planning-row="${id}"]`);
+        const cell = row?.querySelector('[data-planning-cell="duration"]');
+        if (!row || !cell || !row.querySelector("[data-planning-to-fill]")) continue;
+        await highlight(row, 600);
+        let days = null;
+        for (;;) {
+          const answer = await io.ask(`(${i + 1}/${ids.length}) Combien de jours ouvrés pour « ${rowTitle(row)} » ?`, { kind: "text", extras: [{ value: SKIP, label: "Passer cette activité" }, { value: STOP, label: "Arrêter la saisie" }] });
+          if (answer === SKIP || answer === STOP) { days = answer; break; }
+          const value = parseNumber(answer);
+          if (value != null && value > 0) { days = Math.round(value); break; }
+          io.say("Je n’ai pas compris : écrivez un nombre de jours, par exemple « 5 ».");
+        }
+        if (days === STOP) break;
+        if (days === SKIP) continue;
+        await setNative(cell, String(days));
+        cell.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+        cell.blur?.();
+        await waitFor(() => { const r = document.querySelector(`[data-planning-row="${id}"]`); return r && !r.querySelector("[data-planning-to-fill]"); }, { timeout: 15000 }).catch(() => null);
+        await sleep(500);
+      }
+      const left = missing().length;
+      io.say(left ? `Il reste ${left} durée${left > 1 ? "s" : ""} à renseigner : le planning les signale toujours.` : "Toutes les durées sont renseignées : le planning est recalculé.");
+    }
+  }
+  const holdpoints = () => [...document.querySelectorAll("[data-planning-holdpoint]")].filter((h) => h.getAttribute("data-status") !== "RESOLVED");
+  const open = holdpoints();
+  if (open.length) {
+    const go = await io.ask(`Le planning signale ${open.length} prérequis avant démarrage (conditions qui dépendent d’un autre lot ou d’un tiers). On les passe en revue ?`, { kind: "choice", options: [{ value: "yes", label: "Oui, un par un" }, { value: "no", label: "Non, plus tard" }] });
+    if (go === "yes") {
+      for (const id of open.map((h) => h.getAttribute("data-planning-holdpoint"))) {
+        io.check();
+        const item = document.querySelector(`[data-planning-holdpoint="${id}"]`);
+        if (!item || item.getAttribute("data-status") === "RESOLVED") continue;
+        await highlight(item, 600);
+        const label = (item.querySelector("b")?.innerText || "Prérequis").trim();
+        const before = (item.querySelector("small b")?.innerText || "").trim();
+        const answer = await io.ask(`« ${label} »${before ? ` (avant « ${before} »)` : ""} : ce prérequis est-il déjà satisfait ?`, { kind: "choice", options: [{ value: "yes", label: "Oui, c’est satisfait" }, { value: SKIP, label: "Pas encore" }, { value: STOP, label: "Arrêter la revue" }] });
+        if (answer === STOP) break;
+        if (answer !== "yes") continue;
+        await clickEl(item.querySelector("[data-planning-holdpoint-toggle]"));
+        await waitFor(() => document.querySelector(`[data-planning-holdpoint="${id}"]`)?.getAttribute("data-status") === "RESOLVED", { timeout: 15000 }).catch(() => null);
+      }
+      const left = holdpoints().length;
+      io.say(left ? `${left} prérequis reste${left > 1 ? "nt" : ""} à confirmer : les dates concernées restent provisoires.` : "Tous les prérequis sont confirmés.");
+    }
+  }
+  io.say("Vous pouvez toujours ajuster chaque durée ou date directement dans le tableau du planning.");
 }
 
 // --- Faisabilité : cadrage question par question, points à traiter, estimation, notice -------------------
@@ -519,6 +631,71 @@ async function askNumberField(io, input, question) {
     if (value != null && value >= 0) { await fillNumber(input, value); return value; }
     io.say("Je n’ai pas compris ce nombre : écrivez par exemple « 850 ».");
   }
+}
+
+// Estimation : crée le scénario puis passe les postes un par un (quantité, prix proposé ou saisi, exclusion).
+const rowOf = (cid) => document.querySelector(`tr[data-canon-component="${cid}"]`);
+async function editNumber(button, inputSelector, value) {
+  await clickEl(button);
+  const input = await waitFor(inputSelector, { timeout: 5000 });
+  input.focus();
+  await setNative(input, String(value), ["input"]);
+  input.blur();
+  await sleep(900);
+}
+async function estimateScenario(io) {
+  let shell = document.querySelector("[data-canon-no-scenario] [data-canon-create-shell]");
+  if (shell) {
+    const go = await io.ask("L’estimation par postes se fait dans un « scénario » : Calepin propose les postes de travaux à partir du cadrage. Je crée le scénario ?", { kind: "choice", options: [{ value: "yes", label: "Oui, créer le scénario" }, { value: "no", label: "Non, plus tard" }] });
+    if (go !== "yes") return;
+    await clickEl(shell);
+    await waitFor("[data-canon-components]", { timeout: 20000 });
+    await sleep(1500);
+  }
+  const ids = [...document.querySelectorAll("tr[data-canon-component]")].filter((tr) => tr.getAttribute("data-applicability") !== "USER_EXCLUDED" && tr.getAttribute("data-feas-state") !== "PRICED").map((tr) => tr.getAttribute("data-canon-component"));
+  if (!ids.length) { if (document.querySelector("[data-canon-components]")) io.say("Le scénario ne contient aucun poste à chiffrer pour l’instant."); return; }
+  const go = await io.ask(`Le scénario contient ${ids.length} poste${ids.length > 1 ? "s" : ""} à chiffrer. On les passe en revue un par un ?`, { kind: "choice", options: [{ value: "yes", label: "Oui, poste par poste" }, { value: "no", label: "Non, plus tard" }] });
+  if (go !== "yes") return;
+  for (const [i, cid] of ids.entries()) {
+    io.check();
+    let tr = rowOf(cid);
+    if (!tr) continue;
+    await highlight(tr, 600);
+    const label = (tr.querySelector("td b")?.innerText || "ce poste").trim();
+    const qtyButton = tr.querySelector("[data-feas-qty-text]");
+    if (qtyButton && /À renseigner/.test(qtyButton.innerText) && !qtyButton.disabled) {
+      const answer = await io.ask(`(${i + 1}/${ids.length}) « ${label} » : quelle quantité ?`, { kind: "text", extras: [{ value: SKIP, label: "Je ne sais pas encore" }, { value: STOP, label: "Arrêter la revue" }] });
+      if (answer === STOP) break;
+      const value = answer === SKIP ? null : parseNumber(answer);
+      if (value != null) await editNumber(qtyButton, "[data-feas-qty]", value);
+      tr = rowOf(cid);
+    }
+    const suggestion = tr.querySelector("[data-feas-suggestion]")?.innerText.trim();
+    const canExclude = !!tr.querySelector("[data-feas-exclude]");
+    const options = [...(suggestion ? [{ value: "use", label: `Utiliser le prix proposé (${suggestion})` }] : []), { value: "price", label: "Saisir mon prix unitaire" },
+      ...(canExclude ? [{ value: "exclude", label: "Exclure ce poste" }] : []), { value: SKIP, label: "Passer" }, { value: STOP, label: "Arrêter la revue" }];
+    const choice = await io.ask(`(${i + 1}/${ids.length}) « ${label} » : quel prix retenir ?`, { kind: "choice", options });
+    if (choice === STOP) break;
+    tr = rowOf(cid);
+    if (choice === "use") { await clickEl(tr.querySelector("[data-feas-use-suggestion]")); await sleep(1200); }
+    else if (choice === "price") {
+      let value = null;
+      while (value == null) {
+        const answer = await io.ask(`Prix unitaire de « ${label} » en € HT ?`, { kind: "text", extras: [{ value: SKIP, label: "Finalement, passer" }] });
+        if (answer === SKIP) break;
+        value = parseNumber(answer);
+        if (value == null) io.say("Je n’ai pas compris ce montant : écrivez par exemple « 45 ».");
+      }
+      if (value != null) await editNumber(rowOf(cid).querySelector("[data-feas-price-text]"), "[data-feas-unit-price]", value);
+    } else if (choice === "exclude") {
+      const menu = tr.querySelector("[data-feas-menu]"); if (menu) menu.open = true;
+      await clickEl(tr.querySelector("[data-feas-exclude]")); await sleep(1200);
+    }
+    const confirm = rowOf(cid)?.querySelector("[data-feas-accept]");
+    if (confirm && (choice === "use" || choice === "price")) { const menu = rowOf(cid).querySelector("[data-feas-menu]"); if (menu) menu.open = true; await clickEl(confirm); await sleep(1000); }
+  }
+  const total = document.querySelector("[data-feas-total-central], [data-feas-total-partial]")?.innerText.trim();
+  io.say(total ? `Estimation actuelle du scénario : ${total} HT${document.querySelector("[data-feas-total-partial]") ? " (partielle : certains postes restent à chiffrer)" : ""}.` : "Les postes sans prix restent « À chiffrer » : vous pourrez les compléter plus tard.");
 }
 
 async function feasibility(io) {
@@ -570,6 +747,34 @@ async function feasibility(io) {
       }
       return picked;
     },
+    async () => {
+      // Surfaces liées aux travaux cochés (toiture, façades, extérieurs) : demandées seulement si ces travaux sont prévus.
+      const yes = (key) => /^Oui$/i.test(q(`[data-canon-intervention="${key}"]`)?.selectedOptions?.[0]?.textContent.trim() || "");
+      const areas = [["ROOF", "roof_area_m2", "Surface de toiture concernée : combien de m² ?"], ["FACADE", "facade_area_m2", "Surface de façades concernée : combien de m² ?"],
+        ["EXTERNAL_WORKS", "external_works_area_m2", "Surface des aménagements extérieurs : combien de m² ?"], ["VRD", "external_works_area_m2", "Surface des aménagements extérieurs (VRD) : combien de m² ?"]];
+      for (const [work, key, question] of areas) {
+        if (!yes(work)) continue;
+        if ((await askNumberField(io, q(`[data-canon-area="${key}"]`), question)) === STOP) return STOP;
+      }
+      return null;
+    },
+    async () => {
+      const lift = [...document.querySelectorAll("select")].find((el) => visible(el) && /Ascenseur existant/i.test(fieldLabel(el)));
+      return askSelect(io, lift, "Y a-t-il un ascenseur existant ?");
+    },
+    async () => askNumberField(io, q('[data-canon-complement="buildings"]'), "Combien de bâtiments sont concernés ?"),
+    async () => {
+      const date = [...document.querySelectorAll('input[type="date"]')].find((el) => visible(el) && /Échéance/i.test(fieldLabel(el)));
+      if (!date || date.value) return null;
+      await highlight(date, 500);
+      for (;;) {
+        const answer = await io.ask("Avez-vous une échéance souhaitée de livraison ? Écrivez la date, par exemple « 30/06/2028 ».", { kind: "text", extras: [{ value: SKIP, label: "Pas d’échéance connue" }, { value: STOP, label: "Terminer le cadrage" }] });
+        if (answer === SKIP || answer === STOP) return answer;
+        const parsed = parseFrenchDate(answer);
+        if (parsed) { await setNative(date, `${parsed.getFullYear()}-${pad(parsed.getMonth() + 1)}-${pad(parsed.getDate())}`); return parsed; }
+        io.say("Je n’ai pas compris cette date : écrivez-la sous la forme « 30/06/2028 ».");
+      }
+    },
   ];
   for (const step of steps) { io.check(); if ((await step()) === STOP) break; }
   await sleep(1500);
@@ -598,6 +803,7 @@ async function feasibility(io) {
   // 3 · Estimation
   await clickEl(await waitFor('[data-feasibility-tab="estimation"], [data-feasibility-tab="estimate"]').catch(() => buttonText(/Estimation/)()));
   await sleep(1500);
+  await estimateScenario(io);
   const ratio = byText("summary", /Repère global/)();
   if (ratio && !ratio.parentElement.open) { await clickEl(ratio); await sleep(500); }
   const amount = document.querySelector("[data-global-estimate-amount]");
