@@ -32,7 +32,7 @@ export function DiscussionPanel({ open, onClose, user, realtime, projects, onImp
   // COLLAB : un clic sur 💬 d'un objet (DPGF, Planning…) ouvre ce panneau directement sur son fil
   const [threadTarget, setThreadTarget] = useState(null);
   const [threadsOf, setThreadsOf] = useState({});
-  useEffect(() => { const show = (event) => { setThreadTarget(event.detail); setTab("projects"); }; window.addEventListener("calepin:open-thread", show); return () => window.removeEventListener("calepin:open-thread", show); }, []);
+  useEffect(() => { const show = (event) => { setThreadTarget({ ...event.detail, fromProject: true }); setTab("projects"); }; window.addEventListener("calepin:open-thread", show); return () => window.removeEventListener("calepin:open-thread", show); }, []);
   const [discussions, setDiscussions] = useState([]); // projets AYANT des échanges (réponse du serveur : un projet silencieux n'apparaît jamais)
   const [loaded, setLoaded] = useState(false);
   const [mounted, setMounted] = useState(false);
@@ -57,7 +57,7 @@ export function DiscussionPanel({ open, onClose, user, realtime, projects, onImp
   if (!mounted) return null;
   return <aside className="side-panel side-panel-rail" data-discussion-panel hidden={!open} role="dialog" aria-label="Discussion">
     <header><h2><MessageCircle size={15} style={{ verticalAlign: "-2px" }} /> Discussions</h2><button type="button" onClick={onClose} aria-label="Fermer" data-panel-close><X size={18} /></button></header>
-    <nav className="tasks-page-tabs" style={{ margin: "10px 18px 0" }} aria-label="Discussions">
+    <nav className="disc-tabs" aria-label="Discussions">
       <button type="button" className={tab === "conversations" ? "active" : ""} data-discussion-tab="conversations" onClick={() => setTab("conversations")}>Conversations</button>
       <button type="button" className={tab === "projects" ? "active" : ""} data-discussion-tab="projects" onClick={() => setTab("projects")}>Projets</button>
     </nav>

@@ -1,7 +1,9 @@
-import { Bot, Check, ChevronDown, ExternalLink, MapPin, Maximize2, Minus, PanelLeft, PanelRight, RotateCcw, Send, Sparkles, Trash2, X } from "lucide-react";
+import { claimOverlay, onOverlayExclusive, setOverlay } from "../overlays";
+import { Bot, Check, ChevronDown, ExternalLink, MapPin, Maximize2, MoreHorizontal, PanelLeft, PanelRight, RotateCcw, Send, Sparkles, Trash2, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { apiFetch, downloadCctp, downloadDpgf, downloadPlanning } from "../api/client";
 import "../site-assistant.css";
+import { setDockSlot, useDockState } from "../assistantDock";
 import { TOURS, removeGuidedCursor, showGuidedFrame } from "./guidedTours";
 
 const STARTERS = [
@@ -28,11 +30,11 @@ const sceneOf = (view, project, chapterId) => ({ page: PAGE_NAMES[view] || "Cale
 const sceneKey = (scene) => `${scene.page}|${scene.project || ""}`;
 
 const PLACEMENT_KEY = "calepin.assistant.placement";
-const PLACEMENTS = ["right", "left", "floating", "expanded"];
+const PLACEMENTS = ["overlay", "right", "left", "floating", "expanded"];   // 1009 : « overlay » (volet posé au-dessus de la page, sans la redimensionner) est le mode par défaut
 const WIDTH_KEY = "calepin.assistant.width";
 const clampWidth = (value) => Math.round(Math.min(Math.max(value, 320), Math.min(600, window.innerWidth * 0.5)));
 function readWidth() { try { const v = Number(window.localStorage.getItem(WIDTH_KEY)); return v ? clampWidth(v) : 390; } catch { return 390; } }
-function readPlacement() { try { const v = window.localStorage.getItem(PLACEMENT_KEY); return PLACEMENTS.includes(v) ? v : "right"; } catch { return "right"; } }
+function readPlacement() { try { const v = window.localStorage.getItem(PLACEMENT_KEY); return PLACEMENTS.includes(v) ? v : "overlay"; } catch { return "overlay"; } }
 function writePlacement(value) { try { window.localStorage.setItem(PLACEMENT_KEY, value); } catch { /* stockage indisponible : préférence non mémorisée */ } }
 
 /** AI-PANEL-UX-01 (évitement de collision) : à utiliser pour « Voir la modification » / « Voir la source » : l'élément est centré à l'écran, et la fenêtre détachée de l'Assistant se déplace s'il le recouvre. */
@@ -44,9 +46,26 @@ export function revealAssistantTarget(element) {
 
 export function SiteAssistant({ project, view, chapterId = null, onNavigate, onRefresh, onRemoveLot, onOpenLot, onOpenConsultation }) {
   const [open, setOpen] = useState(false);
+  // Un seul assistant : le questionnaire et la rédaction du lot s'y affichent en onglets (voir assistantDock.js)
+  const [tab, setTab] = useState("chat");
+  const dock = useDockState();
+  const slotRefs = useRef({});
+  const slotRef = (id) => (slotRefs.current[id] ||= (node) => setDockSlot(id, node));   // identité stable : sinon le registre boucle
+  useEffect(() => {
+    const onOpen = (event) => { setOpen(true); if (event.detail?.tab) setTab(event.detail.tab); };
+    window.addEventListener("calepin:assistant-open", onOpen);
+    return () => window.removeEventListener("calepin:assistant-open", onOpen);
+  }, []);
+  // 1024 : changer de page (Planning → CCTP, etc.) referme l'Assistant ; la conversation et le contexte courant sont conservés, il s'ouvre seulement à la demande de l'utilisateur
+  const lastView = useRef(view);
   const guideRef = useRef(null);
   const projectRef = useRef(project); projectRef.current = project; // mode guidé en cours : { stopped, pending: { resolve, reject, kind, id } }
   const [guiding, setGuiding] = useState(null);
+  useEffect(() => { if (lastView.current !== view) { lastView.current = view; if (!guideRef.current) setOpen(false); } }, [view]);
+  // 1025 : un seul overlay à la fois sur mobile (menu, Discussion, « À faire » et Assistant s’excluent) ; le bouton flottant se masque tant qu’un overlay est ouvert
+  useEffect(() => { setOverlay("assistant", open); if (open) claimOverlay("assistant"); return () => setOverlay("assistant", false); }, [open]);
+  useEffect(() => onOverlayExclusive("assistant", () => setOpen(false)), []);
+  useEffect(() => { if (tab !== "chat" && !dock.tabs.some((item) => item.id === tab)) setTab("chat"); }, [dock.tabs, tab]);
   // AI-PANEL-UX-01 : placement de l'Assistant — ancré à droite (par défaut), ancré à gauche, détaché (flottant), réduit. La conversation et le contexte ne sont jamais réinitialisés.
   const [placement, setPlacement] = useState(() => readPlacement());
   useEffect(() => { writePlacement(placement); }, [placement]);
@@ -126,7 +145,16 @@ export function SiteAssistant({ project, view, chapterId = null, onNavigate, onR
   const [selectedControl, setSelectedControl] = useState(null);
   useEffect(() => { const handler = (event) => { const id = String(event.detail?.buttonId || ""); if (id) { setSelectedControl({ button_id: id }); setOpen(true); } }; window.addEventListener("calepin:explain-control", handler); return () => window.removeEventListener("calepin:explain-control", handler); }, []);
   useEffect(() => { setSelectedControl(null); }, [view, messages.length]);
-  const context = useMemo(() => ({ selected_control: selectedControl, page: view, project_id: project?.id || null, project_name: project?.name || null, selected_lots: project?.selected || [], lot_id: chapterId || null, focus_lot_id: lastLot || chapterId || null, question_id: activeQuestion, library_section: librarySection, writing_block_id: writingBlock, inline_entity: inlineEntity }), [selectedControl, inlineEntity, view, project?.id, project?.name, project?.selected, chapterId, lastLot, activeQuestion, librarySection, writingBlock]);
+  // AI-03 : l'élément que l'utilisateur regarde (activité du Planning, ligne DPGF…) et l'onglet courant. Les pages publient « calepin:selected-entity » / « calepin:selected-tab » ; le crayon (« calepin:inline-personalize ») vaut sélection.
+  const [currentEntity, setCurrentEntity] = useState(null), [selectedTab, setSelectedTab] = useState(null);
+  useEffect(() => { setCurrentEntity(null); setSelectedTab(null); }, [view, project?.id]);
+  useEffect(() => {
+    const entity = (event) => { const d = event.detail || {}; if (d.entityType && (d.entityId || d.label)) setCurrentEntity({ type: d.entityType, id: d.entityId || null, label: d.label || null }); };
+    const tab = (event) => setSelectedTab(event.detail?.tab ? String(event.detail.tab) : null);
+    window.addEventListener("calepin:selected-entity", entity); window.addEventListener("calepin:inline-personalize", entity); window.addEventListener("calepin:selected-tab", tab);
+    return () => { window.removeEventListener("calepin:selected-entity", entity); window.removeEventListener("calepin:inline-personalize", entity); window.removeEventListener("calepin:selected-tab", tab); };
+  }, []);
+  const context = useMemo(() => ({ current_route: typeof window !== "undefined" ? window.location.pathname : null, selected_tab: selectedTab, current_entity: currentEntity, selected_control: selectedControl, page: view, project_id: project?.id || null, project_name: project?.name || null, selected_lots: project?.selected || [], lot_id: chapterId || null, focus_lot_id: lastLot || chapterId || null, question_id: activeQuestion, library_section: librarySection, writing_block_id: writingBlock, inline_entity: inlineEntity }), [selectedTab, currentEntity, selectedControl, inlineEntity, view, project?.id, project?.name, project?.selected, chapterId, lastLot, activeQuestion, librarySection, writingBlock]);
 
   useEffect(() => {
     if (!open) return undefined;
@@ -177,7 +205,6 @@ export function SiteAssistant({ project, view, chapterId = null, onNavigate, onR
     const slowTimer = setTimeout(() => setSlow(true), 6000);
     try {
       const data = await apiFetch("/assistant/site/chat", { method: "POST", body: JSON.stringify({ message, history: messages.slice(-20).map(({ role, content }) => ({ role, content })), context }) });
-      setMessages((items) => [...items, { role: "assistant", content: data.answer, scene, confirmations: data.confirmations || [], actions: data.actions || [], results: data.results || [], suggestions: data.suggestions || [] }]);
       setMessages((items) => [...items, { role: "assistant", content: data.answer, scene, confirmations: data.confirmations || [], actions: data.actions || [], results: data.results || [], suggestions: data.suggestions || [], videos: data.videos || [] }]);
       const autoActions = (data.actions || []).filter((action) => action.auto); // navigation explicite (« ouvre le planning », « rentre dans ce lot ») : exécutée aussitôt, sans second clic
       if (autoActions.length) { autoActions.forEach(runAction); announceArrival(autoActions.some((action) => action.name === "open_consultation"), autoActions.some((action) => action.arguments?.project_id && action.arguments?.destination !== "projects")); }
@@ -332,13 +359,13 @@ export function SiteAssistant({ project, view, chapterId = null, onNavigate, onR
     if (nearBottom) setShowJump(false);
   };
 
-  return <div className={`site-assistant ${open ? "open" : ""} placement-${open ? placement : "right"}`} data-site-assistant data-assistant-placement={placement} style={open && placement === "floating" && floatPos ? { left: floatPos.left, top: floatPos.top, right: "auto", bottom: "auto" } : undefined}>
+  return <div className={`site-assistant ${open ? "open" : ""} placement-${open ? placement : "overlay"}`} data-site-assistant data-assistant-placement={placement} style={open && placement === "floating" && floatPos ? { left: floatPos.left, top: floatPos.top, right: "auto", bottom: "auto" } : undefined}>
     {!open && <button type="button" className="site-assistant-launch" onClick={() => setOpen(true)} aria-label="Ouvrir l’Assistant Calepin" title="Assistant Calepin"><Sparkles size={22}/><span>Assistant Calepin</span></button>}
     {open && <section className="site-assistant-panel" aria-label="Assistant Calepin">
       {(placement === "right" || placement === "left") && <div className="site-assistant-resize" role="separator" aria-orientation="vertical" aria-label="Largeur de l’Assistant" aria-valuenow={width} tabIndex={0} data-assistant-resize onPointerDown={startResize} onPointerMove={moveResize} onPointerUp={endResize} onPointerCancel={endResize} onKeyDown={(e) => { if (e.key === "ArrowLeft") setWidth(clampWidth(width + (placement === "left" ? 16 : -16))); if (e.key === "ArrowRight") setWidth(clampWidth(width + (placement === "left" ? -16 : 16))); }} />}
-      <header onPointerDown={startDrag} onPointerMove={moveDrag} onPointerUp={endDrag} onPointerCancel={endDrag}><span className="site-assistant-brand"><Bot size={19}/><span><b>Assistant Calepin</b><small>Guide et actions dans toute l’application</small></span></span><span className="site-assistant-header-actions"><button type="button" onClick={clearHistory} disabled={busy || !messages.length} aria-label="Effacer cette conversation" title="Effacer cette conversation"><Trash2 size={16}/></button><button type="button" onClick={() => setPlacement("left")} disabled={placement === "left"} aria-label="Ancrer à gauche" title="Ancrer à gauche" data-assistant-place="left"><PanelLeft size={16}/></button><button type="button" onClick={() => setPlacement("right")} disabled={placement === "right"} aria-label="Ancrer à droite" title="Ancrer à droite" data-assistant-place="right"><PanelRight size={16}/></button><button type="button" onClick={() => setPlacement("floating")} disabled={placement === "floating"} aria-label="Détacher la fenêtre" title="Détacher" data-assistant-place="floating"><PanelRight size={15} style={{ transform: "rotate(90deg)" }}/></button><button type="button" onClick={() => setPlacement(placement === "expanded" ? "floating" : "expanded")} aria-label={placement === "expanded" ? "Réduire la taille" : "Agrandir"} title={placement === "expanded" ? "Taille normale" : "Agrandir"} data-assistant-expand><Maximize2 size={15}/></button><button type="button" className="site-assistant-mobile-back" onClick={() => setOpen(false)} aria-label="Retour au projet" data-assistant-back>Retour au projet</button><button type="button" onClick={() => setOpen(false)} aria-label="Réduire" title="Réduire (la conversation est conservée)" data-assistant-collapse><Minus size={16}/></button><button type="button" onClick={() => setOpen(false)} aria-label="Fermer"><X size={18}/></button></span></header>
+      <header onPointerDown={startDrag} onPointerMove={moveDrag} onPointerUp={endDrag} onPointerCancel={endDrag}><span className="site-assistant-brand"><Bot size={19}/><span><b>Assistant Calepin</b><small>Guide et actions dans toute l’application</small></span></span><span className="site-assistant-header-actions"><button type="button" onClick={() => setPlacement(placement === "expanded" ? "overlay" : "expanded")} aria-label={placement === "expanded" ? "Réduire la taille" : "Agrandir"} title={placement === "expanded" ? "Taille normale" : "Agrandir"} data-assistant-expand><Maximize2 size={15}/></button><details className="site-assistant-more" data-assistant-more><summary aria-label="Plus d’options" title="Plus d’options"><MoreHorizontal size={17}/></summary><div className="site-assistant-more-menu"><button type="button" onClick={clearHistory} disabled={busy || !messages.length} data-assistant-clear><Trash2 size={14}/> Effacer cette conversation</button><button type="button" onClick={() => setPlacement("overlay")} disabled={placement === "overlay"} data-assistant-place="overlay"><PanelRight size={14}/> Au-dessus de la page</button><button type="button" onClick={() => setPlacement("right")} disabled={placement === "right"} data-assistant-place="right"><PanelRight size={14}/> Ancrer à droite (réduit la page)</button><button type="button" onClick={() => setPlacement("left")} disabled={placement === "left"} data-assistant-place="left"><PanelLeft size={14}/> Ancrer à gauche</button><button type="button" onClick={() => setPlacement("floating")} disabled={placement === "floating"} data-assistant-place="floating"><PanelRight size={14} style={{ transform: "rotate(90deg)" }}/> Détacher la fenêtre</button></div></details><button type="button" className="site-assistant-mobile-back" onClick={() => setOpen(false)} aria-label="Retour au projet" data-assistant-back>Retour au projet</button><button type="button" onClick={() => setOpen(false)} aria-label="Fermer" title="Fermer (la conversation est conservée)" data-assistant-collapse><X size={18}/></button></span></header>
       <div className="site-assistant-context" data-site-assistant-context key={sceneKey(scene)} role="status" aria-live="polite">
-        <MapPin size={14}/><span className="site-assistant-context-title">Contexte pris en compte</span>
+        <MapPin size={14}/><span className="site-assistant-context-title">Contexte</span>
         <span className="site-assistant-context-chips">
           <b data-ctx-page>{scene.page}</b>
           {scene.project && <span data-ctx-project>Projet « {scene.project} »</span>}
@@ -346,6 +373,12 @@ export function SiteAssistant({ project, view, chapterId = null, onNavigate, onR
           {scene.lot && <span data-ctx-lot>Lot {String(scene.lot).replace("LOT-", "")} ouvert</span>}
         </span>
       </div>
+      {dock.tabs.length > 0 && <nav className="site-assistant-tabs" role="tablist" aria-label="Sections de l’Assistant Calepin" data-assistant-tabs>
+        <button type="button" role="tab" aria-selected={tab === "chat"} className={tab === "chat" ? "active" : ""} data-assistant-tab="chat" onClick={() => setTab("chat")}>Conversation</button>
+        {dock.tabs.map((item) => <button key={item.id} type="button" role="tab" aria-selected={tab === item.id} className={tab === item.id ? "active" : ""} data-assistant-tab={item.id} onClick={() => setTab(item.id)}>{item.label}</button>)}
+      </nav>}
+      {["questionnaire", "redaction"].map((id) => <div key={id} ref={slotRef(id)} data-assistant-slot={id} className={`site-assistant-slot ${id === "redaction" ? "assistant-layout assistant-workspace layout-work assistant-docked" : ""}`} hidden={tab !== id || !dock.tabs.some((item) => item.id === id)} />)}
+      <div className="site-assistant-chat" style={{ display: tab === "chat" || !dock.tabs.some((item) => item.id === tab) ? "contents" : "none" }}>
       <div className="site-assistant-thread" ref={threadRef} onScroll={onThreadScroll} data-assistant-thread>
         {guiding && <div className="site-assistant-guiding" data-assistant-guiding role="status"><span><b>Calepin agit pour vous</b> · {guiding}</span><button type="button" onClick={stopGuide} data-assistant-guide-stop>Arrêter</button></div>}
         {!messages.length && <div className="site-assistant-empty"><span><Sparkles size={21}/></span><h3>Que souhaitez-vous accomplir ?</h3><p>Je peux expliquer une page, retrouver un projet, préparer un CCTP et proposer des actions. Rien n’est modifié sans votre confirmation.</p><div>{(skill?.starters || STARTERS_BY_VIEW[view] || STARTERS).map((item) => <button type="button" key={item} onClick={() => send(item)}>{item}</button>)}</div>{skill?.capabilities?.length ? <ul className="site-assistant-capabilities" data-site-assistant-capabilities aria-label="Ce que je sais faire sur cette page">{skill.capabilities.filter((item) => item.id !== "where" && item.id !== "help").map((item) => <li key={item.id}><button type="button" onClick={() => send(item.example)} title={`Exemple : ${item.example}`}>{item.label}</button></li>)}</ul> : null}</div>}
@@ -373,6 +406,7 @@ export function SiteAssistant({ project, view, chapterId = null, onNavigate, onR
       {error && <div className="site-assistant-error" role="alert">{error}</div>}
       <form onSubmit={(event) => { event.preventDefault(); send(); }}><textarea value={draft} onChange={(event) => setDraft(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); send(); } }} rows={2} placeholder="Demandez une aide ou une action…"/><button type="submit" disabled={!draft.trim() || busy} aria-label="Envoyer"><Send size={17}/></button></form>
       <footer>Les modifications demandent toujours votre confirmation.</footer>
+      </div>
     </section>}
   </div>;
 }

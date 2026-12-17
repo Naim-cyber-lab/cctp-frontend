@@ -1,3 +1,4 @@
+import { FeasibilityInputs } from "../components/FeasibilityInputs";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { UseDocuments } from "../components/UseDocuments";
 import { CompletionFilter } from "../components/CompletionFilter";
@@ -292,6 +293,7 @@ export function PlanningPage({ project, onNavigate }) {
   if (error && !plan && !empty) return <PlanningShell project={project} onNavigate={onNavigate}><div className="pln-state err" role="alert" data-planning-error>{error} <button type="button" className="secondary" data-planning-retry onClick={load}>Réessayer</button></div></PlanningShell>;
   if (plan === null && !empty) return <PlanningShell project={project} onNavigate={onNavigate}><div className="route-loader" data-planning-loading><span className="route-loader-spinner" /> Chargement du planning…</div></PlanningShell>;
   if (empty) return <PlanningShell project={project} onNavigate={onNavigate}>
+    <FeasibilityInputs projectId={project.id} destination="planning" />
     <section className="pln-empty" data-planning-empty>
       <CalendarRange size={28} />
       <h2>Aucun planning pour ce projet</h2>
@@ -547,7 +549,7 @@ function GanttRow({ threads, onDelete = () => {}, onSaveTemplate, row, number, g
       <span className="pln-c-num" data-planning-number>{number}</span>
       <span className="pln-c-name"><span className="pln-name-line"><span className="pln-drag" data-planning-drag-handle role="button" tabIndex={0} aria-label={`Déplacer ${row.label}`} title="Glisser pour réordonner (Alt + ↑ / ↓ au clavier)" onClick={(e) => e.stopPropagation()} onPointerDown={onDragStart}
           onKeyDown={(e) => { if (e.altKey && e.key === "ArrowUp") { e.preventDefault(); onReorder("up"); } if (e.altKey && e.key === "ArrowDown") { e.preventDefault(); onReorder("down"); } }}>⋮⋮</span><b title={row.label}>{row.label}</b>
-          <button type="button" className="link-button pln-details-btn" data-planning-details-open aria-label={`Détails de ${row.label}`} onPointerDown={(e) => e.stopPropagation()} onClick={(e) => { e.stopPropagation(); onOpenDetails(); }}>Détails</button><InlinePersonalizationTrigger onOpen={() => window.dispatchEvent(new CustomEvent("calepin:inline-personalize", { detail: { entityType: "planning_task", entityId: row.task_id } }))} />
+          <button type="button" className="link-button pln-details-btn" data-planning-details-open aria-label={`Détails de ${row.label}`} onPointerDown={(e) => e.stopPropagation()} onClick={(e) => { e.stopPropagation(); window.dispatchEvent(new CustomEvent("calepin:selected-entity", { detail: { entityType: "planning_task", entityId: row.task_id, label: row.label } })); onOpenDetails(); }}>Détails</button><InlinePersonalizationTrigger onOpen={() => window.dispatchEvent(new CustomEvent("calepin:inline-personalize", { detail: { entityType: "planning_task", entityId: row.task_id, label: row.label } }))} />
           {threads && <ThreadButton projectId={threads.projectId} summary={threads.summary} module="PLANNING" entityType="TASK" entityId={String(row.task_id)} label={row.label} />}
           <button type="button" className="link-button pln-delete-btn" data-planning-delete aria-label={`Supprimer ${row.label}`} title="Supprimer cette activité du planning" onPointerDown={(e) => e.stopPropagation()} onClick={(e) => { e.stopPropagation(); onDelete(); }}>🗑</button></span>
         {row.to_reconsider && <small data-planning-reconsider>à reconsidérer (ligne source retirée)</small>}

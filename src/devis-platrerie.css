@@ -178,3 +178,10 @@ td.act button{flex:none}
 .price-origin .price-detail-toggle { border: 0; background: transparent; cursor: pointer; font-size: 13px; padding: 0 4px; color: #2f6b57; text-decoration: none; }
 .devis-table td.price .price-detail { position: absolute; z-index: 30; right: 0; top: 100%; width: min(340px, 90vw); background: #fff; border: 1px solid var(--line, #d9e3dd); border-radius: 12px; box-shadow: 0 12px 34px rgba(20, 44, 36, .22); padding: 12px 14px; text-align: left; display: grid; gap: 6px; white-space: normal; }
 .devis-table td.price { position: relative; }
+
+/* 994 : colonne Actions réelle — les icônes restent dans la cellule (plus de débordement), tableau défilable si l'écran est étroit */
+.devis-table .c-act{width:196px}
+.devis-table{min-width:1260px}
+.devis-table td.act{white-space:normal;padding-right:12px}
+.devis-table .row-actions{display:flex;align-items:center;justify-content:flex-end;gap:2px;flex-shrink:0}
+.devis-table td.act .row-actions>button,.devis-table td.act .row-actions .thread-btn{box-sizing:border-box;width:32px;height:32px;min-width:32px;padding:0;display:inline-flex;align-items:center;justify-content:center;flex-shrink:0;border-radius:8px}

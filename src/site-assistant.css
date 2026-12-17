@@ -82,9 +82,25 @@ body.assistant-docked-left .app { margin-left: var(--assistant-dock-w); min-widt
 .clause-modal .price-modal-row > label { min-width: 0; }
 .clause-modal .price-modal-row input, .clause-modal .price-modal-row select { width: 100%; min-width: 0; box-sizing: border-box; }
 .clause-modal .consult-hint { width: 100%; max-width: 100%; box-sizing: border-box; }
+
+/* 1009 : l'Assistant s'ouvre PAR-DESSUS la page (volet 460 px), sans redimensionner le questionnaire */
+.site-assistant.placement-overlay.open { position: fixed; top: 70px; bottom: 0; right: 0; left: auto; width: min(460px, 100vw); z-index: 1200; }
+.site-assistant.placement-overlay.open .site-assistant-panel { width: 100%; height: 100%; border-radius: 14px 0 0 0; box-shadow: -10px 0 30px rgba(15, 35, 28, .2); }
+@media (max-width: 899px) { .site-assistant.placement-overlay.open { top: 0; left: 0; right: 0; width: auto; } .site-assistant.placement-overlay.open .site-assistant-panel { border-radius: 0; } }
+.site-assistant-more { position: relative; display: inline-block; }
+.site-assistant-more > summary { list-style: none; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px; border-radius: 8px; }
+.site-assistant-more > summary::-webkit-details-marker { display: none; }
+.site-assistant-more > summary:hover, .site-assistant-more[open] > summary { background: #eef3ef; }
+.site-assistant-more-menu { position: absolute; right: 0; top: 36px; z-index: 5; min-width: 250px; display: grid; gap: 2px; padding: 6px; background: #fff; border: 1px solid #d8e0da; border-radius: 12px; box-shadow: 0 10px 28px rgba(15, 35, 28, .18); }
+.site-assistant-more-menu button { display: flex; align-items: center; gap: 8px; width: 100%; padding: 9px 10px; text-align: left; border: 0; border-radius: 8px; background: transparent; font: inherit; font-size: 13px; cursor: pointer; }
+.site-assistant-more-menu button:hover:not(:disabled) { background: #f1f6f2; }
+.site-assistant-more-menu button:disabled { opacity: .5; cursor: default; }
+.site-assistant-context-title { font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: #6b7a72; }
+
 .site-assistant-video { margin: 8px 0 0; border: 1px solid #e3e3e8; border-radius: 10px; overflow: hidden; background: #111; }
 .site-assistant-video video { display: block; width: 100%; max-height: 260px; background: #111; }
 .site-assistant-video figcaption { padding: 6px 10px; font-size: 12px; background: #fff; color: #333; }
+
 .site-assistant-guiding { position: sticky; top: 0; z-index: 3; display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; padding: 8px 12px; background: #0f2e25; color: #fff; border: 1px solid #c9f25d; border-radius: 10px; font-size: 13px; }
 .site-assistant-guiding b { color: #c9f25d; }
 .site-assistant-guiding button { border: 0; background: #c9f25d; color: #0f2e25; border-radius: 8px; padding: 4px 10px; cursor: pointer; font-weight: 600; }
@@ -96,6 +112,7 @@ body.assistant-docked-left .app { margin-left: var(--assistant-dock-w); min-widt
 .site-assistant-guide-hint { display: block; margin-top: 6px; color: #6b7a73; }
 .site-assistant-guide-multi { display: grid; gap: 4px; max-height: 220px; overflow: auto; padding: 6px 8px; border: 1px solid #dfe5df; border-radius: 8px; background: #fff; }
 .site-assistant-guide-multi label { display: flex; gap: 6px; align-items: center; cursor: pointer; }
+
 /* Mode guidé : l'Assistant pilote le site — cadre lumineux, bandeau, curseur qui se déplace et clique tout seul */
 .calepin-guided-frame { position: fixed; inset: 0; z-index: 2147482990; pointer-events: none; border: 5px solid #c9f25d; box-shadow: inset 0 0 40px rgba(201,242,93,.45); animation: calepin-guided-glow 2.2s ease-in-out infinite; }
 @keyframes calepin-guided-glow { 50% { box-shadow: inset 0 0 70px rgba(201,242,93,.75); border-color: #b4e03a; } }

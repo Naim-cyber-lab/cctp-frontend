@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+﻿import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { useDockTab } from "../assistantDock";
 import { GenerationReport, MissingDataPrompt, reportMessage } from "../components/MissingDataPrompt";
 import {
   AlignCenter,
@@ -135,6 +136,9 @@ const answerBody = (content) => {
   const rest = lines.slice(start).join("\n").trim();
   return rest || String(content || "").trim();
 };
+
+/** Affiche son contenu dans l'emplacement de l'Assistant Calepin s'il y en a un, sinon à sa place normale dans la page. */
+function DockedPortal({ slot, offscreen, children }) { return slot ? createPortal(children, slot) : offscreen ? <div hidden data-assistant-offscreen>{children}</div> : children; }
 
 export function AssistantPage({
   projectId,
@@ -1341,6 +1345,29 @@ export function AssistantPage({
     window.addEventListener("calepin:cctp-insert", onInsert);
     return () => window.removeEventListener("calepin:cctp-insert", onInsert);
   }, []);
+  // 1028 : « Voir dans le CCTP » depuis l'impact métier d'une question → on quitte le questionnaire (après l'avoir enregistré) et on montre le passage.
+  const cctpGotoRef = useRef(null);
+  cctpGotoRef.current = async (text) => {
+    if (reviewing) {
+      try { await onSave(sectionPayload(generated, editedHtml), { stay: true }); } catch { /* le questionnaire reste en mémoire */ }
+      setReviewing(false);
+    }
+    const wanted = String(text || "").replace(/\s+/g, " ").trim().toLowerCase().slice(0, 70);
+    let tries = 0;
+    const look = () => {
+      const root = previewRef.current;
+      const node = root && [...root.querySelectorAll("p, li, h2, h3, h4")].find((el) => el.innerText.replace(/\s+/g, " ").trim().toLowerCase().includes(wanted));
+      if (node) { node.scrollIntoView({ behavior: "smooth", block: "center" }); node.setAttribute("data-cctp-goto-hit", ""); node.style.transition = "background-color .6s"; node.style.backgroundColor = "#fff3c4"; setTimeout(() => { node.style.backgroundColor = ""; }, 2500); return; }
+      if (++tries < 20) { setTimeout(look, 150); return; }
+      setNotice("Ce passage n’apparaît pas encore dans le CCTP enregistré : régénérez le lot pour l’y voir.");
+    };
+    setTimeout(look, 100);
+  };
+  useEffect(() => {
+    const onGoto = (event) => cctpGotoRef.current?.(event.detail?.text);
+    window.addEventListener("calepin:cctp-goto", onGoto);
+    return () => window.removeEventListener("calepin:cctp-goto", onGoto);
+  }, []);
   // quitter l'éditeur pour la bibliothèque : on enregistre d'abord ce qui est en cours (rien ne se perd)
   const openLibraryFlushed = async (section) => {
     if (previewRef.current) await persistSilently(previewRef.current.innerText?.trim() || generated, previewRef.current.innerHTML || editedHtml);
@@ -1636,6 +1663,23 @@ export function AssistantPage({
   });
   activeTraceRef.current = activeTrace;
   const emptyStart = !generated && !loading && !retouchMode && !manualWriting;
+  // Un seul assistant : la rédaction du lot est l'onglet « Rédaction » de l'Assistant Calepin (hors écran de démarrage, qui reste au centre de la page)
+  const dockSlot = useDockTab("redaction", "Rédaction", !emptyStart);
+  const dockActive = !emptyStart;
+  // 1024 : l'Assistant ne s'ouvre jamais tout seul à l'arrivée dans l'éditeur ; l'onglet « Rédaction » est disponible dès que l'utilisateur l'ouvre.
+  // fermer puis rouvrir l'Assistant : la conversation de rédaction retrouve sa position de lecture
+  const savedThreadScroll = useRef(0);
+  useEffect(() => {
+    const onScroll = (event) => { if (event.target?.matches?.("[data-ai-thread]")) savedThreadScroll.current = event.target.scrollTop; };
+    document.addEventListener("scroll", onScroll, true);
+    return () => document.removeEventListener("scroll", onScroll, true);
+  }, []);
+  useEffect(() => {
+    if (!dockSlot) return undefined;
+    const restore = () => { const node = document.querySelector("[data-ai-thread]"); if (node && savedThreadScroll.current > 0) node.scrollTop = savedThreadScroll.current; };
+    const timers = [setTimeout(restore, 30), setTimeout(restore, 200)];
+    return () => timers.forEach(clearTimeout);
+  }, [dockSlot]);
   // Le fil reste calé sur le dernier message SEULEMENT si l'utilisateur est en bas : s'il relit un ancien message, on ne lui arrache pas le scroll (« ↓ Nouvelle réponse »)
   useEffect(() => {
     const node = threadRef.current;
@@ -1795,9 +1839,9 @@ export function AssistantPage({
   }
   return (
     <main className="assistant-page">
-      <section style={assistantWidth && !emptyStart ? { "--assistant-width": `${assistantWidth}px` } : undefined} className={`assistant-layout assistant-workspace layout-work ${emptyStart && !freeTextChosen ? "start-choosing" : ""} ${assistantHidden && !emptyStart ? "assistant-collapsed" : ""}`}>
-        {assistantHidden && !emptyStart && <button type="button" className="assistant-reopen" data-assistant-open onClick={() => changeAssistantHidden(false)}><Bot size={15} /> Assistant</button>}
-        <section ref={workbenchRef} className={`ai-workbench ${retouchMode && !emptyStart ? "is-retouch" : ""}`}>
+      <section style={assistantWidth && !emptyStart ? { "--assistant-width": `${assistantWidth}px` } : undefined} className={`assistant-layout assistant-workspace layout-work ${emptyStart && !freeTextChosen ? "start-choosing" : ""} ${(assistantHidden || dockActive) && !emptyStart ? "assistant-collapsed" : ""}`}>
+        {assistantHidden && !dockActive && !emptyStart && <button type="button" className="assistant-reopen" data-assistant-open onClick={() => changeAssistantHidden(false)}><Bot size={15} /> Assistant</button>}
+        <DockedPortal slot={dockActive ? dockSlot : null} offscreen={dockActive}><section ref={workbenchRef} className={`ai-workbench ${retouchMode && !emptyStart ? "is-retouch" : ""}`}>
           {retouchMode && !emptyStart && <div className="ai-resizer" role="separator" aria-orientation="vertical" aria-label="Ajuster la largeur de l’assistant" data-ai-resizer onPointerDown={startResize} />}
           <div className="ai-workbench-head">
             <span>
@@ -1806,7 +1850,7 @@ export function AssistantPage({
             <div>
               {!retouchMode && <small>ASSISTANT DE RÉDACTION</small>}
               <div className="assistant-identity">
-                <b>IA spécialisée</b>{retouchMode && <span className="assistant-chapter" data-assistant-chapter>{chapter.title}</span>}{!retouchMode && <b> · {chapter.title}</b>}
+                <b>Assistant Calepin</b>{retouchMode && <span className="assistant-chapter" data-assistant-chapter>{chapter.title}</span>}{!retouchMode && <b> · {chapter.title}</b>}
                 {/* « Prêt » et « Proposition prête » n'apprennent rien à l'utilisateur : seuls les états de travail ou d'attente sont affichés */}
                 {agentStatus.tone !== "idle" && agentStatus.tone !== "ready" && (
                   <span className={`agent-status ${agentStatus.tone}`}>
@@ -2028,7 +2072,7 @@ export function AssistantPage({
               </div>
             </div>
           )}
-        </section>
+        </section></DockedPortal>
         <section className={`chapter-preview-panel ${modifying ? "is-modifying" : ""}`}>
           <header>
             <div>
@@ -2384,3 +2428,6 @@ export function AssistantPage({
     </main>
   );
 }
+
+
+

@@ -1,0 +1,106 @@
+﻿/* Finition « premium » : couche chargée en dernier. Aucune couleur de marque modifiée ; profondeur, focus, transitions, typographie et correction de défauts d'alignement. */
+:root{
+  --pm-shadow-sm:0 1px 2px rgba(27,47,41,.05),0 1px 1px rgba(27,47,41,.03);
+  --pm-shadow-md:0 4px 14px rgba(27,47,41,.07),0 1px 3px rgba(27,47,41,.05);
+  --pm-shadow-lg:0 18px 44px rgba(27,47,41,.13),0 4px 12px rgba(27,47,41,.06);
+  --pm-ring:0 0 0 3px rgba(49,95,81,.22);
+  --pm-ease:cubic-bezier(.2,.7,.2,1);
+}
+html{-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale;text-rendering:optimizeLegibility;scroll-behavior:smooth}
+body{font-feature-settings:"cv11","ss01";letter-spacing:-.003em}
+::selection{background:rgba(217,240,109,.65);color:#1b2f29}
+h1,h2,h3{text-wrap:balance}
+p{text-wrap:pretty}
+table,.devis-table,[class*="total"],[class*="amount"],[class*="price"]{font-variant-numeric:tabular-nums}
+
+/* Focus clavier visible et élégant */
+:where(button,a,input,select,textarea,[tabindex]):focus-visible{outline:none;box-shadow:var(--pm-ring);border-radius:inherit}
+
+/* Transitions douces sur les éléments interactifs */
+button,a,input,select,textarea{transition:background-color .16s var(--pm-ease),border-color .16s var(--pm-ease),box-shadow .16s var(--pm-ease),color .16s var(--pm-ease),transform .16s var(--pm-ease)}
+button:not(:disabled):active{transform:translateY(.5px)}
+button:disabled{cursor:not-allowed}
+
+/* Champs de formulaire */
+input:not([type=checkbox]):not([type=radio]):not([type=range]),select,textarea{border-color:#d6dbd3}
+input:not([type=checkbox]):not([type=radio]):hover,select:hover,textarea:hover{border-color:#b9c2bb}
+input:not([type=checkbox]):not([type=radio]):focus,select:focus,textarea:focus{border-color:#315f51;box-shadow:var(--pm-ring)}
+
+/* Cartes et panneaux : relief discret, survol subtil */
+.dz-catalog-detail,.dz-catalog-list button,.pack-empty{box-shadow:var(--pm-shadow-sm)}
+.dz-catalog-list button:hover{box-shadow:var(--pm-shadow-md);border-color:#b9c9bf}
+.topbar{box-shadow:0 1px 0 rgba(27,47,41,.04),0 6px 18px -12px rgba(27,47,41,.18);backdrop-filter:saturate(1.4) blur(10px)}
+
+/* Boutons principaux : dégradé sobre et ombre */
+button.primary,.primary-button,.btn-primary{box-shadow:0 1px 2px rgba(27,47,41,.25),inset 0 1px 0 rgba(255,255,255,.08)}
+button.primary:not(:disabled):hover,.primary-button:not(:disabled):hover,.btn-primary:not(:disabled):hover{box-shadow:0 6px 16px -4px rgba(27,47,41,.35);transform:translateY(-1px)}
+
+/* Correction : boutons « gi-btn » avec texte calé en haut */
+.gi-btn{display:inline-flex;align-items:center;justify-content:center;min-height:38px;line-height:1.2}
+
+
+/* Barres de défilement discrètes */
+*{scrollbar-width:thin;scrollbar-color:#c4ccc5 transparent}
+::-webkit-scrollbar{width:10px;height:10px}
+::-webkit-scrollbar-thumb{background:#c4ccc5;border-radius:999px;border:3px solid transparent;background-clip:content-box}
+::-webkit-scrollbar-thumb:hover{background:#a9b4ac;background-clip:content-box;border:3px solid transparent}
+
+/* Mouvement réduit */
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{transition-duration:.01ms!important;animation-duration:.01ms!important;scroll-behavior:auto!important}}
+
+/* Le bouton flottant de l'assistant ne masque plus la colonne Actions du DPGF */
+.devis-table-wrap{box-sizing:border-box}
+.devis-table th:last-child,.devis-table td:last-child{padding-right:84px}
+
+/* Mobile : l'en-tête ne doit pas élargir la page */
+@media (max-width:600px){
+  .topbar{padding:0 12px;gap:8px;grid-template-columns:auto minmax(0,1fr)}
+  .topbar .logo strong{display:none}
+  .topbar{overflow:hidden}
+  .account-area{gap:4px;justify-self:end;min-width:0;max-width:calc(100vw - 72px);overflow-x:auto;scrollbar-width:none}
+  .account-area::-webkit-scrollbar{display:none}
+  .account-area>*{flex:0 0 auto}
+  .account-area .topbar-function{padding:0 8px;min-width:36px}
+  .workspace-switcher-button{padding:0 8px}
+  .workspace-switcher-button b,.workspace-switcher-button small{max-width:58px;overflow:hidden;text-overflow:ellipsis}
+}
+
+/* Un seul assistant : onglets et emplacements de l'Assistant Calepin */
+.site-assistant-tabs{display:flex;gap:4px;padding:6px 12px;border-bottom:1px solid #e5e8ec;background:#fff}
+.site-assistant-tabs button{border:0;background:transparent;padding:6px 12px;border-radius:999px;font-weight:600;font-size:13px;color:#5f6b76}
+.site-assistant-tabs button.active{background:#1b2f29;color:#fff}
+.site-assistant-slot{flex:1 1 auto;min-height:0;overflow:auto}
+.site-assistant-slot[hidden]{display:none}
+.assistant-docked{display:block;padding:0;grid-template-columns:1fr}
+.assistant-docked .ai-workbench{width:100%;max-width:none;position:static;border:0;box-shadow:none}
+.assistant-docked .assistant-collapse,.assistant-docked .ai-resizer{display:none}
+.site-assistant-panel{display:flex!important;flex-direction:column;grid-template-rows:none!important}
+.site-assistant-panel>*{flex:0 0 auto}
+.site-assistant-panel>.site-assistant-thread,.site-assistant-panel>.site-assistant-chat>.site-assistant-thread,.site-assistant-panel>.site-assistant-slot{flex:1 1 auto;min-height:0;overflow-y:auto}
+.assistant-docked .ai-workbench{min-height:0;height:auto}
+@media (min-width:900px){.site-assistant-panel .site-assistant-mobile-back{display:none!important}}
+.site-assistant-brand b{white-space:nowrap}
+.site-assistant-brand small{display:none}
+.site-assistant-slot.assistant-docked{display:flex;flex-direction:column;overflow:hidden}
+.site-assistant-slot.assistant-docked[hidden]{display:none}
+.assistant-docked .ai-workbench{flex:1 1 auto;min-height:0;height:100%}
+.assistant-docked .ai-workbench-head>span:first-child,.assistant-docked .assistant-identity>b:first-child{display:none}
+.assistant-docked .assistant-subtitle{padding:10px 14px 0}
+
+
+/* Le chat est enveloppe dans .site-assistant-chat : on reprend les regles du formulaire et du pied de page. */
+.site-assistant-panel>.site-assistant-chat>form{margin:0 14px 10px;display:flex;gap:8px;align-items:flex-end;border:1px solid #ced9d2;background:#fff;border-radius:15px;padding:8px}
+.site-assistant-panel>.site-assistant-chat>footer{text-align:center;color:#77837d;font-size:11px;padding:0 12px 10px}
+.site-assistant-panel>.site-assistant-chat>.site-assistant-error{margin:0 14px 8px}
+
+/* DZ-03D : livrables */
+.dz-deliv{margin-top:18px;border-top:1px solid #dde5df;padding-top:14px;display:grid;gap:10px}.dz-deliv-options{display:flex;flex-wrap:wrap;gap:12px}.dz-deliv-options label{display:grid;gap:3px;font-size:12px}.dz-deliv-tabs{display:flex;flex-wrap:wrap;gap:6px}.dz-deliv-tabs button{padding:5px 12px;border-radius:999px;border:1px solid #cfd9d4;background:#fff}.dz-deliv-tabs button.active{background:#17372e;color:#fff;border-color:#17372e}.dz-deliv-block{border-left:3px solid #cfe3d7;padding:4px 10px;margin:6px 0}.dz-deliv-block[data-status=TO_CONFIRM]{border-color:#e0b84a}.dz-deliv-table{width:100%;border-collapse:collapse}.dz-deliv-table th,.dz-deliv-table td{padding:6px 8px;border-bottom:1px solid #e6ece8;text-align:left}.dz-deliv-issues{margin:0;padding-left:18px;font-size:13px}
+
+/* 1018 : « Pourquoi cette proposition ? » sous une suggestion métier de Calepin */
+.pl-prov-why{margin-top:4px;font-size:12.5px;color:#5d6b64}.pl-prov-why summary{cursor:pointer;color:#17372e;font-weight:600}.pl-prov-why p{margin:6px 0 0;line-height:1.45}
+
+/* 1030 — question ciblée depuis Documents, provenance documentaire */
+.pl-focus-flash { outline: 3px solid #f2b705; outline-offset: 4px; border-radius: 8px; background: #fff8dc; transition: background .6s; }
+.pl-prov-ingestion { display: flex; justify-content: space-between; gap: 8px; font-size: 12.5px; color: #35514a; }
+.pl-prov-ingestion summary { cursor: pointer; }
+.pl-prov-detail { margin: 4px 0 0 16px; padding: 0; color: #4b5d57; }

@@ -1,7 +1,8 @@
-import { HelpOnboarding } from "./components/HelpOnboarding";
+﻿import { HelpOnboarding } from "./components/HelpOnboarding";
 import { apiFetch, getPlanningAvailability } from "./api/client";
 import { ArrowLeft, BookOpenCheck, FileText } from "lucide-react";
 import { MyTasksProvider } from "./hooks/useMyTasks";
+import { claimOverlay, onOverlayExclusive, setOverlay } from "./overlays";
 import { listenNotificationClicks, syncPush } from "./utils/push";
 import { prefetchPreview } from "./utils/prefetch";
 import { markOpened } from "./utils/recentProjects";
@@ -27,6 +28,9 @@ import { renumberSection } from "./utils/chapterNumbering";
 import { useCctpPresence } from "./hooks/useCctpPresence";
 import { CctpAccessPanel } from "./components/CctpAccessPanel";
 import { ProjectNav } from "./components/ProjectNav";
+import { PackEngineNote, PackShellPanel } from "./components/PackShell";
+import { activeTab, productPack } from "./productPacks";
+import { useCountryContext } from "./hooks/useCountryContext";
 import { SiteAssistant } from "./components/SiteAssistant";
 import { CommandPalette } from "./components/CommandPalette";
 
@@ -163,6 +167,10 @@ function AuthenticatedApp({ user, onLogout }) {
   const [teamIntent, setTeamIntent] = useState(null); // conversation à ouvrir dans le panneau Discussion (clic sur une mention)
   const [tasksOpen, setTasksOpen] = useState(false);
   const [discussionOpen, setDiscussionOpen] = useState(false);
+  useEffect(() => { setOverlay('discussion', discussionOpen); if (discussionOpen) claimOverlay('discussion'); return () => setOverlay('discussion', false); }, [discussionOpen]);   // 1025 : un seul overlay à la fois sur mobile
+  useEffect(() => { setOverlay('tasks', tasksOpen); if (tasksOpen) claimOverlay('tasks'); return () => setOverlay('tasks', false); }, [tasksOpen]);
+  useEffect(() => onOverlayExclusive('discussion', () => setDiscussionOpen(false)), []);
+  useEffect(() => onOverlayExclusive('tasks', () => setTasksOpen(false)), []);
   // Un clic en dehors des panneaux « Tâches » / « Discussion » les ferme (pas seulement la croix) ; les boutons de l'en-tête, les fenêtres ouvertes depuis un panneau et le dock vocal sont ignorés.
   useEffect(() => {
     if (!tasksOpen && !discussionOpen) return undefined;
@@ -178,6 +186,15 @@ function AuthenticatedApp({ user, onLogout }) {
   const navigateProjectRef = useRef(null);
   useEffect(() => { navigateProjectRef.current = navigateProject; });
   useEffect(() => { const open = () => navigateProjectRef.current?.("feasibility"); window.addEventListener("calepin:open-general-info", open); return () => window.removeEventListener("calepin:open-general-info", open); }, []);
+  // 1035 §10 : « Voir l'information dans Documents » depuis une réponse de questionnaire (traçabilité réponse → fait)
+  useEffect(() => {
+    const open = (e) => {
+      const id = e.detail?.factId; navigateProjectRef.current?.("documents");
+      if (!id) return; let tries = 0;
+      const t = setInterval(() => { const el = document.querySelector(`[data-fact="${id}"]`); if (el) { clearInterval(t); el.scrollIntoView({ block: "center" }); el.classList.add("ef-flash"); setTimeout(() => el.classList.remove("ef-flash"), 2500); } else if (++tries > 40) clearInterval(t); }, 250);
+    };
+    window.addEventListener("calepin:open-fact", open); return () => window.removeEventListener("calepin:open-fact", open);
+  }, []);
   useEffect(() => { const open = () => setDiscussionOpen(true); window.addEventListener("cctp:open-discussion", open); return () => window.removeEventListener("cctp:open-discussion", open); }, []);
   const [cctpSection, setCctpSection] = useState("documents"); // CCTP : « Documents » | « Bibliothèque agence »
   const [settingsSection, setSettingsSection] = useState({ id: "account", nonce: 0 });
@@ -222,7 +239,11 @@ function AuthenticatedApp({ user, onLogout }) {
   const [view, setView] = useState(directView === "cctp" ? "projects" : directView);
   const [workspaceTab, setWorkspaceTab] = useState(directView);
   // Planning V1 (plâtrerie) : onglet visible seulement si le module est activé pour ce compte (feature flag serveur) ; en cas d'erreur il reste masqué, jamais bloquant
-  const [planningEnabled, setPlanningEnabled] = useState(false);
+  const [planningEnabledBase, setPlanningEnabled] = useState(false);
+  const countryContext = useCountryContext();
+  const pack = productPack(countryContext.country);   // DZ-02 : PACK_FR | PACK_DZ selon le pays de l agence
+  const planningEnabled = planningEnabledBase || Boolean(pack.planningAlwaysEnabled);
+  const [packTabs, setPackTabs] = useState({});
   const [docsStart, setDocsStart] = useState(null); // « Nouveau projet › À partir de documents » : documents d'abord, puis module choisi
   useEffect(() => { if (!user?.isVerified) { setPlanningEnabled(false); return undefined; } let alive = true; getPlanningAvailability().then((data) => { if (alive) setPlanningEnabled(!!data?.enabled); }).catch(() => { if (alive) setPlanningEnabled(false); }); return () => { alive = false; }; }, [user?.id, user?.isVerified]);
   const [projectScope, setProjectScope] = useState(false); // vrai tant que l'on navigue DANS un projet (onglets du projet) ; faux dans les vues globales
@@ -247,6 +268,41 @@ function AuthenticatedApp({ user, onLogout }) {
   // La liste ne renvoie que des résumés (sans chapitres ni page de garde) : tant que le CCTP complet n'est pas
   // arrivé, aucun éditeur ne doit s'ouvrir, sous peine d'afficher une page vide puis de l'enregistrer.
   const projectReady = Boolean(project) && !project.summaryOnly;
+  const [captureProjectId, setCaptureProjectId] = useState(null);
+  const [captureTarget, setCaptureTarget] = useState(null);
+  const captureMode = projectReady && captureProjectId === project.id;
+  useEffect(() => {
+    if (!captureMode) return;
+    const exitCapture = (event) => {
+      if (event.key === "Escape" && !event.defaultPrevented) setCaptureProjectId(null);
+    };
+    window.addEventListener("keydown", exitCapture);
+    return () => window.removeEventListener("keydown", exitCapture);
+  }, [captureMode]);
+  useEffect(() => {
+    if (!captureMode || !captureTarget) return;
+    const locate = () => {
+      const element = captureTarget === "cctp"
+        ? Array.from(document.querySelectorAll(".rich-chapter-body p, .rich-chapter-body li, .rich-chapter-body td"))
+            .find(node => /4[.,]75/.test(node.textContent))
+        : document.querySelector(captureTarget === "planning"
+            ? '[data-planning-row="DOU-01"]'
+            : '[data-devis-work="DOU-01"]');
+      if (!element) return false;
+      element.scrollIntoView({ block: "center" });
+      element.setAttribute("data-demo-capture-target", captureTarget);
+      return true;
+    };
+    if (locate()) return;
+    const observer = new MutationObserver(() => { if (locate()) observer.disconnect(); });
+    observer.observe(document.body, { childList: true, subtree: true });
+    return () => observer.disconnect();
+  }, [captureMode, captureTarget, view]);
+  // DZ-02 : section de projet active (même calcul que la navigation) et onglet du pack ; un onglet « shell » remplace l écran par un état vide propre
+  const activeSection = view === "project-overview" ? "overview" : view === "project-feasibility" ? "feasibility" : view === "project-planning" ? "planning" : view === "project-documents" ? "documents" : view === "quotes" ? "estimate" : view === "consult" ? "consultation" : "cctp";
+  const packTab = projectReady && pack.navigation && ["project-overview", "project-feasibility", "project-planning", "project-documents", "draft", "assistant", "preview", "quotes", "consult"].includes(view) ? activeTab(pack, activeSection, packTabs[activeSection]) : null;
+  const packShell = packTab?.kind === "shell" ? packTab : null;
+  const packEngineTab = packTab?.kind === "engine" ? packTab : null;
   // Sur la page du brouillon, on prépare déjà l'aperçu (code + données) : le clic suivant s'affiche presque instantanément.
   useEffect(() => {
     if (view !== "draft" || !projectReady) return undefined;
@@ -562,7 +618,7 @@ function AuthenticatedApp({ user, onLogout }) {
         notifications={{ items: notifications.items, unread: notifications.unread, onOpen: openNotification, onMarkAllRead: () => notifications.markRead(null) }}
       />
       <InlinePersonalizationHost projectId={project?.id || activeProjectId} />
-      {projectReady && (["project-overview", "project-feasibility", "project-planning", "project-documents", "draft", "assistant", "preview"].includes(view) || (projectScope && ["quotes", "consult"].includes(view))) && <ProjectNav project={project} onOpenLibrary={() => openAgencyLibrary({ projectId: project.id, chapterId: view === "assistant" ? activeChapterId : null })} planningEnabled={planningEnabled} active={view === "project-overview" ? "overview" : view === "project-feasibility" ? "feasibility" : view === "project-planning" ? "planning" : view === "project-documents" ? "documents" : view === "quotes" ? "estimate" : view === "consult" ? "consultation" : "cctp"} onNavigate={navigateProject} onBack={() => changeWorkspaceTab("projects")}/>} 
+      {projectReady && (["project-overview", "project-feasibility", "project-planning", "project-documents", "draft", "assistant", "preview"].includes(view) || (projectScope && ["quotes", "consult"].includes(view))) && <ProjectNav project={project} onOpenLibrary={() => openAgencyLibrary({ projectId: project.id, chapterId: view === "assistant" ? activeChapterId : null })} planningEnabled={planningEnabled} active={activeSection} pack={pack} tabState={packTabs} onTab={(section, tab) => setPackTabs((current) => ({ ...current, [section]: tab }))} onNavigate={navigateProject} onBack={() => changeWorkspaceTab("projects")}/>}
       <TasksPanel
         open={tasksOpen}
         onClose={() => setTasksOpen(false)}
@@ -583,11 +639,15 @@ function AuthenticatedApp({ user, onLogout }) {
       {(error || catalogError) && (
         <div className="api-state api-error">{error || catalogError}</div>
       )}
-      <NotificationToasts toasts={notifications.toasts} onDismiss={notifications.dismissToast} onOpen={(toast) => { notifications.dismissToast(toast.id); openNotification(toast); }} />
+      {captureMode ? <button type="button" className="secondary" data-demo-capture-exit onClick={() => setCaptureProjectId(null)}>Quitter le mode capture</button>
+        : <NotificationToasts toasts={notifications.toasts} onDismiss={notifications.dismissToast} onOpen={(toast) => { notifications.dismissToast(toast.id); openNotification(toast); }} />}
       <ShareToasts toasts={shareToasts} onDismiss={(id) => setShareToasts((items) => items.filter((item) => item.id !== id))} onOpen={(toast) => { setShareToasts((items) => items.filter((item) => item.id !== toast.id)); openProject(toast.cctpId); }} />
       <MentionToasts toasts={realtime.toasts} onOpen={(toast) => { realtime.dismissToast(toast.id); openChatRef.current?.(toast.conversationId); }} onDismiss={realtime.dismissToast} />
       <PageErrorBoundary key={`${view}:${activeProjectId}:${activeChapterId}`} {...(view === "project-feasibility" ? { homeLabel: "Revenir à la Faisabilité", onHome: () => navigateProject("feasibility") } : view === "project-planning" ? { homeLabel: "Revenir au Planning", onHome: () => navigateProject("planning") } : view === "quotes" ? { homeLabel: "Revenir à la DPGF", onHome: () => navigateProject("estimate") } : { onHome: goHome })}>
       <Suspense fallback={<RouteLoader label="Ouverture de la page…" />}>
+      {packShell && <PackShellPanel tab={packShell} project={project} />}
+      {!packShell && packEngineTab && <PackEngineNote tab={packEngineTab} />}
+      <div hidden={Boolean(packShell)} data-pack-engine>
       {view === "projects" && (<div className="cctp-home layout-portfolio" data-cctp-home>
         <div className="cctp-home-bar" data-cctp-subnav>
           {workspaceTab === "cctp" && cctpSection !== "library" && <HelpOnboarding topic="cctp" />}
@@ -616,8 +676,13 @@ function AuthenticatedApp({ user, onLogout }) {
           onRefresh={refreshQuiet}
         /></>}
       </div>)}
-      {view === "project-overview" && projectReady && <ProjectOverviewPage project={project} progress={getProgress(project)} onNavigate={navigateProject} planningEnabled={planningEnabled}/>} 
-        {view === "project-documents" && projectReady && <ProjectDocumentsPage project={project} onNavigate={navigateProject} initialFiles={docsStart?.projectId === project.id ? docsStart.files : null} startWith={docsStart && docsStart.projectId === project.id ? { label: { feasibility: "la Faisabilité", dpgf: "le DPGF", planning: "le Planning" }[docsStart.entry], onContinue: () => { const entry = docsStart.entry; setDocsStart(null); navigateProject(entry === "dpgf" ? "estimate" : entry); } } : null}/>} 
+      {view === "project-overview" && projectReady && <ProjectOverviewPage project={project} progress={getProgress(project)} onNavigate={navigateProject} onOpenLot={editChapter} onCapture={(target) => {
+        setCaptureProjectId(project.id);
+        setCaptureTarget(target || null);
+        if (target === "cctp") setView("preview");
+        else if (target) navigateProject(target);
+      }} planningEnabled={planningEnabled}/>} 
+        {view === "project-documents" && projectReady && <ProjectDocumentsPage project={project} onNavigate={navigateProject} onOpenWork={(chapterId, target) => { setWorkspaceTab("cctp"); editChapter(chapterId, target); }} initialFiles={docsStart?.projectId === project.id ? docsStart.files : null} startWith={docsStart && docsStart.projectId === project.id ? { label: { feasibility: "la Faisabilité", dpgf: "le DPGF", planning: "le Planning" }[docsStart.entry], onContinue: () => { const entry = docsStart.entry; setDocsStart(null); navigateProject(entry === "dpgf" ? "estimate" : entry); } } : null}/>} 
       {view === "project-feasibility" && projectReady && <FeasibilityPage project={project} onNavigate={navigateProject}/>} 
       {view === "project-planning" && projectReady && planningEnabled && <PlanningPage key={project.id} project={project} onNavigate={navigateProject}/>}
       {view === "consult" && <ConsultationsPage key={`${consultProjectId}-${consultTarget?.nonce || 0}`} initialProjectId={consultProjectId} target={consultTarget} projects={projects.filter((item) => !item.archived)} />}
@@ -760,6 +825,7 @@ function AuthenticatedApp({ user, onLogout }) {
           }}
         />
       )}
+      </div>
       </Suspense>
       </PageErrorBoundary>
       {collaborativeView && project && <CctpAccessPanel project={project} presence={presence} currentEmail={user.email} currentLocation={presenceLocation} editingNow={view === "assistant" || view === "preview"}/>}
@@ -770,7 +836,7 @@ function AuthenticatedApp({ user, onLogout }) {
         />
       )}
       <CommandPalette />
-      <SiteAssistant project={projectReady ? project : null} view={view === "projects" && cctpSection === "library" ? "library" : view} chapterId={view === "assistant" ? activeChapterId : null} onRemoveLot={projectReady ? removeChapter : null} onOpenLot={projectReady ? (lotId) => editChapter(lotId) : null} onOpenConsultation={openConsultationFromAssistant} onNavigate={assistantNavigate} onRefresh={refreshQuiet} />
+      {!captureMode && <SiteAssistant project={projectReady ? project : null} view={view === "projects" && cctpSection === "library" ? "library" : view} chapterId={view === "assistant" ? activeChapterId : null} onRemoveLot={projectReady ? removeChapter : null} onOpenLot={projectReady ? (lotId) => editChapter(lotId) : null} onOpenConsultation={openConsultationFromAssistant} onNavigate={assistantNavigate} onRefresh={refreshQuiet} />}
     </div>
     </MyTasksProvider>
     </WorkspaceProvider>

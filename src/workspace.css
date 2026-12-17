@@ -1,4 +1,4 @@
-/* En-tête : fonctions transverses (Tâches, Discussion), espace de travail actif, panneaux latéraux */
+﻿/* En-tête : fonctions transverses (Tâches, Discussion), espace de travail actif, panneaux latéraux */
 .topbar{grid-template-columns:190px minmax(130px,1fr) auto minmax(0,1fr) auto}
 .account-area{gap:6px}
 .topbar-function{position:relative;display:inline-flex;align-items:center;gap:6px;height:38px;padding:0 11px;border:1px solid #e3e7e0;border-radius:10px;background:#fff;color:#51615a;font-size:12px;font-weight:700}
@@ -206,7 +206,7 @@
 .side-panel-rail .team-chat.is-rail{grid-template-columns:1fr;height:100%;min-height:0;border:0;border-radius:0;flex:1}
 .side-panel-rail .team-chat.is-rail .chat-list{border-right:0;max-height:none;overflow:auto}
 .team-chat.is-rail[data-rail-view="list"] .chat-main{display:none}
-.team-chat.is-rail[data-rail-view="chat"] .chat-main{position:fixed;right:calc(min(380px,100vw) + 16px);bottom:0;z-index:58;width:min(360px,calc(100vw - 420px));min-width:300px;height:min(540px,calc(100vh - 90px));background:#fff;border:1px solid #cfd9d4;border-bottom:0;border-radius:14px 14px 0 0;box-shadow:0 10px 36px rgba(20,40,34,.28);overflow:hidden}
+.team-chat.is-rail[data-rail-view="chat"] .chat-main{position:fixed;right:calc(min(440px,100vw) + 16px);bottom:0;z-index:58;width:min(360px,calc(100vw - 480px));min-width:300px;height:min(540px,calc(100vh - 90px));background:#fff;border:1px solid #cfd9d4;border-bottom:0;border-radius:14px 14px 0 0;box-shadow:0 10px 36px rgba(20,40,34,.28);overflow:hidden}
 .team-chat.is-rail[data-rail-min] .chat-main{height:52px}
 .team-chat.is-rail[data-rail-min] .chat-main>*:not(.chat-head):not(.chat-window-controls){display:none}
 .team-chat.is-rail .chat-head{padding:10px 84px 10px 14px;flex-wrap:nowrap}
@@ -610,3 +610,88 @@ tr:hover .thread-btn,.pln-row:hover .thread-btn,.thread-btn:focus-visible,.threa
 .thread-btn[data-thread-open="0"].has-thread{color:#9aa39e}
 [data-thread-highlight] { outline: 2px solid var(--accent, #2563eb); outline-offset: 2px; border-radius: 6px; animation: thread-flash 1.2s ease-in-out 3; }
 @keyframes thread-flash { 50% { background: rgba(37, 99, 235, .12); } }
+
+/* 993 : panneau Discussions — messagerie contextuelle compacte (header fixe, conversation défilante, composer en bas) */
+.side-panel-rail{width:min(440px,100vw)}
+.disc-tabs{display:flex;gap:18px;padding:0 18px;border-bottom:1px solid #e8ece7}
+.disc-tabs button{border:0;background:transparent;font:inherit;font-size:13px;font-weight:600;color:#6b7771;padding:10px 2px;border-bottom:2px solid transparent;margin-bottom:-1px;cursor:pointer}
+.disc-tabs button.active{color:#17382f;border-bottom-color:#17382f}
+.disc-tabs button:hover:not(.active){color:#17382f}
+.disc-thread{display:flex;flex-direction:column;flex:1;min-height:0;height:100%}
+.disc-thread-head{padding:12px 18px;border-bottom:1px solid #e8ece7;display:grid;gap:8px}
+.disc-back{justify-self:start;display:inline-flex;align-items:center;gap:4px;border:0;background:transparent;color:#5f6d66;font:inherit;font-size:12.5px;font-weight:600;padding:2px 0;cursor:pointer;text-decoration:none}
+.disc-back:hover{color:#17382f}
+.disc-context{display:grid;gap:4px;justify-items:start}
+.disc-badge{font-size:11px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:#315f51;background:#eaf2ee;border-radius:999px;padding:2px 9px}
+.disc-context strong{font-size:15px;line-height:1.3;color:#17382f}
+.disc-context em{font-style:normal;font-size:12px;color:#8a2f25}
+.disc-link{display:inline-flex;align-items:center;gap:4px;border:0;background:transparent;color:#315f51;font:inherit;font-size:12.5px;font-weight:600;padding:0;cursor:pointer;text-decoration:none}
+.disc-link:hover{color:#17382f;text-decoration:underline}
+.disc-messages{flex:1;min-height:0;overflow:auto;list-style:none;margin:0;padding:14px 18px;display:flex;flex-direction:column;gap:14px}
+.disc-messages li>div{display:flex;align-items:baseline;gap:8px}
+.disc-messages li b{font-size:13px;color:#17382f}
+.disc-messages time{font-size:11.5px;color:#8a948e}
+.disc-messages li p{margin:2px 0 0;font-size:13.5px;line-height:1.45;white-space:pre-wrap;color:#27332e}
+.disc-empty{margin:auto!important;display:grid!important;justify-items:center;text-align:center;gap:4px;color:#7b8580}
+.disc-empty b{color:#17382f;font-size:14px}.disc-empty span{font-size:13px}
+.disc-mirror{padding:12px 18px;display:grid;gap:8px}
+.disc-composer{border-top:1px solid #e8ece7;padding:12px 18px;display:grid;gap:6px;background:#fff}
+.disc-composer textarea{width:100%;box-sizing:border-box;resize:none;border:1px solid #cfd9d4;border-radius:10px;padding:9px 11px;font:inherit;font-size:13.5px;min-height:72px;max-height:160px}
+.disc-composer textarea:focus{outline:2px solid #bcd4c9;border-color:#315f51}
+.disc-composer small{color:#8a948e;font-size:11.5px}
+.disc-actions{display:flex;align-items:center;justify-content:flex-end;gap:8px;flex-wrap:wrap}
+.disc-ghost{display:inline-flex;align-items:center;gap:5px;border:0;background:transparent;color:#5f6d66;font:inherit;font-size:12.5px;font-weight:600;padding:7px 10px;border-radius:8px;cursor:pointer}
+.disc-ghost:hover{background:#eef3ef;color:#17382f}
+.disc-send{border:0;border-radius:9px;background:#17382f;color:#fff;font:inherit;font-size:13px;font-weight:700;padding:8px 18px;cursor:pointer}
+.disc-send:hover:not(:disabled){background:#1f4a3d}
+.disc-send:disabled{background:#e8ece7;color:#9aa39e;cursor:not-allowed}
+.disc-mentions{list-style:none;margin:0;padding:4px;border:1px solid #dfe5e0;border-radius:8px;background:#fff}
+.disc-mentions button{border:0;background:transparent;font:inherit;font-size:13px;padding:5px 8px;border-radius:6px;cursor:pointer;width:100%;text-align:left}
+.disc-mentions button:hover{background:#eef3ef}
+
+/* 979 : choix du pays d exercice (deux cartes, pas de liste deroulante) */
+.country-choice{border:0;padding:0;margin:16px 0 4px}
+.country-choice legend{font-size:15px;font-weight:700;color:#17382f;padding:0;margin-bottom:4px}
+.country-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,200px));gap:12px;margin-top:10px}
+.country-card{display:grid;justify-items:center;gap:6px;padding:18px 12px;border:1.5px solid #cfd9d4;border-radius:14px;background:#fff;font:inherit;cursor:pointer;color:#17382f}
+.country-card .flag{font-size:30px;line-height:1}
+.country-card:hover{border-color:#8fb3a3}
+.country-card.selected{border-color:#17382f;background:#eef4f0;box-shadow:0 0 0 3px #17382f22}
+
+/* DZ-02 : sous-onglets de module et etats vides du pack (meme design system) */
+.pack-subtabs{display:flex;gap:6px;flex-wrap:wrap;padding:10px 24px 0;border-bottom:1px solid #e8ece7;background:#fff}
+.pack-subtabs button{border:0;background:transparent;font:inherit;font-size:13px;font-weight:600;color:#6b7771;padding:8px 12px;border-bottom:2px solid transparent;margin-bottom:-1px;cursor:pointer}
+.pack-subtabs button.active{color:#17382f;border-bottom-color:#17382f}
+.pack-subtabs button:hover:not(.active){color:#17382f}
+.pack-note{margin:12px auto 0;max-width:1100px;padding:0 24px;color:#5f6d66;font-size:13px}
+.pack-shell{max-width:760px;margin:36px auto;padding:0 24px;display:grid;gap:18px}
+.pack-empty{display:grid;justify-items:center;gap:6px;text-align:center;padding:34px 20px;border:1.5px dashed #cfd9d4;border-radius:16px;background:#fbfcfb;color:#6b7771}
+.pack-empty b{color:#17382f;font-size:16px}.pack-empty span{max-width:520px;font-size:13.5px;line-height:1.5}
+.pack-future{list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:8px}
+.pack-future li{border:1px solid #dfe5e0;border-radius:999px;padding:4px 12px;font-size:12.5px;color:#5f6d66;background:#fff}
+
+/* DZ-03B : référentiel des ouvrages Algérie */
+.dz-catalog header h3{margin:0 0 4px}
+.dz-catalog-grid{display:grid;grid-template-columns:minmax(260px,1fr) minmax(300px,1.4fr);gap:16px;margin-top:12px}
+.dz-catalog-list{list-style:none;margin:0;padding:0;display:grid;gap:6px}
+.dz-catalog-list button{width:100%;text-align:left;display:grid;gap:2px;padding:10px 12px;border:1px solid #dfe3e8;border-radius:10px;background:#fff;cursor:pointer}
+.dz-catalog-list button.active{border-color:#1f6f4a;background:#f1f8f4}
+.dz-catalog-list button span{font-size:12px;color:#5f6b76}
+.dz-catalog-detail{border:1px solid #dfe3e8;border-radius:10px;padding:14px;background:#fff}
+.dz-catalog-detail h4{margin:0 0 8px}
+.dz-catalog-detail dl{display:grid;grid-template-columns:170px 1fr;gap:6px 12px;margin:0}
+.dz-catalog-detail dt{font-weight:600;color:#3b4650}
+.dz-catalog-detail dd{margin:0}
+.dz-catalog-families{margin-top:14px}
+@media (max-width:760px){.dz-catalog-grid{grid-template-columns:1fr}}
+
+/* DZ-03C : questionnaire des ouvrages Algérie */
+.dz-q{margin-top:16px;border-top:1px solid #e5e8ec;padding-top:12px}
+.dz-q h5{margin:0 0 8px}
+.dz-q fieldset{border:1px solid #e5e8ec;border-radius:10px;margin:0 0 10px;padding:8px 12px}
+.dz-q legend{font-weight:600;padding:0 6px}
+.dz-q-row{display:grid;gap:4px;padding:6px 0}
+.dz-q-row select,.dz-q-row input[type=text],.dz-q-row input[type=number]{max-width:320px;padding:6px 8px;border:1px solid #cfd5db;border-radius:8px}
+.dz-q-why{justify-self:start;background:none;border:0;color:#1f6f4a;font-size:12px;padding:0;cursor:pointer}
+.dz-q-summary{background:#f6f8fa;border-radius:10px;padding:10px 12px}
+.dz-q-warn{color:#9a4b00}

@@ -72,3 +72,104 @@
 }
 @media (prefers-reduced-motion: reduce) { .ef-btn, .ef-card, .ef-field { transition: none; } .ef-btn:hover:not(:disabled) { transform: none; } }
 .ef-hint { margin: 0; color: var(--ef-muted); font-size: 13px; } .ef-btn svg.lucide-loader-2, .ef-btn .animate-spin { animation: ef-spin .9s linear infinite; } @keyframes ef-spin { to { transform: rotate(360deg); } }
+
+/* Application des faits validés au projet (ticket 1001) */
+.ef-applied { margin: 2px 0 0; font-size: 13px; color: #5d6b64; line-height: 1.4; }
+.ef-applied.is-applied { color: #1d5a39; }
+.ef-applied.is-needs_target, .ef-applied.is-validated_unmapped { color: #7a5b00; }
+.ef-tally { list-style: none; margin: 0 0 10px; padding: 0; display: flex; flex-wrap: wrap; gap: 8px; }
+.ef-tally li { display: inline-flex; gap: 6px; align-items: baseline; padding: 5px 12px; border-radius: 999px; background: #f3f6f3; border: 1px solid #dfe5e0; font-size: 13px; color: #4d5d55; }
+.ef-tally li b { font-size: 15px; color: #17231f; }
+.ef-tally li.ok { background: #e8f3ec; border-color: #bcd8c6; color: #1d5a39; }
+.ef-tally li.warn { background: #fff1e0; border-color: #f0c999; }
+
+.ef-source-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 8px; }
+.ef-source-row small { color: #6b7a72; font-size: 12.5px; }
+
+/* Filtres globaux destination / confiance (ticket 1003) */
+.ef-filters { display: grid; gap: 10px; margin: 6px 0 14px; }
+.ef-tabs { display: flex; flex-wrap: wrap; gap: 6px; border-bottom: 1px solid #dfe5e0; }
+.ef-tab { border: 0; background: transparent; font: inherit; font-size: 14px; font-weight: 600; color: #5d6b64; padding: 8px 14px; cursor: pointer; border-bottom: 3px solid transparent; margin-bottom: -1px; display: inline-flex; gap: 7px; align-items: baseline; }
+.ef-tab i { font-style: normal; font-size: 12px; font-weight: 700; background: #eef2ee; color: #4d5d55; border-radius: 999px; padding: 1px 8px; }
+.ef-tab:hover { color: #17372e; }
+.ef-tab.on { color: #17372e; border-bottom-color: #17372e; }
+.ef-tab.on i { background: #17372e; color: #fff; }
+.ef-conf-filter { display: flex; flex-wrap: wrap; gap: 8px; }
+.ef-chip { height: 30px; padding: 0 12px; border-radius: 999px; border: 1px solid #cfd8d2; background: #fff; font: inherit; font-size: 13px; color: #33433b; cursor: pointer; }
+.ef-chip:hover { background: #f4f7f4; }
+.ef-chip.on { background: #e8f3ec; border-color: #7fb092; color: #17372e; font-weight: 600; }
+.ef-dest { font-size: 11.5px; font-weight: 600; padding: 2px 9px; border-radius: 999px; background: #eef2f8; color: #34518a; }
+
+/* 1014/1015 : compteurs du résumé cliquables */
+.ef-count-link{all:unset;cursor:pointer;color:inherit;border-bottom:1px dashed currentColor;font:inherit}
+.ef-count-link:hover,.ef-count-link.on{color:#0a6b4f;border-bottom-style:solid}
+.ef-count-link:focus-visible{outline:2px solid #0a6b4f;outline-offset:2px}
+
+.ef-question{margin:6px 0 0;font-size:13px;color:#5b6b63}.ef-question small{color:#7a8a82}
+
+/* 1010 : l'analyse automatique vit dans l'écran unique, sans second cadre */
+.dr.dr-embedded{border:0;box-shadow:none;background:transparent;padding:0;margin:14px 0}
+.dr-embedded .dr-summary{margin-bottom:10px}
+
+/* 1011 : pendant l'analyse, la progression reste visible (le reste de la zone est masqué tant que rien n'est prêt) */
+.dr.analysis-idle.analysis-running > .dr-summary { display: flex; }
+
+/* 1022 : ouvrages proposés depuis Documents */
+.ef-wic-group{margin-top:18px}.ef-wic-items{list-style:none;margin:8px 0;padding:0;display:grid;gap:4px;font-size:14px}.ef-wic-items li{display:flex;gap:6px;align-items:center}.ef-wic-items svg{color:#1f6b4f;flex:none}
+.ef-wic-match{margin:10px 0;padding:10px 12px;border-radius:10px;background:#f4f8f5;border:1px solid #d9e6dd;display:grid;gap:8px}
+.ef-wic-form{display:grid;gap:12px;margin-top:12px}.ef-wic-form label{display:grid;gap:6px;font-size:13px;font-weight:600}.ef-wic-form h4{margin:0}
+.ef-wic-done{display:flex;gap:12px;align-items:center;flex-wrap:wrap;padding:14px 16px;border-radius:12px;background:#eef7f1;border:1px solid #c6e0cf;margin-bottom:14px}.ef-wic-done p{margin:2px 0;font-size:14px}.ef-wic-done>div{flex:1;min-width:200px}.ef-wic-done>svg{color:#1f6b4f}
+
+/* 1020 : « Sera utilisé dans » — un fait, plusieurs impacts, un statut par impact */
+.ef-impacts{margin:10px 0 4px;font-size:13px}.ef-impacts ul{list-style:none;margin:6px 0 0;padding:0;display:grid;gap:6px}
+.ef-impacts li{display:grid;gap:2px;padding:8px 10px;border-radius:9px;background:#f6f8f7;border:1px solid #e3e9e6}.ef-impacts small{color:#5b6b64}
+.ef-impact-mod{font-weight:700}.ef-impact-status{display:inline-block;margin-left:6px;padding:1px 8px;border-radius:999px;font-size:11.5px;font-weight:600;background:#e8efe9;color:#27533e}
+.ef-impacts .is-no_mapping .ef-impact-status,.ef-impacts .is-needs_target .ef-impact-status{background:#fdf0dc;color:#7a4a05}.ef-impacts .is-proposed .ef-impact-status{background:#e9eef8;color:#2a4a7e}.ef-impacts .is-planned .ef-impact-status,.ef-impacts .is-not_applicable .ef-impact-status{background:#eceeed;color:#55605b}
+.ef-impact-origin{font-style:italic;color:#5b6b64}
+
+/* 1030 — destination précise et synthèse de l'ingestion */
+.ef-destination { border-left: 3px solid #9fb7ae; background: #f6f9f8; padding: 6px 10px; margin: 6px 0; border-radius: 6px; font-size: 13px; }
+.ef-destination.is-ok { border-left-color: #2f8f5b; }
+.ef-destination.is-warn { border-left-color: #d59a12; background: #fffaf0; }
+.ef-destination.is-err { border-left-color: #c0392b; background: #fdf3f2; }
+.ef-dest-head { display: flex; gap: 8px; align-items: center; }
+.ef-dest-state { font-size: 12px; padding: 1px 6px; border-radius: 10px; background: #e6eeeb; }
+.ef-dest-grid { display: grid; grid-template-columns: max-content 1fr; gap: 2px 10px; margin: 4px 0; }
+.ef-dest-grid dt { color: #5d6b64; }
+.ef-dest-grid dd { margin: 0; }
+.ef-dest-impacts { margin: 4px 0 0 16px; padding: 0; color: #35514a; }
+.ef-dest-reason { margin: 4px 0 0; color: #7a4b00; }
+.ef-dest-note { display: block; color: #5d6b64; }
+.ef-summary { border: 1px solid #dde3df; border-radius: 10px; padding: 8px 12px; margin: 8px 0; }
+.ef-summary ul { display: flex; flex-wrap: wrap; gap: 6px 14px; list-style: none; margin: 6px 0 0; padding: 0; }
+
+/* 1035 §3 — aperçu des conséquences avant validation */
+.ef-preview { margin-top: 6px; }
+.ef-preview-body { margin-top: 6px; padding: 8px 10px; border: 1px dashed var(--line, #d6dbd5); border-radius: 8px; background: rgba(0,0,0,.02); display: grid; gap: 6px; }
+.ef-preview-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.ef-preview-list li { font-size: 13px; line-height: 1.4; }
+.ef-preview-list q { display: block; margin-top: 2px; }
+
+/* 1035 §4 — liens directs vers les destinations */
+.ef-links { display: flex; flex-wrap: wrap; gap: 6px 14px; margin: 6px 0 2px; }
+.ef-flash { outline: 3px solid #c9f25d; outline-offset: 3px; border-radius: 8px; transition: outline-color .4s; }
+
+/* 1035 §5/§6 — résultats */
+.ef-result { margin: 8px 0; display: grid; gap: 4px; }
+.ef-result-line { margin: 2px 0; font-size: 13px; }
+.ef-results { margin: 10px 0 14px; padding: 12px 14px; border: 1px solid var(--line, #d6dbd5); border-radius: 10px; display: grid; gap: 8px; }
+.ef-results-head { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: baseline; }
+.ef-results-head .ef-group { margin-left: auto; display: inline-flex; gap: 8px; }
+.ef-results-counts { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px 18px; font-size: 13px; }
+.ef-results-group h4 { margin: 8px 0 4px; font-size: 13px; }
+.ef-results-group ul { margin: 0; padding-left: 18px; font-size: 13px; display: grid; gap: 3px; }
+
+/* 1035 §8/§11 : situation lisible, détail technique et conséquences secondaires repliés */
+.ef-situation { margin: 6px 0 2px; padding: 6px 10px; border-left: 3px solid #d9a441; background: #fff8e8; border-radius: 4px; font-size: 13px; line-height: 1.35; }
+.ef-situation.is-reference { border-left-color: #9aa5b1; background: #f4f6f8; }
+.ef-situation.is-application_error { border-left-color: #c0392b; background: #fdecea; }
+.ef-diag, .ef-more { margin-top: 4px; font-size: 12px; color: #55606b; }
+.ef-diag summary, .ef-more summary { cursor: pointer; color: #55606b; }
+.ef-diag small { display: block; color: #7a8591; word-break: break-all; }
+.ef-destination { padding-top: 8px; padding-bottom: 8px; }
+.ef-dest-grid { row-gap: 2px; }

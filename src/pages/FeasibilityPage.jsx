@@ -161,6 +161,7 @@ function Cadrage({ data, id, editable, run, onNavigate, register, ctx = {} }) {
   const feasOverrides = useFeasOverrides(id);   // FEAS-ALL-FIELDS-001 : libellé, aide et caractère obligatoire de chaque question complémentaire sont ceux de l'agence ou du projet
   const initial = useMemo(() => Object.fromEntries(Object.keys(data.definitions).filter((key) => data.definitions[key].category && !MIRRORED_KEYS.includes(key)).map((key) => [key, { value: byKey[key]?.status === "MISSING" ? "" : (byKey[key]?.value ?? (data.definitions[key].type === "multi" ? [] : "")), unknown: byKey[key]?.status === "MISSING" }])), [data.facts]); // eslint-disable-line react-hooks/exhaustive-deps
   const [factsOpen, setFactsOpen] = useState(() => data.facts.some((fact) => ["PROPOSED", "CONFLICT"].includes(fact.status)));
+  const [answerFilter, setAnswerFilter] = useState("");
   useEffect(() => { if (data.facts.some((fact) => ["PROPOSED", "CONFLICT"].includes(fact.status))) setFactsOpen(true); }, [data.facts]);
   const [form, setForm] = useState(initial), [saved, setSaved] = useState(""), [busy, setBusy] = useState(false), [category, setCategory] = useState("plans");
   const formRef = useRef(form), dirty = useRef(false), timer = useRef(null), inflight = useRef(null), version = useRef(0);
@@ -214,7 +215,45 @@ function Cadrage({ data, id, editable, run, onNavigate, register, ctx = {} }) {
       {byKey[key]?.needsClarification && <small className="feas-clarify" data-fact-clarify role="status">{byKey[key].clarification}</small>}
     </div>;
   };
+  const answersBySource = { Renseignées: [], Documents: [], Manuelles: [], "À compléter": [], "À confirmer": [] };
+  for (const [section, keys] of SECTIONS) {
+    for (const key of keys.filter(visible)) {
+      const fact = byKey[key];
+      const answer = { key, section, label: data.definitions[key]?.label, fact };
+      if (["PROPOSED", "CONFLICT", "HYPOTHESIS"].includes(fact?.status)) {
+        answersBySource["À confirmer"].push(answer);
+      } else if (fact && !["MISSING", "REJECTED"].includes(fact.status) && fact.value != null &&
+        fact.value !== "" && (!Array.isArray(fact.value) || fact.value.length)) {
+        answersBySource.Renseignées.push(answer);
+        if (isManualSource(fact.sourceType)) answersBySource.Manuelles.push(answer);
+        else if (fact.sourceType === "DOCUMENT") answersBySource.Documents.push(answer);
+      } else {
+        answersBySource["À compléter"].push(answer);
+      }
+    }
+  }
   return <section className="feas-panel" data-feasibility-panel="cadrage">
+    <details data-feasibility-answer-review>
+      <summary>Réponses des informations complémentaires</summary>
+      <div className="feas-save">
+        {Object.entries(answersBySource).map(([label, answers]) => (
+          <button key={label} type="button" className="secondary" aria-pressed={answerFilter === label}
+            onClick={() => setAnswerFilter(label)}>{label} ({answers.length})</button>
+        ))}
+      </div>
+      {answerFilter && <ul>{answersBySource[answerFilter].map(({ key, section, label, fact }) => (
+        <li key={key}>
+          <button type="button" className="link-button" onClick={() => {
+            const field = document.getElementById(`fact-${key}`);
+            field?.focus({ preventScroll: true });
+            (field || document.querySelector(`[data-feasibility-field="${CSS.escape(key)}"]`))?.scrollIntoView({ block: "center" });
+          }}>{label}</button> · {section}
+          {fact?.value != null && <> · {Array.isArray(fact.value) ? fact.value.join(", ") : String(fact.value)}</>}
+          {" "}<Provenance fact={fact} />
+          {fact?.sourceType === "DOCUMENT" && <FieldDetails fact={fact} id={id} />}
+        </li>
+      ))}</ul>}
+    </details>
     {SECTIONS.map(([title, keys]) => { const shown = keys.filter(visible); return shown.length ? <fieldset key={title} className="feas-section" data-feasibility-section={title}><legend>{title}</legend>{shown.map(field)}</fieldset> : null; })}
     <div className="feas-save"><span className="feas-autosave" data-cadrage-autosave role="status">{busy ? "Enregistrement…" : saved ? "✓ Enregistré automatiquement" : "Enregistrement automatique"}</span>{saved && <span className="price-message" data-feasibility-saved role="status">{saved}</span>}</div>
     <details className="feas-facts-box" data-feasibility-facts open={factsOpen} onToggle={(event) => setFactsOpen(event.currentTarget.open)}><summary>Informations extraites, hypothèses et conflits <small>{data.facts.filter((fact) => ["PROPOSED", "CONFLICT", "HYPOTHESIS"].includes(fact.status)).length}</small></summary>

@@ -1,12 +1,17 @@
 import { useCallback, useEffect, useState } from "react";
-import { MessageCircle, Check, RotateCcw, ArrowLeft } from "lucide-react";
+import { MessageCircle, Check, RotateCcw, ArrowLeft, ArrowRight } from "lucide-react";
 import { getCctpPeople, listThreads, markThreadRead, openThread, readThread, replyThread, setThreadStatus, threadSummary } from "../api/client";
 
 // COLLAB-01/02/03 : fils de discussion rattachés à un objet (module + type + identifiant stable). Un seul moteur : le panneau Discussion existant.
 export const THREAD_MODULES = { PROJECT: "Discussion générale", FEASIBILITY: "Faisabilité", CCTP: "CCTP", DPGF: "DPGF", PLANNING: "Planning", CONSULTATION: "Consultation", DOCUMENTS: "Documents" };
 const errorText = (error) => error?.detail?.message || error?.detail || error?.message || "Une erreur est survenue";
 const dateFr = new Intl.DateTimeFormat("fr-FR", { day: "numeric", month: "long", year: "numeric" });
-const sameEntity = (item, thread) => item.module === thread.module && item.entityType === thread.entityType && item.entityId === thread.entityId;
+const whenFr = (value) => {
+  const date = new Date(value); if (Number.isNaN(date.getTime())) return "";
+  const time = date.toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" });
+  return date.toDateString() === new Date().toDateString() ? `Aujourd’hui à ${time}` : `${dateFr.format(date)} à ${time}`;
+};
+const sameEntity =(item, thread) => item.module === thread.module && item.entityType === thread.entityType && item.entityId === thread.entityId;
 const notifyChanged = () => window.dispatchEvent(new CustomEvent("calepin:threads-changed"));
 
 /** Pastilles 💬 des objets : seuls les échanges ouverts comptent ; recharge quand un fil change. */
@@ -78,25 +83,35 @@ export function ThreadView({ target, onBack, onOpenProject }) {
   };
   const status = async (action) => { setBusy(true); try { setThread(await setThreadStatus(projectId, thread.id, action)); notifyChanged(); } catch (e) { setError(errorText(e)); } finally { setBusy(false); } };
   if (!thread) return <div data-thread-view>{error ? <p className="err" role="alert">{error}</p> : <p className="panel-empty">Chargement…</p>}</div>;
-  return <div data-thread-view data-thread-status={thread.status} style={{ display: "grid", gap: 8 }}>
-    <button type="button" className="link-button" data-thread-back onClick={onBack} style={{ justifySelf: "start" }}><ArrowLeft size={13} /> Retour</button>
-    <b data-thread-context>{THREAD_MODULES[thread.module] || thread.module}{thread.label ? ` · ${thread.label}` : ""}{thread.status === "ARCHIVED" && <em style={{ marginLeft: 6 }}>Élément supprimé</em>}</b>
-    {thread.status === "RESOLVED" && <small data-thread-resolved>Résolu par {thread.resolvedBy || "—"}{thread.resolvedAt ? ` · ${dateFr.format(new Date(thread.resolvedAt))}` : ""}</small>}
-    {thread.reopenedAt && thread.status === "OPEN" && <small data-thread-reopened>Rouvert par {thread.reopenedBy || "—"} · {dateFr.format(new Date(thread.reopenedAt))}</small>}
-    <ul className="project-comments" data-thread-messages style={{ listStyle: "none", padding: 0, margin: 0, display: "grid", gap: 6 }}>
-      {thread.messages.length === 0 ? <li className="panel-empty">Aucun message : écrivez le premier pour ouvrir la discussion.</li> : thread.messages.map((m) => <li key={m.id} data-thread-message><b>{m.author}</b><span>{m.body}</span></li>)}
+  const moduleLabel = THREAD_MODULES[thread.module] || thread.module;
+  const canLocate = thread.module !== "PROJECT" && thread.status !== "ARCHIVED";
+  return <div className="disc-thread" data-thread-view data-thread-status={thread.status}>
+    <div className="disc-thread-head">
+      <button type="button" className="disc-back" data-thread-back onClick={onBack}><ArrowLeft size={14} /> Retour aux discussions</button>
+      <div className="disc-context" data-thread-context>
+        <span className="disc-badge">{moduleLabel}</span>
+        {thread.label && <strong>{thread.label}</strong>}
+        {thread.status === "ARCHIVED" && <em>Élément supprimé</em>}
+        {canLocate && <button type="button" className="disc-link" data-thread-locate onClick={() => window.dispatchEvent(new CustomEvent("calepin:goto-thread-object", { detail: { projectId, module: thread.module, entityType: thread.entityType, entityId: thread.entityId } }))}>Voir l’élément <ArrowRight size={13} /></button>}
+      </div>
+      {thread.status === "RESOLVED" && <small data-thread-resolved>Résolu par {thread.resolvedBy || "—"}{thread.resolvedAt ? ` · ${dateFr.format(new Date(thread.resolvedAt))}` : ""}</small>}
+      {thread.reopenedAt && thread.status === "OPEN" && <small data-thread-reopened>Rouvert par {thread.reopenedBy || "—"} · {dateFr.format(new Date(thread.reopenedAt))}</small>}
+    </div>
+    <ul className="disc-messages project-comments" data-thread-messages>
+      {thread.messages.length === 0 ? <li className="disc-empty"><MessageCircle size={22} /><b>Aucun message pour le moment</b><span>Démarrez la discussion avec votre équipe.</span></li>
+        : thread.messages.map((m) => <li key={m.id} data-thread-message><div><b>{m.author}</b>{(m.createdAt || m.created_at) && <time>{whenFr(m.createdAt || m.created_at)}</time>}</div><p>{m.body}</p></li>)}
     </ul>
     {error && <p className="err" role="alert">{error}</p>}
-    {thread.entityType === "CCTP_COMMENT" && <div data-thread-mirror style={{ display: "grid", gap: 6 }}><small>Commentaire ancré au texte du CCTP : on y répond directement dans le document, cette vue est en lecture seule.</small><button type="button" className="secondary" data-thread-locate onClick={() => onOpenProject?.(projectId)}>Ouvrir le projet</button></div>}
-    {thread.status !== "ARCHIVED" && thread.entityType !== "CCTP_COMMENT" && <form onSubmit={send} style={{ display: "grid", gap: 6 }}>
-      {suggestions.length > 0 && <ul data-mention-list style={{ listStyle: "none", margin: 0, padding: 4, border: "1px solid var(--line, #ddd)", borderRadius: 6, background: "var(--surface, #fff)" }}>{suggestions.map((p) => <li key={p.userId}><button type="button" className="link-button" data-mention-option={p.name} onClick={() => setBody(body.replace(/@([\w.-]*)$/, `@${p.name} `))}>@{p.name}</button></li>)}</ul>}
-      <textarea rows={2} value={body} onChange={(event) => setBody(event.target.value)} placeholder="Votre message… (@ pour mentionner)" aria-label="Votre message" data-thread-input />
-      <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-        <button type="submit" className="primary" disabled={busy || !body.trim()} data-thread-send>Envoyer</button>
-        {thread.id && thread.status === "OPEN" && <button type="button" className="secondary" disabled={busy} data-thread-resolve onClick={() => status("resolve")}><Check size={13} /> Résoudre</button>}
-        {thread.id && thread.status !== "OPEN" && <button type="button" className="secondary" disabled={busy} data-thread-reopen onClick={() => status("reopen")}><RotateCcw size={13} /> Réouvrir</button>}
-        {thread.module !== "PROJECT" && thread.status !== "ARCHIVED" && <button type="button" className="secondary" data-thread-locate onClick={() => window.dispatchEvent(new CustomEvent("calepin:goto-thread-object", { detail: { projectId, module: thread.module, entityType: thread.entityType, entityId: thread.entityId } }))}>Voir l’élément</button>}
-        {onOpenProject && <button type="button" className="link-button" data-thread-goto onClick={() => onOpenProject(projectId)}>Ouvrir le projet</button>}
+    {thread.entityType === "CCTP_COMMENT" && <div className="disc-mirror" data-thread-mirror><small>Commentaire ancré au texte du CCTP : on y répond directement dans le document, cette vue est en lecture seule.</small>{!target.fromProject && <button type="button" className="disc-link" data-thread-goto onClick={() => onOpenProject?.(projectId)}>Ouvrir le projet</button>}</div>}
+    {thread.status !== "ARCHIVED" && thread.entityType !== "CCTP_COMMENT" && <form className="disc-composer" onSubmit={send}>
+      {suggestions.length > 0 && <ul className="disc-mentions" data-mention-list>{suggestions.map((p) => <li key={p.userId}><button type="button" data-mention-option={p.name} onClick={() => setBody(body.replace(/@([\w.-]*)$/, `@${p.name} `))}>@{p.name}</button></li>)}</ul>}
+      <textarea rows={3} value={body} onChange={(event) => setBody(event.target.value)} placeholder="Écrire un message…" aria-label="Votre message" data-thread-input />
+      <small>@ pour mentionner</small>
+      <div className="disc-actions">
+        {thread.id && thread.status === "OPEN" && <button type="button" className="disc-ghost" disabled={busy} data-thread-resolve onClick={() => status("resolve")}><Check size={13} /> Résoudre</button>}
+        {thread.id && thread.status !== "OPEN" && <button type="button" className="disc-ghost" disabled={busy} data-thread-reopen onClick={() => status("reopen")}><RotateCcw size={13} /> Réouvrir</button>}
+        {onOpenProject && !target.fromProject && <button type="button" className="disc-ghost" data-thread-goto onClick={() => onOpenProject(projectId)}>Ouvrir le projet</button>}
+        <button type="submit" className="disc-send" disabled={busy || !body.trim()} data-thread-send>Envoyer</button>
       </div></form>}
   </div>;
 }

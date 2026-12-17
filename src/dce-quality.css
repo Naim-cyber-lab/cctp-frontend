@@ -1,0 +1,87 @@
+/* Contrôle qualité du DCE (ticket 999) : un état clair, des chiffres compacts, des actions directes. */
+.dq-card { --dq-green: var(--green, #17372e); --dq-line: #dfe5e0; grid-column: 1 / -1; background: #fff; border: 1px solid var(--dq-line); border-left: 4px solid #8fb39d; border-radius: 14px; padding: 18px 20px; margin-bottom: 18px; display: grid; gap: 14px; box-shadow: 0 1px 2px rgba(23, 55, 46, .04); }
+.dq-card.dq-clean { border-left-color: #3f9a62; }
+.dq-card.dq-partial { border-left-color: #d9b44a; background: #fffdf7; }
+.dq-card.dq-warning { border-left-color: #e08a2c; background: #fffaf3; }
+.dq-card.dq-critical { border-left-color: #c9402e; background: #fff7f5; }
+
+.dq-head { display: flex; gap: 14px; align-items: flex-start; }
+.dq-icon { flex: none; width: 38px; height: 38px; border-radius: 10px; display: grid; place-items: center; background: #e8f3ec; color: #1d5a39; }
+.dq-partial .dq-icon { background: #fbf1d3; color: #7a5b00; }
+.dq-warning .dq-icon { background: #fde9d0; color: #9a5208; }
+.dq-critical .dq-icon { background: #fbdcd6; color: #9b2c1c; }
+.dq-title { flex: 1; min-width: 0; }
+.dq-title small { display: block; font-size: 12px; font-weight: 600; letter-spacing: .02em; color: #6b7a72; text-transform: uppercase; }
+.dq-title h3 { margin: 2px 0 3px; font-size: 17px; line-height: 1.25; color: #17231f; }
+.dq-title p { margin: 0; font-size: 13.5px; line-height: 1.45; color: #4d5d55; }
+.dq-toggle { flex: none; width: 34px; height: 34px; border: 0; background: transparent; border-radius: 8px; color: #5d6b64; cursor: pointer; display: grid; place-items: center; }
+.dq-toggle:hover { background: #eef2ee; }
+.dq-toggle svg { transition: transform .2s; transform: rotate(180deg); }
+.dq-toggle svg.is-open { transform: rotate(0); }
+
+.dq-stats { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 8px; }
+.dq-stats li { display: inline-flex; align-items: baseline; gap: 6px; padding: 6px 12px; border-radius: 999px; background: #f3f6f3; border: 1px solid var(--dq-line); font-size: 13px; color: #4d5d55; }
+.dq-stats li b { font-size: 15px; color: #17231f; }
+.dq-stats li.has { background: #fff1e0; border-color: #f0c999; }
+
+.dq-cross { display: grid; gap: 2px; padding: 12px 14px; border-radius: 10px; background: #f6f8f6; border: 1px dashed #c3cec7; font-size: 13.5px; color: #4d5d55; }
+.dq-cross b { color: #26352e; }
+.dq-note { margin: 0; font-size: 13.5px; color: #4d5d55; }
+
+.dq-coverage { display: grid; gap: 10px; }
+.dq-lot { display: flex; gap: 12px; align-items: center; padding: 12px 14px; border: 1px solid var(--dq-line); border-radius: 12px; background: #fff; }
+.dq-lot > div { flex: 1; min-width: 0; }
+.dq-lot b { font-size: 14px; color: #17231f; }
+.dq-lot p { margin: 2px 0 0; font-size: 13px; color: #5d6b64; line-height: 1.4; }
+.dq-lot-icon { flex: none; width: 28px; height: 28px; border-radius: 8px; display: grid; place-items: center; background: #e8eef8; color: #2a5aa5; }
+
+.dq-filters { display: flex; flex-wrap: wrap; gap: 8px; }
+.dq-chip { height: 32px; padding: 0 12px; border-radius: 999px; border: 1px solid #cfd8d2; background: #fff; font: inherit; font-size: 13px; color: #33433b; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; }
+.dq-chip i { font-style: normal; font-weight: 700; color: #6b7a72; }
+.dq-chip:hover { background: #f4f7f4; }
+.dq-chip.on { background: var(--dq-green); border-color: var(--dq-green); color: #fff; }
+.dq-chip.on i { color: #cfe3d6; }
+
+.dq-list { display: grid; gap: 12px; }
+.dq-issue { border: 1px solid var(--dq-line); border-radius: 12px; padding: 14px 16px; background: #fff; display: grid; gap: 8px; }
+.dq-issue.sev-high { border-color: #e7b3aa; background: #fffafa; }
+.dq-issue header { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.dq-issue h4 { margin: 0; font-size: 14.5px; color: #17231f; }
+.dq-issue p { margin: 0; font-size: 13.5px; line-height: 1.45; color: #33433b; }
+.dq-sev { padding: 2px 10px; border-radius: 999px; font-size: 12px; font-weight: 700; background: #fde9d0; color: #9a5208; }
+.sev-high .dq-sev { background: #fbdcd6; color: #9b2c1c; }
+.sev-low .dq-sev { background: #e8eef8; color: #2a5aa5; }
+.dq-evidence { display: grid; gap: 8px; }
+.dq-evidence blockquote { margin: 0; padding: 8px 12px; border-left: 3px solid #cfd8d2; background: #f7f9f7; border-radius: 0 8px 8px 0; display: grid; gap: 3px; font-size: 13px; }
+.dq-evidence blockquote p { color: #5d6b64; }
+.dq-issue footer { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; }
+.dq-issue footer small { color: #6b7a72; font-size: 12.5px; }
+
+.dq-btn { height: 36px; padding: 0 14px; border-radius: 9px; font: inherit; font-size: 13.5px; font-weight: 600; cursor: pointer; border: 1px solid transparent; display: inline-flex; align-items: center; gap: 7px; white-space: nowrap; }
+.dq-btn.primary { background: var(--dq-green); color: #fff; }
+.dq-btn.primary:hover { background: #0f2a22; }
+.dq-btn.ghost { background: transparent; color: #4d5d55; border-color: #d5ddd7; font-weight: 500; }
+.dq-btn.ghost:hover:not(:disabled) { background: #f4f7f4; }
+.dq-btn:disabled { opacity: .55; cursor: not-allowed; }
+.dq-btn:focus-visible, .dq-chip:focus-visible, .dq-toggle:focus-visible, .dq-link:focus-visible { outline: none; box-shadow: 0 0 0 3px rgba(23, 55, 46, .22); }
+.dq-link { background: none; border: 0; padding: 0; font: inherit; font-size: 13px; font-weight: 600; color: var(--dq-green); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; justify-self: start; }
+.dq-link.muted { color: #6b7a72; font-weight: 500; }
+
+.dq-more { font-size: 13px; color: #4d5d55; }
+.dq-more summary { cursor: pointer; font-weight: 600; color: #33433b; }
+.dq-more h5 { margin: 12px 0 4px; font-size: 13px; }
+.dq-more ul { margin: 6px 0; padding-left: 18px; }
+.dq-rules li { display: grid; margin-bottom: 4px; }
+.dq-muted { color: #6b7a72; }
+
+.dq-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 12px; padding-top: 4px; }
+.dq-foot small { color: #6b7a72; font-size: 12.5px; margin-right: auto; }
+.dq-foot .dq-msg { margin-right: 0; color: #9b2c1c; }
+.dq-btn .spin { animation: dq-spin 1s linear infinite; }
+@keyframes dq-spin { to { transform: rotate(360deg); } }
+
+@media (max-width: 700px) {
+  .dq-card { padding: 14px 14px; }
+  .dq-lot { flex-wrap: wrap; }
+  .dq-lot .dq-btn { width: 100%; justify-content: center; }
+}

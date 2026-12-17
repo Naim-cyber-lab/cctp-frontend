@@ -381,17 +381,17 @@ export function LotTable({ devis, lotId, engine, editable, onOpenWork, filter = 
         <button type="button" data-devis-exclude-source onClick={() => { const line = excludeFor; setExcludeFor(null); onOpenWork?.({ workId: line.workId, questionId: line.sourceQuestionIds?.[0] }); }}>Modifier la réponse source</button>
         <button type="button" data-devis-exclude-why onClick={() => { setExplain(excludeFor.stableKey); setExcludeFor(null); }}>Voir pourquoi cette ligne existe</button>
         <button type="button" data-devis-exclude-cancel onClick={() => setExcludeFor(null)}>Annuler</button></div></div>}
-    <table className="devis-table">
+    <table className="devis-table" data-devis-main>
       <Columns />
       <thead><tr>
         <th>N°</th><th>Désignation</th><th>Description</th><th>Unité</th>
-        <th className="num" title="Quantité">Qté</th><th className="num">PU HT</th><th className="num">Total HT</th><th>Statut</th><th />
+        <th className="num" title="Quantité">Qté</th><th className="num">PU HT</th><th className="num">Total HT</th><th>Statut</th><th className="num">Actions</th>
       </tr></thead>
       <tbody>
         {groups.map((group, groupIndex) => [
           <tr key={`g-${group.key}`} className="devis-group"><td colSpan={colSpan}>{group.label}</td></tr>,
           ...group.lines.flatMap((line, index) => {
-            const row = <tr key={line.stableKey} data-devis-line={line.stableKey} data-devis-status={line.status} className={`devis-row devis-pl-${line.lineType.toLowerCase()}`}>
+            const row = <tr key={line.stableKey} data-devis-line={line.stableKey} data-devis-work={line.workId} data-devis-status={line.status} className={`devis-row devis-pl-${line.lineType.toLowerCase()}`}>
               <td className="muted">{groupIndex + 1}.{index + 1}</td>
               <td className="name"><b>{line.designation}</b><small>{TYPE_LABEL[line.lineType]} · {line.templateCode}</small>
                 {line.rule && <RuleTag line={line} editable={editable} devis={devis} />}</td>
@@ -407,13 +407,13 @@ export function LotTable({ devis, lotId, engine, editable, onOpenWork, filter = 
               </td>
               <td className="num total" data-devis-amount>{line.amount === null || line.amount === undefined ? "—" : money.format(line.amount)}</td>
               <td><span className={`devis-pl-status ${STATUS[line.status]?.[1]}`}>{STATUS[line.status]?.[0] || line.status}</span></td>
-              <td className="act">
+              <td className="act"><div className="row-actions" data-devis-row-actions>
                 {devis.cctpId && <ThreadButton projectId={devis.cctpId} summary={threadSummaryData} module="DPGF" entityType="DPGF_LINE" entityId={String(line.stableKey)} label={line.designation} />}
                 {editable && <button type="button" title="Retirer cette ligne du DPGF" aria-label="Retirer cette ligne du DPGF" data-devis-exclude={line.stableKey} onClick={() => setExcludeFor(line)}><Trash2 size={15} /></button>}
                 <button type="button" title="Voir l'ouvrage CCTP" data-devis-goto onClick={() => onOpenWork?.({ workId: line.workId, questionId: line.sourceQuestionIds?.[0] })}><ExternalLink size={15} /></button>
                 <button type="button" title="Pourquoi cet élément existe-t-il ?" data-devis-why aria-expanded={explain === line.stableKey} onClick={() => setExplain(explain === line.stableKey ? "" : line.stableKey)}><Info size={15} /></button>
-                {engine && line.origin !== "MANUAL" && <InlinePersonalizationTrigger label="Modifier cette ligne" onOpen={() => { window.dispatchEvent(new CustomEvent("calepin:inline-personalize", { detail: { entityType: "dpgf_line", entityId: line.stableKey, projectId: devis.cctpId, noHost: true } })); setInlineFor(line.stableKey); }} />}
-              </td>
+                {engine && line.origin !== "MANUAL" && <InlinePersonalizationTrigger label="Modifier cette ligne" onOpen={() => { window.dispatchEvent(new CustomEvent("calepin:inline-personalize", { detail: { entityType: "dpgf_line", entityId: line.stableKey, label: line.designation, projectId: devis.cctpId, noHost: true } })); setInlineFor(line.stableKey); }} />}
+              </div></td>
             </tr>;
             const extra = [];
             if (line.status === "TECHNIQUE_MODIFIE") extra.push(<tr key={`${line.stableKey}-warn`} className="devis-note warn" data-devis-changed><td colSpan={colSpan}><CircleAlert size={14} /> La prescription technique a changé depuis le dernier prix. Vérifiez ou recalculez le prix.{editable && <button type="button" data-devis-ack onClick={() => acknowledge(line)}>Prix vérifié</button>}</td></tr>);
@@ -433,7 +433,7 @@ export function LotTable({ devis, lotId, engine, editable, onOpenWork, filter = 
           <td className="num"><input type="number" min="0" step="any" value={asInput(row.unitPrice)} disabled={!editable} placeholder="—" data-devis-manual-price onChange={(event) => updateManual(row.id, { unitPrice: event.target.value })} /></td>
           <td className="num total" data-devis-manual-amount>{row.amount === null || row.amount === undefined ? "—" : money.format(row.amount)}</td>
           <td>{row.itemKey || row.origin === "LIBRARY" || row.sourceOrigin === "LIBRARY" ? <span className="devis-pl-status library" data-devis-origin="LIBRARY_ADDED" title="Ajouté depuis la bibliothèque">Bibliothèque</span> : <span className="devis-pl-status manual" data-devis-origin="MANUAL">Manuel</span>}</td>
-          <td className="act">{devis.cctpId && <ThreadButton projectId={devis.cctpId} summary={threadSummaryData} module="DPGF" entityType="DPGF_LINE" entityId={String(row.id)} label={row.designation} />}{editable && <button type="button" title="Supprimer cette ligne du DPGF" aria-label="Supprimer cette ligne du DPGF" onClick={() => { const taskIds = projection[row.id]?.state === "TASK" ? projection[row.id].task_ids || [] : []; if (taskIds.length) { setDeleteFor({ row, taskIds }); return; } if (window.confirm(`Supprimer cette ligne du DPGF ?\n\n« ${row.designation || "Ligne sans désignation"} »\n\nCette ligne a été ajoutée manuellement : elle sera supprimée du DPGF.`)) removeManual(row.id); }}><Trash2 size={15} /></button>}</td>
+          <td className="act"><div className="row-actions" data-devis-row-actions>{devis.cctpId && <ThreadButton projectId={devis.cctpId} summary={threadSummaryData} module="DPGF" entityType="DPGF_LINE" entityId={String(row.id)} label={row.designation} />}{editable && <button type="button" title="Supprimer cette ligne du DPGF" aria-label="Supprimer cette ligne du DPGF" onClick={() => { const taskIds = projection[row.id]?.state === "TASK" ? projection[row.id].task_ids || [] : []; if (taskIds.length) { setDeleteFor({ row, taskIds }); return; } if (window.confirm(`Supprimer cette ligne du DPGF ?\n\n« ${row.designation || "Ligne sans désignation"} »\n\nCette ligne a été ajoutée manuellement : elle sera supprimée du DPGF.`)) removeManual(row.id); }}><Trash2 size={15} /></button>}</div></td>
         </tr>)}
         {editable && <tr className="devis-add-row"><td colSpan={colSpan}><button type="button" className="devis-add" data-devis-add onClick={() => addManual(lotId)}><Plus size={14} /> Ajouter un élément</button>
           <button type="button" className="devis-add" data-devis-add-library aria-expanded={libraryOpen} onClick={() => setLibraryOpen(!libraryOpen)}><Plus size={14} /> Ajouter depuis la bibliothèque</button>

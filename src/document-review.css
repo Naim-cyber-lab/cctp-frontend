@@ -190,3 +190,15 @@
 
 .dr-stale { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
 .dr-stale .dr-stale-rerun { flex: 0 0 auto; }
+
+/* Une seule liste de propositions (ticket 1002) */
+.dr-collapse { font-size: 13px; color: #4d5d55; text-decoration: none; padding: 4px 8px; }
+.dr-filterbar { display: flex; flex-wrap: wrap; gap: 8px; margin: 4px 0 12px; }
+.dr-chip { height: 32px; padding: 0 12px; border-radius: 999px; border: 1px solid #cfd8d2; background: #fff; font: inherit; font-size: 13px; color: #33433b; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; }
+.dr-chip i { font-style: normal; font-weight: 700; color: #6b7a72; }
+.dr-chip:hover { background: #f4f7f4; }
+.dr-chip.on { background: #17372e; border-color: #17372e; color: #fff; }
+.dr-chip.on i { color: #cfe3d6; }
+.dr-batch { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin: 0 0 12px; }
+.dr-confirm-high { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 10px 14px; border-radius: 12px; background: #f1f7f3; border: 1px solid #bcd8c6; font-size: 13.5px; color: #26352e; }
+.dr-usedin { margin: 2px 0 6px; font-size: 13px; color: #5d6b64; }

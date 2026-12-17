@@ -1,7 +1,6 @@
 import { Archive, Download, File, FolderOpen, Plus, RotateCcw, Search } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { ThreadButton, useThreadSummary } from "../components/ProjectThreads";
-import { DocumentReview } from "../components/DocumentReview";
 import { ExtractedFacts } from "../components/ExtractedFacts";
 import { apiFetch, attachmentFileUrl, listAttachments, updateAttachment, uploadAttachment, dissociateAttachment } from "../api/client";
 
@@ -14,7 +13,7 @@ const initialImports = new Set();
 
 /** Projet › Documents : les fichiers du projet, classés (plans, notices, études, CCTP importés, documents entreprises, autres), avec recherche, téléchargement et archivage.
  *  Ce sont les mêmes pièces que celles utilisées par le CCTP : un document importé ici est disponible sans nouvel envoi. */
-export function ProjectDocumentsPage({ project, startWith = null, initialFiles = null, onNavigate = () => {} }) {
+export function ProjectDocumentsPage({ project, startWith = null, initialFiles = null, onNavigate = () => {}, onOpenWork = null }) {
   const [items, setItems] = useState([]), [busy, setBusy] = useState(false), [error, setError] = useState(""), [uploadStatus, setUploadStatus] = useState(""), [impact, setImpact] = useState(null), [impactFilter, setImpactFilter] = useState({ module: "ALL", status: "ALL", search: "" }), [lotGate, setLotGate] = useState(false);
   const [query, setQuery] = useState(""), [showArchived, setShowArchived] = useState(false), [uploadCategory, setUploadCategory] = useState("plans");
   const threadSummary = useThreadSummary(project.id);
@@ -63,8 +62,7 @@ export function ProjectDocumentsPage({ project, startWith = null, initialFiles =
       <button type="button" className="primary" data-documents-start-continue onClick={startWith.onContinue}>Continuer vers {startWith.label}{items.length ? "" : " sans document"}</button></aside>}
     {error && <div className="project-documents-error" role="alert">{error}</div>}{uploadStatus && <div className="documents-analysis-progress" role="status" aria-live="polite"><span className="documents-progress-dot" aria-hidden="true"/> {uploadStatus}</div>}
     {items.length === 0 ? <button type="button" className="documents-dropzone" onClick={() => input.current?.click()}><FolderOpen size={30}/><b>Déposez les documents du projet ici</b><span>PDF, Word, Excel et images — ils restent disponibles dans tout le projet.</span></button> : <>
-      <DocumentReview project={project} documents={items} onOpenCctpQuestionnaire={() => onNavigate("cctp")} />
-      <ExtractedFacts project={project} documents={items} />
+      <ExtractedFacts project={project} documents={items} onOpenCctpQuestionnaire={() => onNavigate("cctp")} onOpenWork={onOpenWork} onNavigate={onNavigate} />
       <div className="documents-toolbar" data-doc-toolbar>
         <label className="library-search"><Search size={15}/><input type="search" data-doc-search value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Rechercher un document…" aria-label="Rechercher un document"/></label>
         <label className="inline-check"><input type="checkbox" data-doc-show-archived checked={showArchived} onChange={(event) => setShowArchived(event.target.checked)}/> Archivés ({archived.length})</label>

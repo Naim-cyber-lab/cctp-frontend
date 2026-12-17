@@ -1,3 +1,4 @@
+import { FeasibilityInputs } from "./FeasibilityInputs";
 import { useEffect, useState } from "react";
 import { apiFetch } from "../api/client";
 
@@ -15,14 +16,16 @@ export function FeasibilityAttention({ projectId, active, onOpenFeasibility, onA
     apiFetch(`/feasibility-fields/attention?cctp_id=${projectId}&module=${module}`).then((result) => alive && setItems(result.items || [])).catch(() => alive && setItems([]));
     return () => { alive = false; };
   }, [projectId, module, tick]);
-  if (!module || !items.length) return null;
+  if (!module || !projectId) return null;
+  const inputs = <FeasibilityInputs key={projectId + module} projectId={projectId} destination={module.toLowerCase()} />;
+  if (!items.length) return inputs;
   const open = items.filter((item) => !item.info && item.status !== "AVAILABLE").length;
   const add = async (item) => {
     setBusy(item.id); setError("");
     try { await onAdd(item); setAdded((current) => ({ ...current, [item.id]: true })); setTick((n) => n + 1); }
     catch (reason) { setError(reason?.detail?.message || reason?.message || "Ajout impossible."); } finally { setBusy(""); }
   };
-  return <details className="feas-attention" data-feasibility-attention={module} open={Boolean(onAdd) && open > 0} style={{ border: "1px solid #cfe0d5", background: "#f4f9f5", borderRadius: 10, padding: "8px 12px", margin: "8px 0" }}>
+  return <>{inputs}<details className="feas-attention" data-feasibility-attention={module} open={Boolean(onAdd) && open > 0} style={{ border: "1px solid #cfe0d5", background: "#f4f9f5", borderRadius: 10, padding: "8px 12px", margin: "8px 0" }}>
     <summary><b>Points de la faisabilité à prendre en compte</b> <small className="muted">· {items.length} élément{items.length > 1 ? "s" : ""}{open ? ` dont ${open} à traiter` : ""}</small></summary>
     <ul style={{ margin: "6px 0 0", paddingLeft: 18, display: "grid", gap: 6 }}>{items.map((item) => <li key={item.id} data-feasibility-attention-item={item.id}>
       <b>{item.label}</b> <small className="muted">· {item.info ? "Information retenue" : STATUS_TEXT[item.status] || item.status}</small>
@@ -32,5 +35,5 @@ export function FeasibilityAttention({ projectId, active, onOpenFeasibility, onA
         : <button type="button" className="secondary" data-feasibility-attention-add={item.id} disabled={busy === item.id} onClick={() => add(item)} style={{ marginTop: 4 }}>{addLabel}</button>)}</li>)}</ul>
     {error && <div className="err" role="alert" data-feasibility-attention-error>{error}</div>}
     {onOpenFeasibility && <button type="button" className="link-button" data-feasibility-attention-open onClick={onOpenFeasibility}>Voir dans la faisabilité</button>}
-  </details>;
+  </details></>;
 }

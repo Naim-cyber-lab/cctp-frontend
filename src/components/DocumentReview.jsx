@@ -1,14 +1,15 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { apiFetch, attachmentFileUrl } from "../api/client";
+import { AnalysisProgress, stageOfStatus } from "./AnalysisProgress";
 import "../document-review.css";
 
 // DI-09 / DI-10 / DI-24 : revue MOE des réponses extraites des documents. Principe : rien n'est écrit dans le projet avant « Confirmer » ; chaque réponse affiche sa source (document, page, extrait),
 // reste « À vérifier » même à confiance élevée, et un conflit ne choisit jamais de gagnant à votre place. Aucun code interne à l'écran.
 const errorText = (error) => error?.detail?.message || error?.message || "Une erreur est survenue";
+// Une seule liste de propositions : la confiance est un attribut (badge + filtre), jamais un parcours séparé (ticket 1002).
 const GROUPS = [
   ["conflict", "Valeurs contradictoires détectées", "Deux sources donnent des valeurs différentes : choisissez-en une ou saisissez-en une autre."],
-  ["review", "À vérifier", "Réponses trouvées dans vos documents. Confirmez, corrigez ou rejetez : rien n'est modifié avant."],
-  ["low", "Faible confiance (exceptions)", "Trop incertaines pour préremplir : à consulter seulement si vous le souhaitez."],
+  ["review", "Informations à vérifier", "Informations trouvées dans vos documents. Confirmez, corrigez ou rejetez : rien n'est modifié avant."],
   ["notfound", "Non trouvé ou ambigu", "Les documents ne permettent pas de répondre : Calepin ne devine pas."],
 ];
 const MODULES = [
@@ -49,7 +50,8 @@ const FEASIBILITY_HELP = {
   "nature de l'opération": "Cette donnée distingue notamment une construction neuve, une rénovation, une extension ou une réhabilitation. Elle détermine quelles exigences s’appliquent et dans quelle mesure l’existant est conservé.",
 };
 
-export function DocumentReview({ project, documents = [], onOpenCctpQuestionnaire = () => {} }) {
+// 1010 : en mode `embedded`, le composant vit DANS l'écran « Faits extraits de vos documents » : plus d'onglets ni de filtres propres, la destination et la confiance viennent de cet écran.
+export function DocumentReview({ project, documents = [], onOpenCctpQuestionnaire = () => {}, embedded = false, destination = "ALL", confidence = "ALL" }) {
   const activeDocuments = useMemo(() => documents.filter((item) => !item.archived), [documents]);
   const [candidates, setCandidates] = useState(null);
   const [facts, setFacts] = useState(null);
@@ -61,9 +63,13 @@ export function DocumentReview({ project, documents = [], onOpenCctpQuestionnair
   const [editing, setEditing] = useState(null);   // { id, value }
   const [showDone, setShowDone] = useState(false);
   const [expandedGroups, setExpandedGroups] = useState({});
-  const [reviewOpen, setReviewOpen] = useState(false);
-  const [module, setModule] = useState("FEASIBILITY");
-  const [reviewFilter, setReviewFilter] = useState("all");
+  const [reviewOpen, setReviewOpen] = useState(true);
+  const [confirmHigh, setConfirmHigh] = useState(false);
+  const bulkRef = useRef({ items: [], review: null });   // 1010 : l'écran unique confirme faits et informations d'un seul geste
+  const [moduleState, setModule] = useState("FEASIBILITY");
+  const module = embedded ? destination : moduleState;   // « ALL » = toutes les destinations
+  const [reviewFilterState, setReviewFilter] = useState("all");
+  const reviewFilter = embedded ? (confidence === "HIGH" ? "high" : confidence === "RELIRE" ? "relire" : "all") : reviewFilterState;
   const [reviewSearch, setReviewSearch] = useState("");
   const [helpTerm, setHelpTerm] = useState(null);
   const [helpData, setHelpData] = useState({});
@@ -99,10 +105,10 @@ export function DocumentReview({ project, documents = [], onOpenCctpQuestionnair
     const signature = activeDocuments.map((item) => `${item.id}:${item.size}:${item.createdAt || ""}`).join("|");
     if (signature === analysedSignature) return;
     setAnalysedSignature(signature);
-    setAutoAnalysis({ state: "reading", label: "Lecture des documents…", done: 0 });
+    setAutoAnalysis({ state: "reading", label: "Lecture des documents…", done: 0, stage: 1 });
     setError(""); setMessage("");
     try {
-      setAutoAnalysis({ state: "extracting", label: "Extraction des informations utiles…", done: 1 });
+      setAutoAnalysis({ state: "extracting", label: "Extraction des informations utiles…", done: 1, stage: 1 });
       const created = await apiFetch(`${base}/jobs`, { method: "POST", body: JSON.stringify({ modules: ["FEASIBILITY", "CCTP", "DPGF"], document_ids: activeDocuments.map((item) => String(item.id)), semantic: true }) });
       setJob(created);
       let finished = created;
@@ -111,7 +117,10 @@ export function DocumentReview({ project, documents = [], onOpenCctpQuestionnair
         const stages = { QUEUED: "Préparation…", DOCUMENT_CLASSIFICATION: "Lecture du document…", INDEXING: "Lecture du document…", FACT_EXTRACTION: "Compréhension du document…", EMBEDDING_DOCUMENT: "Compréhension du document…", EMBEDDING_QUESTIONS: "Recherche des réponses…", RANKING: "Recherche des réponses…", LLM_EXTRACTION: "Préparation des réponses…", EXTRACTION: "Préparation des réponses…", VALIDATION: "Vérification…", CONFLICT_RESOLUTION: "Vérification…" };
         const label = stages[finished.status] || (progress?.page ? `Lecture LLM · page ${progress.page} · ${progress.questionsExamined || 0}/${progress.questionsTotal || 0} questions examinées` : "Analyse approfondie en cours…");
         const stageCount = Math.max(1, finished.summary?.metrics?.stages?.length || 1);
-        setAutoAnalysis({ state: "matching", label, done: Math.min(2.8, 1 + stageCount / 4), summary: finished.summary });
+        // 1011 : étape et compteurs issus de l'état réel du traitement (jamais de pourcentage inventé)
+        const documentsInfo = Object.values(finished.summary?.documents || {});
+        const pages = progress?.pages ?? progress?.pageCount ?? (documentsInfo.length === 1 ? (documentsInfo[0]?.pages ?? documentsInfo[0]?.page_count ?? null) : null);
+        setAutoAnalysis({ state: "matching", label, done: Math.min(2.8, 1 + stageCount / 4), summary: finished.summary, stage: stageOfStatus(finished.status), page: progress?.page || null, pages, found: finished.summary?.candidates || null });
         await new Promise((resolve) => setTimeout(resolve, 1800));
         finished = await apiFetch(`${base}/jobs/${created.id}`);
       }
@@ -120,7 +129,7 @@ export function DocumentReview({ project, documents = [], onOpenCctpQuestionnair
       await load();
       await loadDpgfPreview(true);
       const count = finished.summary?.candidates || 0;
-      setAutoAnalysis({ state: "ready", label: count ? `${count} proposition${count > 1 ? "s" : ""} prête${count > 1 ? "s" : ""} à vérifier` : "Analyse terminée : aucune donnée exploitable détectée", done: 3, summary: finished.summary });
+      setAutoAnalysis({ state: "ready", label: count ? `${count} information${count > 1 ? "s" : ""} prête${count > 1 ? "s" : ""} à vérifier` : "Analyse terminée : aucune donnée exploitable détectée", done: 3, summary: finished.summary });
       setMessage(count ? "Le document a été analysé. Les informations trouvées sont réparties par onglet et restent à confirmer avant modification du projet." : "Le document a été lu, mais aucune information exploitable n'a été reconnue pour les questionnaires actuels.");
     } catch (e) {
       setAutoAnalysis({ state: "error", label: "Analyse impossible", done: 0 });
@@ -176,18 +185,30 @@ export function DocumentReview({ project, documents = [], onOpenCctpQuestionnair
     } catch (e) { setError(errorText(e)); } finally { setBusy(false); }
   };
 
+  useEffect(() => {
+    if (!embedded) return undefined;
+    const confirmHighNow = async (event) => { const { items, review: run } = bulkRef.current; if (items.length && run) await run(items, (n) => `${n} information${n > 1 ? "s" : ""} validée${n > 1 ? "s" : ""}`); event.detail?.done?.(items.length); };
+    window.addEventListener("calepin:confirm-high-candidates", confirmHighNow);
+    return () => window.removeEventListener("calepin:confirm-high-candidates", confirmHighNow);
+  }, [embedded]);
+  const highCount = (candidates || []).filter((c) => ["PROPOSED", "CONFLICT"].includes(c.factStatus) && ["FOUND_EXACT", "FOUND_DERIVED"].includes(c.status) && c.band?.prefill && c.status !== "CONFLICT" && (module === "ALL" || c.module === module)).length;
+  useEffect(() => { if (embedded) window.dispatchEvent(new CustomEvent("calepin:high-candidates", { detail: { count: highCount } })); }, [embedded, highCount]);
   if (candidates === null) return null;   // ingestion non activée pour ce compte
-  const visible = candidates.filter((c) => c.module === module);
+  const visible = candidates.filter((c) => module === "ALL" || c.module === module);
   const live = visible.filter((c) => ["PROPOSED", "CONFLICT"].includes(c.factStatus));
   const liveByModule = Object.fromEntries(MODULES.map((item) => [item.id, candidates.filter((candidate) => candidate.module === item.id && ["PROPOSED", "CONFLICT"].includes(candidate.factStatus)).length]));
   const selectedLotCount = Array.isArray(project.selected) ? project.selected.length : 0;
   const stale = visible.filter((c) => c.factStatus === "STALE");
   const done = visible.filter((c) => ["CONFIRMED", "REJECTED"].includes(c.factStatus));
-  const groupOf = (c) => (c.status === "CONFLICT" ? "conflict" : !["FOUND_EXACT", "FOUND_DERIVED"].includes(c.status) ? "notfound" : c.band.prefill ? "review" : "low");
+  const groupOf = (c) => (c.status === "CONFLICT" ? "conflict" : !["FOUND_EXACT", "FOUND_DERIVED"].includes(c.status) ? "notfound" : "review");
   const searchNeedle = reviewSearch.trim().toLowerCase();
-  const filteredLive = live.filter((candidate) => (!searchNeedle || `${candidate.label} ${candidate.displayValue || ""}`.toLowerCase().includes(searchNeedle)) && (reviewFilter === "all" || (reviewFilter === "conflict" && candidate.status === "CONFLICT") || (reviewFilter === "review" && candidate.band.prefill && candidate.status !== "CONFLICT") || (reviewFilter === "low" && !candidate.band.prefill && candidate.status !== "CONFLICT")));
+  const isHigh = (candidate) => candidate.band.prefill && candidate.status !== "CONFLICT";
+  const filteredLive = live.filter((candidate) => (!searchNeedle || `${candidate.label} ${candidate.displayValue || ""}`.toLowerCase().includes(searchNeedle)) && (reviewFilter === "all" || (reviewFilter === "conflict" && candidate.status === "CONFLICT") || (reviewFilter === "high" && isHigh(candidate)) || (reviewFilter === "relire" && !candidate.band.prefill && candidate.status !== "CONFLICT")));
   const grouped = Object.fromEntries(GROUPS.map(([id]) => [id, filteredLive.filter((c) => groupOf(c) === id)]));
   const selectable = live.filter((c) => ["FOUND_EXACT", "FOUND_DERIVED"].includes(c.status));
+  const highReady = selectable.filter(isHigh);
+  bulkRef.current = { items: highReady.map((c) => ({ id: c.id, action: "confirm" })), review };   // validables en une seule action : confiance élevée, valeur trouvée, sans conflit
+  const relireCount = live.filter((c) => c.status !== "CONFLICT" && !c.band.prefill).length;
   const toggle = (id) => setSelected((current) => { const next = new Set(current); next.has(id) ? next.delete(id) : next.add(id); return next; });
   const conflictExplanation = (candidate) => {
     const values = (candidate.alternatives || []).map((item) => item.display ?? item.value).filter(Boolean);
@@ -232,12 +253,13 @@ export function DocumentReview({ project, documents = [], onOpenCctpQuestionnair
   const Card = ({ c }) => <li className={`dr-card status-${c.status}`} data-dr-candidate={c.specId} data-dr-status={c.status}>
     <div className="dr-head">
       {selectable.includes(c) && <input type="checkbox" aria-label={`Sélectionner ${c.label}`} data-dr-select checked={selected.has(c.id)} onChange={() => toggle(c.id)} />}
-      <b data-dr-label>{c.label}</b><span className={`dr-band ${c.band.prefill ? "" : "low"}`} data-dr-band>{c.band.label}</span><span className="dr-todo">À vérifier</span></div>
+      <b data-dr-label>{c.label}</b><span className={`dr-band ${c.band.prefill ? "" : "low"}`} data-dr-band>{c.band.label}</span></div>
     {c.status === "CONFLICT"
       ? <div data-dr-conflict><p className="dr-section-kicker">DÉCISION À PRENDRE</p><div className="dr-verdict"><b>{conflictVerdict(c).label}</b><span>{conflictVerdict(c).text}</span></div><p className="dr-conflict-explanation">{conflictExplanation(c)}</p><TechnicalHelp value={`${c.label} ${c.alternatives.map((a) => a.display ?? a.value).join(" ")}`} evidence={c.evidence || []} /><ul className="dr-alternative-list">{c.alternatives.map((a, index) => <li key={index} data-dr-alternative><b>{a.display ?? String(a.value)}</b><TechnicalHelp value={a.display ?? a.value} evidence={a.evidence || []} /><Source evidence={a.evidence || []} compact />
         <button type="button" className="secondary" data-dr-choose disabled={busy} onClick={() => review([{ id: c.id, action: "correct", value: a.value }], (n) => `${n} valeur choisie`)}>Choisir cette valeur</button></li>)}</ul></div>
       : ["FOUND_EXACT", "FOUND_DERIVED"].includes(c.status) ? <><p className="dr-value" data-dr-value>{c.displayValue}</p>
         {c.currentDisplay && c.currentDisplay !== c.displayValue && <p className="dr-current" data-dr-current>Valeur actuelle dans le projet : <b>{c.currentDisplay}</b></p>}
+        <p className="dr-usedin" data-dr-used-in>Sera utilisé dans : <b>{MODULES.find((item) => item.id === c.module)?.label || "le projet"}</b></p>
         <details className="dr-source-fold"><summary>Voir la source</summary><Source evidence={c.evidence} /></details></>
         : <p className="muted" data-dr-notfound>{c.status === "AMBIGUOUS" ? "Plusieurs interprétations possibles dans les documents : " + c.alternatives.map((a) => a.display ?? a.value).join(" · ") : "Les documents ne donnent pas cette information."}</p>}
     {editing?.id === c.id ? <Editor c={c} /> : <div className="dr-actions">
@@ -248,6 +270,8 @@ export function DocumentReview({ project, documents = [], onOpenCctpQuestionnair
   </li>;
 
   const liveTotal = Object.values(liveByModule).reduce((sum, value) => sum + value, 0);
+  const liveAll = candidates.filter((candidate) => ["PROPOSED", "CONFLICT"].includes(candidate.factStatus));
+  const highAll = liveAll.filter(isHigh).length;
   const running = autoAnalysis && !["ready", "error"].includes(autoAnalysis.state);
   const deepAnalyse = async () => {
     setBusy(true); setError("");
@@ -265,33 +289,30 @@ export function DocumentReview({ project, documents = [], onOpenCctpQuestionnair
       setMessage("Les réponses détectées et leurs sources sont disponibles pour vérification.");
     } catch (error) { setError(errorText(error)); } finally { setBusy(false); }
   };
-  return <section className={`dr ${autoAnalysis?.state === "ready" ? "analysis-ready" : "analysis-idle"}`} data-document-review aria-label="Exploiter les documents dans le projet">
+  return <section className={`dr ${embedded ? "dr-embedded " : ""}${autoAnalysis?.state === "ready" ? "analysis-ready" : "analysis-idle"}${running ? " analysis-running" : ""}`} data-document-review aria-label="Exploiter les documents dans le projet">
     <div className={`dr-summary ${autoAnalysis ? `is-${autoAnalysis.state}` : ""}`} data-dr-auto-analysis role="status" aria-live="polite">
       <div className="dr-summary-text">
-        {running ? <><b>{autoAnalysis.label}</b><small>Cela peut prendre quelques instants.</small></>
+        {running ? <AnalysisProgress stage={autoAnalysis.stage ?? 1} filename={activeDocuments.length === 1 ? (activeDocuments[0].filename || "") : `${activeDocuments.length} documents`} documentType={activeDocuments.length === 1 ? (activeDocuments[0].documentType || activeDocuments[0].type || "") : ""} pages={autoAnalysis.pages} page={autoAnalysis.page} found={autoAnalysis.found} compact />
           : autoAnalysis?.state === "error" ? <><b>Analyse impossible</b><small>Vous pouvez relancer l’analyse.</small></>
-          : liveTotal > 0 ? <><b>{liveTotal} proposition{liveTotal > 1 ? "s" : ""} à vérifier</b><small>Rien n’est modifié avant votre confirmation.{Object.values(job?.summary?.documents || {}).some((item) => item.ocr_pending) ? " Des pages scannées sont encore en cours de lecture : relancez l’analyse dans quelques minutes pour les inclure." : ""}</small></>
+          : liveTotal > 0 ? <><b>{liveTotal} information{liveTotal > 1 ? "s" : ""} à vérifier</b><small>{highAll > 0 ? `${highAll} à confiance élevée · ${liveTotal - highAll} à relire. ` : ""}Rien ne sera appliqué sans votre validation.{Object.values(job?.summary?.documents || {}).some((item) => item.ocr_pending) ? " Des pages scannées sont encore en cours de lecture : relancez l’analyse dans quelques minutes pour les inclure." : ""}</small></>
           : activeDocuments.length === 0 ? <><b>Aucun document à analyser</b><small>Importez d’abord un document.</small></>
-          : <><b>Aucune proposition en attente</b><small>Lancez l’analyse pour chercher des informations dans vos documents.</small></>}
-        {running && <div className="dr-simple-steps" aria-label="Avancement de l’analyse"><span className={autoAnalysis.done >= 1 ? "on" : ""}>1&nbsp; Lire</span><span className={autoAnalysis.done >= 2 ? "on" : ""}>2&nbsp; Comprendre</span><span className={autoAnalysis.done >= 2.8 ? "on" : ""}>3&nbsp; Préparer</span></div>}
-        {running && <div className="dr-auto-progress"><span style={{ width: `${Math.round((autoAnalysis.done / 3) * 100)}%` }} /></div>}
+          : <><b>Aucune information en attente</b><small>Lancez l’analyse pour chercher des informations dans vos documents.</small></>}
       </div>
       {liveTotal > 0 && !running
-        ? <button className="dr-deep-button" type="button" onClick={() => setReviewOpen(!reviewOpen)}>{reviewOpen ? "Masquer" : "Vérifier les propositions"}</button>
+        ? <button className="link-button dr-collapse" type="button" aria-expanded={reviewOpen} data-dr-collapse onClick={() => setReviewOpen(!reviewOpen)}>{reviewOpen ? "Réduire ▴" : "Afficher ▾"}</button>
         : <button className="dr-deep-button" type="button" disabled={busy || running || !activeDocuments.length} onClick={deepAnalyse}>{busy ? "Analyse en cours…" : "Analyser le document"}</button>}
     </div>
     {error && <div className="err" role="alert" data-dr-error>{error}</div>}
     {message && <div className="price-message" role="status" data-dr-message>{message}</div>}
     {stale.length > 0 && <div className="dr-stale" role="status" data-dr-stale>Un document a changé depuis l’analyse : {stale.length} réponse{stale.length > 1 ? "s sont" : " est"} périmée{stale.length > 1 ? "s" : ""}. <button type="button" className="secondary dr-stale-rerun" data-dr-rerun disabled={busy || running || !activeDocuments.length} onClick={deepAnalyse}>{busy ? "Analyse en cours…" : "Relancer l’analyse"}</button></div>}
     {reviewOpen && <div className="dr-body">
-    <div className="dr-modules" role="tablist" aria-label="Destination des informations">
+    {!embedded && <div className="dr-modules" role="tablist" aria-label="Destination des informations">
       {MODULES.map((item) => <button key={item.id} type="button" role="tab" aria-selected={module === item.id} className={module === item.id ? "active" : ""} data-dr-module={item.id} onClick={async () => { if (item.id === "CCTP") { const ready = (candidates || []).filter((c) => c.module === "CCTP" && c.factStatus === "PROPOSED" && ["FOUND_EXACT", "FOUND_DERIVED"].includes(c.status) && c.band?.prefill); try { if (ready.length) await apiFetch(`${base}/candidates/review`, { method: "POST", body: JSON.stringify({ items: ready.map((c) => ({ id: c.id, action: "confirm" })) }) }); } catch { /* le questionnaire s'ouvre quand même */ } onOpenCctpQuestionnaire(); return; } setModule(item.id); setSelected(new Set()); setMessage(""); }}>
         <b>{item.label}</b><span>{liveByModule[item.id] || ""}</span>
       </button>)}
-    </div>
+    </div>}
     <details className="dr-more" data-dr-more>
       <summary>Filtrer et voir les détails de l’analyse</summary>
-      <div className="dr-review-filters" role="toolbar" aria-label="Filtrer les propositions"><span>Afficher :</span>{[["all", "Toutes"], ["conflict", "Conflits"], ["review", "À vérifier"], ["low", "Faible confiance"]].map(([id, label]) => <button key={id} type="button" className={reviewFilter === id ? "active" : ""} onClick={() => setReviewFilter(id)}>{label}{id === "conflict" && live.filter((c) => c.status === "CONFLICT").length ? ` (${live.filter((c) => c.status === "CONFLICT").length})` : ""}</button>)}</div>
       <label className="dr-review-search"><span>Rechercher une proposition</span><input value={reviewSearch} onChange={(event) => setReviewSearch(event.target.value)} placeholder="Question ou valeur…" /></label>
       <div className="dr-confidence-legend" aria-label="Légende des niveaux de confiance"><span><i className="high" /> Élevée : correspondance directe</span><span><i className="medium" /> Moyenne : à vérifier</span><span><i className="low" /> Faible : contexte incomplet</span></div>
       <button type="button" className="link-button dr-reanalyse" data-dr-analyse disabled={busy || running} onClick={() => { setAnalysedSignature(""); setAutoAnalysis(null); }}>Relancer l’analyse automatique</button>
@@ -302,7 +323,7 @@ export function DocumentReview({ project, documents = [], onOpenCctpQuestionnair
       {candidates && <div className="dr-auto-results" data-dr-auto-results>{MODULES.map((item) => { const rows = candidates.filter((candidate) => candidate.module === item.id && ["PROPOSED", "CONFLICT"].includes(candidate.factStatus)); const sources = [...new Set(rows.flatMap((candidate) => (candidate.evidence || []).map((evidence) => names[evidence.document_id]).filter(Boolean)))]; return <span key={item.id} className={rows.length ? "has-results" : ""}><b>{item.label}</b> {rows.length ? `${rows.length} à vérifier` : "aucune proposition"}{sources.length ? <small className="dr-result-source">Source : {sources.join(", ")}</small> : null}</span>; })}</div>}
       {facts?.length > 0 && <section className="dr-facts" data-dr-facts><h3>Facts extraits du document <span className="dr-count">{facts.length}</span></h3><ul>{facts.slice(0, 30).map((fact) => <li key={fact.id}><b>{fact.type}</b><span>{typeof fact.value === "object" ? JSON.stringify(fact.value) : String(fact.value)}</span><small>Page {fact.page || "—"} · {fact.excerpt}</small></li>)}</ul></section>}
     </details>
-    {module === "DPGF" && dpgfPreview?.count > 0 && <section className="dr-excel" data-dr-excel-preview>
+    {(module === "DPGF" || module === "ALL") && dpgfPreview?.count > 0 && <section className="dr-excel" data-dr-excel-preview>
       <div className="dr-excel-head"><div><h3>Bordereau Excel détecté</h3><p>{dpgfPreview.count} poste{dpgfPreview.count > 1 ? "s" : ""} identifié{dpgfPreview.count > 1 ? "s" : ""}. Les quantités et prix vides ne sont pas inventés.</p></div>
         <button type="button" className="primary" disabled={busy || dpgfSelected.size === 0} onClick={importDpgf}>Importer la sélection dans le DPGF ({dpgfSelected.size})</button></div>
       <div className="dr-excel-list">{dpgfPreview.rows.map((row) => { const key = `${row.documentId}:${row.row}`; return <label key={key}>
@@ -311,14 +332,23 @@ export function DocumentReview({ project, documents = [], onOpenCctpQuestionnair
       </label>; })}</div>
     </section>}
     {job?.summary?.unsupported_modules?.length > 0 && <small className="muted" data-dr-unsupported>Cette destination n’est pas encore exploitable automatiquement.</small>}
-    {selectable.length > 0 && <div className="dr-batch" data-dr-batch>
-      <button type="button" className="link-button" data-dr-select-confident onClick={() => setSelected(new Set(selectable.filter((c) => c.band.prefill).map((c) => c.id)))}>Sélectionner les réponses fiables</button>
-      <button type="button" className="primary" data-dr-confirm-selected disabled={busy || selected.size === 0} onClick={() => review([...selected].map((id) => ({ id, action: "confirm" })), (n) => `${n} réponse${n > 1 ? "s" : ""} confirmée${n > 1 ? "s" : ""}`)}>Confirmer la sélection ({selected.size})</button>
-      <button type="button" className="secondary" data-dr-reject-selected disabled={busy || selected.size === 0} onClick={() => review([...selected].map((id) => ({ id, action: "reject" })), (n) => `${n} réponse${n > 1 ? "s" : ""} rejetée${n > 1 ? "s" : ""}`)}>Rejeter la sélection</button></div>}
+    {!embedded && live.length > 0 && <div className="dr-filterbar" data-dr-filterbar role="toolbar" aria-label="Filtrer les propositions">
+      {[["all", "Toutes", live.length], ["high", "Confiance élevée", live.filter(isHigh).length], ["relire", "À relire", relireCount], ["conflict", "Contradictions", live.filter((c) => c.status === "CONFLICT").length]].filter(([id, , n]) => id === "all" || n > 0).map(([id, label, n]) => <button key={id} type="button" className={`dr-chip${reviewFilter === id ? " on" : ""}`} data-dr-filter={id} onClick={() => setReviewFilter(id)}>{label} <i>{n}</i></button>)}</div>}
+    {!embedded && highReady.length > 0 && <div className="dr-batch" data-dr-batch>
+      {confirmHigh
+        ? <div className="dr-confirm-high" role="alertdialog" aria-label="Confirmer la validation en masse"><span>Valider {highReady.length} information{highReady.length > 1 ? "s" : ""} ? Chaque information sera appliquée au projet lorsqu’un champ correspondant existe.</span>
+            <button type="button" className="primary" data-dr-confirm-high disabled={busy} onClick={async () => { setConfirmHigh(false); await review(highReady.map((c) => ({ id: c.id, action: "confirm" })), (n) => `${n} information${n > 1 ? "s" : ""} validée${n > 1 ? "s" : ""}`); }}>Valider les {highReady.length}</button>
+            <button type="button" className="secondary" onClick={() => setConfirmHigh(false)}>Annuler</button></div>
+        : <button type="button" className="primary" data-dr-validate-high disabled={busy} onClick={() => setConfirmHigh(true)}>Valider les {highReady.length} information{highReady.length > 1 ? "s" : ""} à confiance élevée</button>}
+      <small className="muted">L’IA propose, vous validez : les autres restent à relire une par une.</small></div>}
+    {selected.size > 0 && <div className="dr-batch dr-batch-manual" data-dr-batch-selection>
+      <button type="button" className="primary" data-dr-confirm-selected disabled={busy} onClick={() => review([...selected].map((id) => ({ id, action: "confirm" })), (n) => `${n} réponse${n > 1 ? "s" : ""} confirmée${n > 1 ? "s" : ""}`)}>Valider la sélection ({selected.size})</button>
+      <button type="button" className="secondary" data-dr-reject-selected disabled={busy} onClick={() => review([...selected].map((id) => ({ id, action: "reject" })), (n) => `${n} réponse${n > 1 ? "s" : ""} rejetée${n > 1 ? "s" : ""}`)}>Rejeter la sélection ({selected.size})</button>
+      <button type="button" className="link-button" onClick={() => setSelected(new Set())}>Tout désélectionner</button></div>}
     {GROUPS.map(([id, title, help], groupIndex) => grouped[id].length > 0 && <details key={id} className="dr-group" data-dr-group={id} open={groupIndex === GROUPS.findIndex(([gid]) => grouped[gid].length > 0) || undefined}><summary><h3>{title} <span className="dr-count">{grouped[id].length}</span></h3></summary><p className="muted">{help}</p>
       <ul className="dr-list">{grouped[id].slice(0, expandedGroups[id] ? undefined : 4).map((c) => <Card key={c.id} c={c} />)}</ul>
       {grouped[id].length > 4 && !expandedGroups[id] && <button type="button" className="link-button dr-show-more" onClick={() => setExpandedGroups((current) => ({ ...current, [id]: true }))}>Afficher les {grouped[id].length - 4} autres</button>}</details>)}
-    {live.length === 0 && visible.length > 0 && <p className="muted" data-dr-nothing>Aucune proposition en attente de revue pour ce module.</p>}
+    {live.length === 0 && visible.length > 0 && <p className="muted" data-dr-nothing>Aucune information en attente de revue pour cette destination.</p>}
     {done.length > 0 && <details open={showDone} onToggle={(e) => setShowDone(e.currentTarget.open)} data-dr-done><summary>Déjà traitées ({done.length})</summary>
       <ul className="dr-list">{done.map((c) => <li key={c.id} className="dr-card done" data-dr-done-item={c.factStatus}><b>{c.label}</b> — {c.displayValue ?? "—"} <span className="dr-badge">{c.factStatus === "REJECTED" ? "Rejetée" : c.commitStatus === "COMMITTED" ? `Confirmée et reportée dans ${MODULES.find((item) => item.id === c.module)?.label || "le projet"}` : "Confirmée (à reporter à la main)"}</span></li>)}</ul></details>}
     </div>}

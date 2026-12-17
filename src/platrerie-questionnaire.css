@@ -100,3 +100,11 @@
 .pl-final-row .secondary{flex:none}
 .pl-final-confirm-list{margin:6px 0 0 18px;padding:0;font-size:13.5px}
 @media(max-width:600px){.pl-final-row{flex-direction:column;align-items:stretch}}
+
+/* Flux questionnaire ouvrage (ticket 992) */
+.pl-work-context { flex-wrap: wrap; }
+.pl-work-context > span.pl-work-meta { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; flex: 1 1 auto; }
+.pl-empty-step { margin: 14px 0; text-align: center; border: 1px dashed #cfd9d4; border-radius: 13px; padding: 24px; color: #5d6b64; display: grid; gap: 8px; justify-items: center; }
+.pl-empty-step b { color: #17231f; font-size: 14px; }
+.pl-empty-step p { margin: 0; font-size: 12.5px; }
+.pl-empty-step button { display: inline-flex; gap: 6px; align-items: center; margin-top: 6px; }

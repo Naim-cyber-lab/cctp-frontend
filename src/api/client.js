@@ -441,3 +441,4 @@ export const dismissDpgfRuleCandidate = (id) => apiFetch(`/dpgf-rule-candidates/
 
 export const freezeDevis = (cctpId, reason = '') => apiFetch(`/cctps/${cctpId}/dpgf/devis/freeze`, { method: 'POST', body: JSON.stringify({ reason }) });
 export const unfreezeDevis = (cctpId, reason = '') => apiFetch(`/cctps/${cctpId}/dpgf/devis/unfreeze`, { method: 'POST', body: JSON.stringify({ reason }) });
+export async function getCountryContext(){return apiFetch('/organization/country')}

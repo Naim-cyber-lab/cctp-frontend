@@ -104,3 +104,22 @@
 /* Le survol du libellé/champ ne doit pas allumer le crayon : seul le survol réel du crayon (data-hot) le met en évidence. */
 .canon-card label > .inline-pencil:hover:not([data-hot]) { background: transparent; border-color: transparent; box-shadow: none; opacity: .45; }
 .canon-card label > .inline-pencil[data-hot], .canon-card label > .inline-pencil:focus-visible { opacity: 1; background: #eef3ef; border-color: #cfd9d4; box-shadow: 0 0 0 2px #cfe0d5; }
+
+/* 1017 : questions de la Faisabilité aérées — chaque question est une unité lisible (label/champ 8 px, questions 20 px, groupes 32 px), sans cartes lourdes */
+.canon-card { gap: 22px; }
+.canon-card label { gap: 8px; }
+.canon-card label > span, .canon-card label > b { line-height: 1.35; }
+.canon-row { gap: 22px 20px; }
+.canon-row > label { flex: 1 1 220px; }
+.canon-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 22px 20px; }
+.canon-card fieldset { margin: 0; padding: 0; border: 0; display: grid; gap: 14px; }
+.canon-card fieldset + fieldset { margin-top: 10px; padding-top: 26px; border-top: 1px solid #eef1ee; }
+.canon-card fieldset > legend { padding: 0; margin-bottom: 14px; font-weight: 600; font-size: 14px; }
+.canon-row > label select, .canon-row > label input:not([type=checkbox]):not([type=radio]), .canon-grid > label select, .canon-grid > label input:not([type=checkbox]):not([type=radio]) { min-height: 44px; padding: 8px 12px; border-radius: 10px; box-sizing: border-box; }
+.canon-card label > .inline-pencil { top: -2px; }
+@media (max-width: 760px) { .canon-card { gap: 20px; } .canon-row, .canon-grid { gap: 20px 16px; } .canon-grid { grid-template-columns: 1fr; } }
+
+/* 1027 : compléments du cadrage */
+[data-canon-complements] .canon-sub { display: block; margin: 14px 0 6px; font-size: 13px; color: #45564f; }
+[data-canon-complements] label.wide { grid-column: 1 / -1; }
+[data-canon-complements] textarea { width: 100%; min-height: 64px; }
