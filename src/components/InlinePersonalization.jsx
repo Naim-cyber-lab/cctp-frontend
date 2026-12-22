@@ -1,3 +1,4 @@
+import { RuleForm } from "./RuleForm";
 import { Fragment, useEffect, useState } from "react";
 import { Pencil, X } from "lucide-react";
 import { apiFetch, getQuestionnaireCatalog, listQuestionChanges, proposeQuestionChange } from "../api/client";
@@ -21,6 +22,7 @@ function QuestionEditor({ questionId, info, onClose, projectId }) {
   const [question, setQuestion] = useState(null), [standardQ, setStandardQ] = useState(null);
   const [label, setLabel] = useState(""), [answers, setAnswers] = useState([]), [required, setRequired] = useState(false), [scope, setScope] = useState("agency");
   const [busy, setBusy] = useState(false), [error, setError] = useState(""), [notice, setNotice] = useState("");
+  const [draftRule,setDraftRule]=useState(null);
   const [compare, setCompare] = useState(false), [tested, setTested] = useState(false);
   const consequences = useQuestionConsequences(projectId, questionId);   // 1028 : une seule source pour Impact métier et Règles (vrais moteurs sur copie)
   useEffect(() => {
@@ -64,19 +66,24 @@ function QuestionEditor({ questionId, info, onClose, projectId }) {
   };
   const typeLabel = ({ single: "choix unique", multi: "choix multiples", multi_text: "choix multiples + texte", text: "texte court", textarea: "texte long", number: "nombre", boolean: "oui / non" })[question.answer_type] || question.answer_type;
   const changed = labelChangedNow || added.length > 0 || removed.length > 0 || renamed.length > 0 || required !== Boolean(question.required);
-  const tab_ = (id, name) => <button key={id} type="button" role="tab" aria-selected={tab === id} className={tab === id ? "primary" : "secondary"} data-question-tab={id} onClick={() => setTab(id)} style={{ padding: "0 8px", height: 34, flex: "0 0 auto", whiteSpace: "nowrap", fontSize: 13 }}>{name}</button>;
+  const tab_ = (id, name) => <button key={id} type="button" role="tab" aria-selected={tab === id} className="qe-pill" data-question-tab={id} onClick={() => setTab(id)}>{name}</button>;
+  const panels = {...consequences, edit:(module,rule)=> {
+    setDraftRule({module, rule});
+    document.querySelector("[data-question-body]")?.scrollTo(0,0);
+  }};
   const editing = tab === "question" || tab === "answers";   // 1028 : Tester / Enregistrer / Comparer ne concernent que la modification de la question
   return <section data-question-editor style={{ display: "grid", gap: 8, gridTemplateRows: "auto auto 1fr auto", gridTemplateColumns: "minmax(0, 1fr)", minHeight: 0, minWidth: 0 }}>
     {/* CCTP-QEDIT-013/014 : badge + portée compacts ; les onglets sont visibles sans scroll */}
     <div data-question-head style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
       <span className={`canon-badge ${question.customised ? "agency" : ""}`} data-question-origin style={{ fontSize: 11 }}>{question.customised ? "Personnalisé agence" : "Standard Calepin"}</span>
       <span role="radiogroup" aria-label="Portée de la modification" className="inline-scope" data-question-scope style={{ display: "inline-flex", gap: 4 }}>
-        <label data-question-scope-option="project" style={{ cursor: "pointer", padding: "3px 10px", borderRadius: 8, border: "1px solid #cfd9d4", ...(scope === "project" ? { background: "#17372e", color: "#fff", borderColor: "#17372e" } : { background: "#fff", color: "#1d2b25" }) }}><input type="radio" name="question-scope" checked={scope === "project"} onChange={() => setScope("project")} style={{ display: "none" }} />Ce projet</label>
-        <label data-question-scope-option="agency" style={{ cursor: "pointer", padding: "3px 10px", borderRadius: 8, border: "1px solid #cfd9d4", ...(scope === "agency" ? { background: "#17372e", color: "#fff", borderColor: "#17372e" } : { background: "#fff", color: "#1d2b25" }) }}><input type="radio" name="question-scope" checked={scope === "agency"} onChange={() => setScope("agency")} style={{ display: "none" }} />Mon agence</label></span></div>
+        <label data-question-scope-option="project" className="qe-pill" aria-checked={scope === "project"}><input type="radio" name="question-scope" checked={scope === "project"} onChange={() => {setDraftRule(null);setScope("project")}} style={{ display: "none" }} />Ce projet</label>
+        <label data-question-scope-option="agency" className="qe-pill" aria-checked={scope === "agency"}><input type="radio" name="question-scope" checked={scope === "agency"} onChange={() => {setDraftRule(null);setScope("agency")}} style={{ display: "none" }} />Mon agence</label></span></div>
     <div role="tablist" className="inline-tabs" data-question-tabs style={{ display: "flex", flexWrap: "nowrap", overflowX: "auto", gap: 4, minWidth: 0 }}>{[["metier", "Impact métier"], ["question", "Question"], ["answers", "Réponses"], ["rules", "Règles"], ["impact", "Portée"]].map(([id, name]) => tab_(id, name))}</div>
     <div data-question-body style={{ minHeight: 0, minWidth: 0, overflowY: "auto", overflowX: "hidden", display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: 8, alignContent: "start" }}>
       {scope === "project" && editing && <small className="muted" data-question-project-note>Pour ce projet, répondez directement dans le questionnaire : rien ne change pour les autres projets.</small>}
-      {tab === "metier" && <QuestionConsequencesPanel consequences={consequences} onClose={onClose} />}
+      {["metier","rules"].includes(tab) && consequences.data && <RuleForm key={scope+questionId} mode={tab === "metier" ? "impact" : "rules"} {...{scope,questionId,projectId,draftRule,setDraftRule,consequences}} />}
+      {tab === "metier" && <QuestionConsequencesPanel consequences={panels} onClose={onClose} />}
       {tab === "question" && <div style={{ display: "grid", gap: 8 }}><label>Libellé<input data-question-label value={label} onChange={(event) => setLabel(event.target.value)} /></label>
         <label className="inline-check"><input type="checkbox" checked={required} onChange={(event) => setRequired(event.target.checked)} /> Réponse obligatoire</label>
         <small className="muted">Type de réponse : {typeLabel}</small></div>}
@@ -89,7 +96,7 @@ function QuestionEditor({ questionId, info, onClose, projectId }) {
               <button type="button" role="menuitem" className="link-button" disabled={index === answers.length - 1} onClick={() => move(index, 1)}>Descendre</button>
               <button type="button" role="menuitem" className="link-button" onClick={() => remove(index)}>Supprimer</button></div></details></div>)}
         <button type="button" className="secondary" data-question-add-answer onClick={() => setAnswers((list) => [...list, { v: "", t: "" }])}>+ Ajouter une réponse</button></div> : <p className="muted">Cette question n’a pas de liste de réponses : la saisie est libre.</p>)}
-      {tab === "rules" && <QuestionRulesPanel consequences={consequences} />}
+      {tab === "rules" && <QuestionRulesPanel consequences={panels} />}
       {tab === "impact" && <div style={{ display: "grid", gap: 8 }}><QuestionScopePanel projectId={projectId} questionId={questionId} scope={scope} />
         {question.customised && standardQ && <button type="button" className="secondary" data-question-restore-standard disabled={busy} onClick={restoreStandard}>Restaurer le Standard Calepin</button>}</div>}
       {editing && <details data-question-compare open={compare} onToggle={(event) => setCompare(event.currentTarget.open)}><summary>Comparer avec le standard</summary>
@@ -105,7 +112,7 @@ function QuestionEditor({ questionId, info, onClose, projectId }) {
     </div>
     {/* CCTP-QEDIT-020 : un seul pied de page fixe, toujours visible */}
     <footer data-question-footer style={{ display: "flex", gap: 8, justifyContent: "flex-end", position: "sticky", bottom: 0, background: "var(--paper, #fff)", padding: "8px 0", borderTop: "1px solid #eef0ec" }}>
-      <button type="button" className="link-button" data-question-cancel onClick={() => onClose?.()}>{editing ? "Annuler" : "Fermer"}</button>
+      <button type="button" className="qe-close" data-question-cancel onClick={() => onClose?.()}>{editing ? "Annuler" : "Fermer"}</button>
       {editing && <><button type="button" className="secondary" data-question-test disabled={!changed || scope !== "agency"} onClick={() => setTested(true)}>Tester</button>
       <button type="button" className="primary" data-question-save disabled={busy || scope !== "agency"} onClick={save}>Enregistrer</button></>}</footer>
   </section>;

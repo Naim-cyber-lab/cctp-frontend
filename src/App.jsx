@@ -210,6 +210,8 @@ function AuthenticatedApp({ user, onLogout }) {
   }, [user?.email]);
   const [focusCommentId, setFocusCommentId] = useState(null);
   const changedTimer = useRef(null), activeProjectRef = useRef(null), collaborativeRef = useRef(false), loadProjectRef = useRef(null);
+  // 1042 : une validation dans Documents met à jour le questionnaire, le CCTP et la DPGF sans recharger la page
+  useEffect(() => { const reload = (e) => { if (e.detail?.projectId) loadProjectRef.current?.(e.detail.projectId).catch(() => {}); }; window.addEventListener("calepin:project-changed", reload); return () => window.removeEventListener("calepin:project-changed", reload); }, []);
   // Un CCTP partagé avec moi doit apparaître sans recharger : événement en direct, retour sur l'onglet, et rafraîchissement régulier.
   useEffect(() => {
     const unsubscribe = realtime.subscribe?.((event) => {

@@ -192,7 +192,8 @@ export function DocumentReview({ project, documents = [], onOpenCctpQuestionnair
     return () => window.removeEventListener("calepin:confirm-high-candidates", confirmHighNow);
   }, [embedded]);
   const highCount = (candidates || []).filter((c) => ["PROPOSED", "CONFLICT"].includes(c.factStatus) && ["FOUND_EXACT", "FOUND_DERIVED"].includes(c.status) && c.band?.prefill && c.status !== "CONFLICT" && (module === "ALL" || c.module === module)).length;
-  useEffect(() => { if (embedded) window.dispatchEvent(new CustomEvent("calepin:high-candidates", { detail: { count: highCount } })); }, [embedded, highCount]);
+  const pendingTotal = (candidates || []).filter((c) => ["PROPOSED", "CONFLICT"].includes(c.factStatus)).length;
+  useEffect(() => { if (embedded) window.dispatchEvent(new CustomEvent("calepin:high-candidates", { detail: { count: highCount, total: pendingTotal } })); }, [embedded, highCount, pendingTotal]);
   if (candidates === null) return null;   // ingestion non activée pour ce compte
   const visible = candidates.filter((c) => module === "ALL" || c.module === module);
   const live = visible.filter((c) => ["PROPOSED", "CONFLICT"].includes(c.factStatus));

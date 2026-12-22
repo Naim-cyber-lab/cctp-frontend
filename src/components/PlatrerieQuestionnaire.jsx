@@ -82,6 +82,16 @@ function RequirementsField({question,value,onChange,label,choices}){
 const PERF_WIDGETS={'Feu':['CW-FIRE'],'Acoustique':['CW-ACOUSTIC'],'Thermique':['CW-THERMAL'],'Hygiène':['CW-HUMIDITY','CW-ENV'],'Résistance aux chocs':['CW-IMPACT'],'Sûreté':['CW-SECURITY'],'Sismique':['CW-SEISMIC']};
 
 function QuestionField({question,value,onChange,candidate,family,choices}){
+// 1041 : unité attendue d'une réponse chiffrée (même règle que le CCTP et la DPGF : question_measures.py)
+const withMeasure=(manifest,question)=>manifest.measures?.[question.id]?{...question,measure:manifest.measures[question.id]}:question;
+function measureHint(measure,value){
+ const text=String(Array.isArray(value)?'':value??'').trim(); if(!measure||!text)return measure?.example?{text:`Exemple : ${measure.example}`}:null;
+ const bare=/^[<>≤≥=~]*\s*(-?\d+(?:[  ]?\d{3})*(?:[.,]\d+)?)$/.exec(text.replace(/^oui\s*[—–-]\s*/i,'')); if(!bare)return null;
+ const number=Number(bare[1].replace(/[  ]/g,'').replace(',','.'));
+ if(number<=0)return {error:true,text:`Valeur impossible : elle ne sera pas reprise dans les documents. Exemple : ${measure.example}`};
+ return measure.unit&&number>=measure.min&&number<=measure.max?{text:`Lu comme : ${text} ${measure.unit}`}:{error:true,text:'Précisez l’unité dans la réponse (ex. mm, cm, m).'};
+}
+
  const [agency,setAgency]=useState(false);
  useEffect(()=>{let live=true;loadAgencyIds().then(ids=>{if(live)setAgency(ids.has(question.id))});return()=>{live=false}},[question.id]);
  // PLATRERIE-01 : certaines listes dépendent de la famille d'ouvrage (options_by_family) ; une ancienne réponse hors liste reste affichée.
@@ -112,12 +122,12 @@ function QuestionField({question,value,onChange,candidate,family,choices}){
    {candidate&&<span className="pl-evidence"><Sparkles size={12}/><span><b>Proposition IA · {Math.round(candidate.confidence*100)} %</b><small>{candidate.evidence||candidate.source}</small></span></span>}
   </div>;
  }
- return <label className="pl-question" data-question-id={question.id}><span className="pl-question-head"><b>{label}</b>{agency&&<span className="pl-agency-badge" data-agency-badge title="Question personnalisée par votre agence">Agence</span>}<small>{question.id}</small><InlinePersonalizationTrigger label="Personnaliser cette question pour mon agence" onOpen={()=>window.dispatchEvent(new CustomEvent('calepin:inline-personalize',{detail:{entityType:'question',entityId:question.id}}))}/></span>{question.help&&<small className="pl-help" data-question-help>{question.help}</small>}{legacyAnswer&&question.legacy_note&&<small className="pl-help pl-legacy-note" data-legacy-answer>{question.legacy_note}</small>}{options.length&&(question.answer_type==='single'||yesNoConfirm)?<><select value={question.extensible&&isOtherAnswer(value)?'Autre':(value||'')} onChange={event=>onChange(event.target.value==='Autre'&&isOtherAnswer(value)?value:event.target.value)}><option value="">Sélectionner…</option>{options.map(option=><option key={option} value={option}>{question.option_labels?.[option]||option}</option>)}</select>{question.extensible&&isOtherAnswer(value)&&<input className="pl-other-input" data-other-input value={otherText(value)} onChange={event=>onChange(otherAnswer(event.target.value))} placeholder="Précisez votre réponse…" aria-label={`${label} — réponse personnalisée`}/>}</>:isLong?<textarea rows={3} value={Array.isArray(value)?value.join(' ; '):value||''} onChange={event=>onChange(event.target.value)} placeholder="À renseigner…"/>:<input value={Array.isArray(value)?value.join(' ; '):value||''} onChange={event=>onChange(event.target.value)} placeholder={options.length?options.join(' · '):'À renseigner…'}/>} {candidate&&<span className="pl-evidence"><Sparkles size={12}/><span><b>Proposition IA · {Math.round(candidate.confidence*100)} %</b><small>{candidate.evidence||candidate.source}</small></span></span>}</label>
+ return <label className="pl-question" data-question-id={question.id}><span className="pl-question-head"><b>{label}</b>{agency&&<span className="pl-agency-badge" data-agency-badge title="Question personnalisée par votre agence">Agence</span>}<small>{question.id}</small><InlinePersonalizationTrigger label="Personnaliser cette question pour mon agence" onOpen={()=>window.dispatchEvent(new CustomEvent('calepin:inline-personalize',{detail:{entityType:'question',entityId:question.id}}))}/></span>{question.help&&<small className="pl-help" data-question-help>{question.help}</small>}{legacyAnswer&&question.legacy_note&&<small className="pl-help pl-legacy-note" data-legacy-answer>{question.legacy_note}</small>}{options.length&&(question.answer_type==='single'||yesNoConfirm)?<><select value={question.extensible&&isOtherAnswer(value)?'Autre':(value||'')} onChange={event=>onChange(event.target.value==='Autre'&&isOtherAnswer(value)?value:event.target.value)}><option value="">Sélectionner…</option>{options.map(option=><option key={option} value={option}>{question.option_labels?.[option]||option}</option>)}</select>{question.extensible&&isOtherAnswer(value)&&<input className="pl-other-input" data-other-input value={otherText(value)} onChange={event=>onChange(otherAnswer(event.target.value))} placeholder="Précisez votre réponse…" aria-label={`${label} — réponse personnalisée`}/>}</>:isLong?<textarea rows={3} value={Array.isArray(value)?value.join(' ; '):value||''} onChange={event=>onChange(event.target.value)} placeholder="À renseigner…"/>:<input value={Array.isArray(value)?value.join(' ; '):value||''} onChange={event=>onChange(event.target.value)} placeholder={options.length?options.join(' · '):'À renseigner…'}/>}{(()=>{const hint=measureHint(question.measure,value);return hint?<small className="pl-help" data-measure-hint style={hint.error?{color:'#8a2d2d'}:undefined}>{hint.text}</small>:null})()} {candidate&&<span className="pl-evidence"><Sparkles size={12}/><span><b>Proposition IA · {Math.round(candidate.confidence*100)} %</b><small>{candidate.evidence||candidate.source}</small></span></span>}</label>
 }
 
 /** Indicateurs de la « revue documentaire » : calculés sur les mêmes questions visibles que le questionnaire (même moteur de règles). */
 export function enumerateQuestions(manifest,state){
- const questionMap=Object.fromEntries(manifest.questions.map(question=>[question.id,question]));
+ const questionMap=Object.fromEntries(manifest.questions.map(question=>[question.id,withMeasure(manifest,question)]));
  const widgets=manifest.widgets.map(widget=>({...widget,scope:widgetScope(widget)}));
  const visible=(widget,answers)=>widget.questions.map(id=>questionMap[id]).filter(question=>question&&!PROJECT_GLOBAL_QUESTION_IDS.has(question.id)&&isQuestionVisible(question.id,manifest.applicability,answers));
  const items=[];
@@ -208,7 +218,7 @@ export function PlatrerieQuestionnaire({focus,manifest,state,candidates,onOpenPr
  // Ticket 991 : nature, destination, occupation et phases viennent des Informations générales (source unique) ; on les recopie dans les réponses projet pour la génération mais on ne les redemande plus.
  const inherited=useInheritedProjectAnswers(projectId);
  useEffect(()=>{Object.entries(inherited).forEach(([id,value])=>{if(String(state.project?.[id]??'')!==String(value))onChangeProject(id,value)})},[inherited]);// eslint-disable-line react-hooks/exhaustive-deps
- const questionMap=useMemo(()=>Object.fromEntries(manifest.questions.map(question=>[question.id,question])),[manifest]);
+ const questionMap=useMemo(()=>Object.fromEntries(manifest.questions.map(question=>[question.id,withMeasure(manifest,question)])),[manifest]);
  const candidateMap=useMemo(()=>Object.fromEntries(candidates.map(item=>[item.questionId,item])),[candidates]);
  const widgets=useMemo(()=>manifest.widgets.map(widget=>({...widget,scope:widgetScope(widget)})),[manifest]);
  const steps=useMemo(()=>[...new Set(widgets.map(widget=>widget.step))],[widgets]);

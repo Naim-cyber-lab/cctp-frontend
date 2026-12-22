@@ -1,3 +1,4 @@
+import './account-menu.css';
 import { useEffect, useRef, useState } from 'react';
 import { BookOpenCheck, Building2, Check, ChevronDown, CircleCheckBig, FolderKanban, LogOut, Menu, MessageCircle, Settings, UserRound, X } from 'lucide-react';
 import { claimOverlay, onOverlayExclusive, setOverlay } from '../overlays';
