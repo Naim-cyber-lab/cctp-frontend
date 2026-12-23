@@ -1,5 +1,6 @@
 import { CheckCircle2, ChevronDown, CircleAlert, Info, RefreshCw, TriangleAlert } from "lucide-react";
 import { useEffect, useState } from "react";
+import { openDeliverable } from "../utils/openDeliverable";
 import { decideCctpConsistencyIssue, getCctpConsistencyAudit, runCctpConsistencyAudit } from "../api/client";
 import "../dce-quality.css";
 
@@ -99,7 +100,7 @@ export function CctpConsistencyAudit({ project, lotTitles = {}, onOpenLot, onOpe
       {visible.length > 0 && <div className="dq-list">{visible.map((issue) => <article key={issue.id} className={`dq-issue sev-${issue.severity.toLowerCase()}`}>
         <header><span className="dq-sev" data-quality-severity={issue.severity}>{issue.severity === "HIGH" ? "Erreur" : issue.severity === "LOW" ? "Information" : "À vérifier"}</span><h4>{issue.title}</h4></header>
         <p>{issue.message}</p>
-        <div className="dq-evidence">{(issue.evidence || []).map((evidence) => <blockquote key={`${issue.id}-${evidence.lotId}-${evidence.excerpt}`}><b>{evidence.lotId ? lotName(evidence.lotId, evidence.lotTitle) : evidence.lotTitle}</b><p>{evidence.excerpt}</p>{evidence.target?.type === "DOCUMENT_CONFLICT" ? <button type="button" className="dq-link" data-quality-open="DOCUMENT_CONFLICT" onClick={() => onOpenDocuments?.()}>Résoudre le conflit</button> : <button type="button" className="dq-link" data-quality-open={evidence.target?.type || "LOT"} onClick={() => onOpenLot?.(evidence.lotId)}>{evidence.target?.type === "QUESTION" ? "Ouvrir la question" : "Voir le lot"}</button>}</blockquote>)}</div>
+        <div className="dq-evidence">{(issue.evidence || []).map((evidence) => <blockquote key={`${issue.id}-${evidence.lotId}-${evidence.excerpt}`}><b>{evidence.lotId ? lotName(evidence.lotId, evidence.lotTitle) : evidence.lotTitle}</b><p>{evidence.excerpt}</p>{evidence.target?.type === "DOCUMENT_CONFLICT" ? <button type="button" className="dq-link" data-quality-open="DOCUMENT_CONFLICT" onClick={() => onOpenDocuments?.()}>Résoudre le conflit</button> : <button type="button" className="dq-link" data-quality-open={evidence.target?.type || "LOT"} onClick={() => { const link = evidence.target?.type === "QUESTION" ? openDeliverable("question", evidence.target) : openDeliverable("cctp", { lotId: evidence.lotId, text: String(evidence.excerpt || "").replace(/^…|…$/g, "").trim() }); if (link) link.go(); else onOpenLot?.(evidence.lotId); }}>{evidence.target?.type === "QUESTION" ? openDeliverable("question", evidence.target)?.label || "Voir la question" : "Voir le passage du CCTP"}</button>}</blockquote>)}</div>
         <footer>{issue.suggestion && <small>{issue.suggestion}</small>}<button type="button" className="dq-link muted" onClick={() => ignoreIssue(issue.id)}>Ignorer avec justification</button></footer>
       </article>)}</div>}
 

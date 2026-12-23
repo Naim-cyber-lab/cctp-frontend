@@ -1,3 +1,4 @@
+import { publishCadrage } from "../utils/cadrageLive";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Download, Eye, Info } from "lucide-react";
 import { apiFetch, downloadCanonicalNotice, openAttachmentProof } from "../api/client";
@@ -31,7 +32,7 @@ function useCanonical(id, onSaved) {
   const scheduled = useRef(false);
   const saved = useRef(onSaved);
   saved.current = onSaved;
-  useEffect(() => { setData(null); getCanonical(id).then((d) => { latest.current = d.state; setData(d); }).catch((e) => setError(errorText(e))); return () => clearTimeout(timer.current); }, [id]);
+  useEffect(() => { setData(null); getCanonical(id).then((d) => { latest.current = d.state; publishCadrage(id, { state: d.state }); setData(d); }).catch((e) => setError(errorText(e))); return () => clearTimeout(timer.current); }, [id]);
   const flush = useCallback(async () => {
     const mark = dirty.current;
     scheduled.current = false;
@@ -40,9 +41,11 @@ function useCanonical(id, onSaved) {
       const result = await saveCanonical(id, latest.current);
       setData((current) => ({ ...current, issues: result.issues, summary: result.summary, persisted: true, ...(dirty.current === mark ? { state: result.state } : {}) }));
       if (dirty.current === mark) latest.current = result.state;
+      publishCadrage(id, { state: latest.current, failed: false }, true);
       setError("");
       saved.current?.();
     } catch (e) {
+      publishCadrage(id, { failed: true });
       setError(e?.detail?.errors ? `${errorText(e)} ${e.detail.errors.map((x) => `${x.field_path} : ${x.message}`).join(" ; ")}` : errorText(e));
     } finally { setSaving(false); }
   }, [id]);
@@ -52,6 +55,7 @@ function useCanonical(id, onSaved) {
     latest.current = next;
     dirty.current += 1;
     setData((current) => ({ ...current, state: next }));
+    publishCadrage(id, { state: next });
     clearTimeout(timer.current);
     scheduled.current = true;
     timer.current = setTimeout(flush, 700);

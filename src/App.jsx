@@ -28,6 +28,8 @@ import { renumberSection } from "./utils/chapterNumbering";
 import { useCctpPresence } from "./hooks/useCctpPresence";
 import { CctpAccessPanel } from "./components/CctpAccessPanel";
 import { ProjectNav } from "./components/ProjectNav";
+import { ExactNavigation } from "./components/ExactNavigation";
+import "./components/question-differences.css";
 import { PackEngineNote, PackShellPanel } from "./components/PackShell";
 import { activeTab, productPack } from "./productPacks";
 import { useCountryContext } from "./hooks/useCountryContext";
@@ -183,7 +185,7 @@ function AuthenticatedApp({ user, onLogout }) {
     document.addEventListener("pointerdown", closeOutside);
     return () => document.removeEventListener("pointerdown", closeOutside);
   }, [tasksOpen, discussionOpen]);
-  const navigateProjectRef = useRef(null);
+  const navigateProjectRef = useRef(null), [keptDocs, setKeptDocs] = useState(null);
   useEffect(() => { navigateProjectRef.current = navigateProject; });
   useEffect(() => { const open = () => navigateProjectRef.current?.("feasibility"); window.addEventListener("calepin:open-general-info", open); return () => window.removeEventListener("calepin:open-general-info", open); }, []);
   // 1035 §10 : « Voir l'information dans Documents » depuis une réponse de questionnaire (traçabilité réponse → fait)
@@ -645,6 +647,10 @@ function AuthenticatedApp({ user, onLogout }) {
         : <NotificationToasts toasts={notifications.toasts} onDismiss={notifications.dismissToast} onOpen={(toast) => { notifications.dismissToast(toast.id); openNotification(toast); }} />}
       <ShareToasts toasts={shareToasts} onDismiss={(id) => setShareToasts((items) => items.filter((item) => item.id !== id))} onOpen={(toast) => { setShareToasts((items) => items.filter((item) => item.id !== toast.id)); openProject(toast.cctpId); }} />
       <MentionToasts toasts={realtime.toasts} onOpen={(toast) => { realtime.dismissToast(toast.id); openChatRef.current?.(toast.conversationId); }} onDismiss={realtime.dismissToast} />
+      {/* 1047 : la page Documents reste en mémoire pendant qu'on consulte un élément lié : filtres, sélections et position sont intacts au retour */}
+      {(view === "project-documents" || keptDocs === activeProjectId) && projectReady && <PageErrorBoundary key={`docs:${activeProjectId}`}><Suspense fallback={<RouteLoader label="Ouverture de la page…" />}>
+        <div hidden={view !== "project-documents"} data-kept-documents={view !== "project-documents" ? "" : undefined}><ProjectDocumentsPage project={project} onNavigate={navigateProject} onOpenWork={(chapterId, target) => { setWorkspaceTab("cctp"); editChapter(chapterId, target); }} initialFiles={docsStart?.projectId === project.id ? docsStart.files : null} startWith={docsStart && docsStart.projectId === project.id ? { label: { feasibility: "la Faisabilité", dpgf: "le DPGF", planning: "le Planning" }[docsStart.entry], onContinue: () => { const entry = docsStart.entry; setDocsStart(null); navigateProject(entry === "dpgf" ? "estimate" : entry); } } : null}/></div></Suspense></PageErrorBoundary>}
+      {project && <ExactNavigation projectId={project.id} view={view} navigate={navigateProject} onKeep={setKeptDocs} openLot={(chapterId, target) => { setWorkspaceTab("cctp"); editChapter(chapterId, target); }} />}
       <PageErrorBoundary key={`${view}:${activeProjectId}:${activeChapterId}`} {...(view === "project-feasibility" ? { homeLabel: "Revenir à la Faisabilité", onHome: () => navigateProject("feasibility") } : view === "project-planning" ? { homeLabel: "Revenir au Planning", onHome: () => navigateProject("planning") } : view === "quotes" ? { homeLabel: "Revenir à la DPGF", onHome: () => navigateProject("estimate") } : { onHome: goHome })}>
       <Suspense fallback={<RouteLoader label="Ouverture de la page…" />}>
       {packShell && <PackShellPanel tab={packShell} project={project} />}
@@ -684,7 +690,6 @@ function AuthenticatedApp({ user, onLogout }) {
         if (target === "cctp") setView("preview");
         else if (target) navigateProject(target);
       }} planningEnabled={planningEnabled}/>} 
-        {view === "project-documents" && projectReady && <ProjectDocumentsPage project={project} onNavigate={navigateProject} onOpenWork={(chapterId, target) => { setWorkspaceTab("cctp"); editChapter(chapterId, target); }} initialFiles={docsStart?.projectId === project.id ? docsStart.files : null} startWith={docsStart && docsStart.projectId === project.id ? { label: { feasibility: "la Faisabilité", dpgf: "le DPGF", planning: "le Planning" }[docsStart.entry], onContinue: () => { const entry = docsStart.entry; setDocsStart(null); navigateProject(entry === "dpgf" ? "estimate" : entry); } } : null}/>} 
       {view === "project-feasibility" && projectReady && <FeasibilityPage project={project} onNavigate={navigateProject}/>} 
       {view === "project-planning" && projectReady && planningEnabled && <PlanningPage key={project.id} project={project} onNavigate={navigateProject}/>}
       {view === "consult" && <ConsultationsPage key={`${consultProjectId}-${consultTarget?.nonce || 0}`} initialProjectId={consultProjectId} target={consultTarget} projects={projects.filter((item) => !item.archived)} />}

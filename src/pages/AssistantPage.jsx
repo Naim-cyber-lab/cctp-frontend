@@ -1,4 +1,4 @@
-﻿import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useDockTab } from "../assistantDock";
 import { GenerationReport, MissingDataPrompt, reportMessage } from "../components/MissingDataPrompt";
@@ -50,6 +50,7 @@ import {
   uploadAttachment,
   updateAttachment,
 } from "../api/client";
+import { clearLive, publishLive } from "../utils/questionnaireLive";
 import { PlatrerieQuestionnaire, questionnaireStats } from "../components/PlatrerieQuestionnaire";
 import { DocumentPrefill } from "../components/DocumentPrefill";
 import { WritingBlockDrawer, WritingBlockPencils } from "../components/WritingBlockInline";
@@ -231,6 +232,9 @@ export function AssistantPage({
       : [];
     return { project, works };
   });
+  // 1044 : une réponse saisie est enregistrée toute seule (avant : seulement en quittant le questionnaire ou en générant)
+  const qStateRef = useRef(qState), [saveFailed, setSaveFailed] = useState(false);
+  useEffect(() => { if (qStateRef.current === qState) return; qStateRef.current = qState; setDocumentDirty(true); }, [qState]);
   const [candidates, setCandidates] = useState(
     existing?.questionnaire?.candidates || [],
   );
@@ -1285,12 +1289,14 @@ export function AssistantPage({
   };
   const hadContent = useRef(Boolean(initialContent && initialContent.trim()));
   const persistSilently = async (content, html) => {
-    const revision = ++autosaveRevision.current;
+    const revision = ++autosaveRevision.current, sent = qState;
     try {
       await onSave(sectionPayload(content, html), { stay: true });
-      if (revision === autosaveRevision.current) setDocumentDirty(false);
+      if (revision === autosaveRevision.current && qStateRef.current === sent) setDocumentDirty(false);   // une réponse saisie pendant l'envoi reste à enregistrer
+      setSaveFailed(false);
     } catch (reason) {
       if (revision === autosaveRevision.current) {
+        setSaveFailed(true);
         setDocumentDirty(true);
         setError(`Enregistrement automatique impossible : ${reason.message}`);
       }
@@ -1386,6 +1392,8 @@ export function AssistantPage({
     }, 800);
     return () => clearTimeout(timer);
   }, [documentDirty, generated, editedHtml, loading, comparisonOpen, qState]);
+  useEffect(() => { publishLive({ projectId, state: qState, saved: !documentDirty && qStateRef.current === qState, failed: saveFailed }); }, [projectId, qState, documentDirty, saveFailed]);
+  useEffect(() => () => clearLive(projectId), [projectId]);
   const save = () => {
     const content = previewRef.current?.innerText?.trim() || generated;
     const html = previewRef.current?.innerHTML || editedHtml;

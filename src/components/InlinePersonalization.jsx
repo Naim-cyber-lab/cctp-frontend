@@ -17,14 +17,14 @@ export const openLibraryAt = (projectId, target) => window.dispatchEvent(new Cus
 const optionsOf = (value) => String(value || "").split(";").map((item) => item.trim()).filter(Boolean);
 
 /** Édition complète d'une question depuis le questionnaire (libellé, réponses, obligatoire) : même moteur que la Bibliothèque (modification de l'agence), avec avertissement avant de retirer une réponse. */
-function QuestionEditor({ questionId, info, onClose, projectId }) {
+function QuestionEditor({ questionId, info, onClose, projectId, workId }) {
   const [tab, setTab] = useState("metier");   // 1026 : le clic sur une question ouvre d’abord son impact métier
   const [question, setQuestion] = useState(null), [standardQ, setStandardQ] = useState(null);
   const [label, setLabel] = useState(""), [answers, setAnswers] = useState([]), [required, setRequired] = useState(false), [scope, setScope] = useState("agency");
   const [busy, setBusy] = useState(false), [error, setError] = useState(""), [notice, setNotice] = useState("");
   const [draftRule,setDraftRule]=useState(null);
   const [compare, setCompare] = useState(false), [tested, setTested] = useState(false);
-  const consequences = useQuestionConsequences(projectId, questionId);   // 1028 : une seule source pour Impact métier et Règles (vrais moteurs sur copie)
+  const consequences = useQuestionConsequences(projectId, questionId, workId);   // 1028 : une seule source pour Impact métier et Règles (vrais moteurs sur copie)
   useEffect(() => {
     apiFetch("/catalog/questionnaires/platrerie-06?standard=true").then((std) => setStandardQ((std.questions || []).find((item) => item.id === questionId) || null)).catch(() => {});
     Promise.all([getQuestionnaireCatalog(), listQuestionChanges().catch(() => [])]).then(([catalog, changes]) => {
@@ -67,10 +67,11 @@ function QuestionEditor({ questionId, info, onClose, projectId }) {
   const typeLabel = ({ single: "choix unique", multi: "choix multiples", multi_text: "choix multiples + texte", text: "texte court", textarea: "texte long", number: "nombre", boolean: "oui / non" })[question.answer_type] || question.answer_type;
   const changed = labelChangedNow || added.length > 0 || removed.length > 0 || renamed.length > 0 || required !== Boolean(question.required);
   const tab_ = (id, name) => <button key={id} type="button" role="tab" aria-selected={tab === id} className="qe-pill" data-question-tab={id} onClick={() => setTab(id)}>{name}</button>;
-  const panels = {...consequences, edit:(module,rule)=> {
+  const panels = {...consequences, close: onClose, edit:(module,rule)=> {
     setDraftRule({module, rule});
-    document.querySelector("[data-question-body]")?.scrollTo(0,0);
+    setTimeout(() => document.querySelector("[data-question-body] .qe-form")?.scrollIntoView({ block: "start" }), 0);   // 1044 : le formulaire est sous les conséquences
   }};
+  const ruleForm = (mode) => <RuleForm key={scope+questionId} mode={mode} {...{scope,questionId,projectId,draftRule,setDraftRule,consequences}} />;
   const editing = tab === "question" || tab === "answers";   // 1028 : Tester / Enregistrer / Comparer ne concernent que la modification de la question
   return <section data-question-editor style={{ display: "grid", gap: 8, gridTemplateRows: "auto auto 1fr auto", gridTemplateColumns: "minmax(0, 1fr)", minHeight: 0, minWidth: 0 }}>
     {/* CCTP-QEDIT-013/014 : badge + portée compacts ; les onglets sont visibles sans scroll */}
@@ -82,8 +83,8 @@ function QuestionEditor({ questionId, info, onClose, projectId }) {
     <div role="tablist" className="inline-tabs" data-question-tabs style={{ display: "flex", flexWrap: "nowrap", overflowX: "auto", gap: 4, minWidth: 0 }}>{[["metier", "Impact métier"], ["question", "Question"], ["answers", "Réponses"], ["rules", "Règles"], ["impact", "Portée"]].map(([id, name]) => tab_(id, name))}</div>
     <div data-question-body style={{ minHeight: 0, minWidth: 0, overflowY: "auto", overflowX: "hidden", display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: 8, alignContent: "start" }}>
       {scope === "project" && editing && <small className="muted" data-question-project-note>Pour ce projet, répondez directement dans le questionnaire : rien ne change pour les autres projets.</small>}
-      {["metier","rules"].includes(tab) && consequences.data && <RuleForm key={scope+questionId} mode={tab === "metier" ? "impact" : "rules"} {...{scope,questionId,projectId,draftRule,setDraftRule,consequences}} />}
-      {tab === "metier" && <QuestionConsequencesPanel consequences={panels} onClose={onClose} />}
+      {tab === "rules" && consequences.data && ruleForm("rules")}
+      {tab === "metier" && <QuestionConsequencesPanel consequences={panels} onClose={onClose} custom={consequences.data && ruleForm("impact")} />}
       {tab === "question" && <div style={{ display: "grid", gap: 8 }}><label>Libellé<input data-question-label value={label} onChange={(event) => setLabel(event.target.value)} /></label>
         <label className="inline-check"><input type="checkbox" checked={required} onChange={(event) => setRequired(event.target.checked)} /> Réponse obligatoire</label>
         <small className="muted">Type de réponse : {typeLabel}</small></div>}
@@ -118,8 +119,8 @@ function QuestionEditor({ questionId, info, onClose, projectId }) {
   </section>;
 }
 /** 1028 : sans droit de personnalisation, l’impact métier reste lisible (même source que l’éditeur). */
-function ReadOnlyQuestionImpact({ questionId, projectId, onClose }) {
-  const consequences = useQuestionConsequences(projectId, questionId);
+function ReadOnlyQuestionImpact({ questionId, projectId, onClose, workId }) {
+  const consequences = useQuestionConsequences(projectId, questionId, workId);
   return <QuestionConsequencesPanel consequences={consequences} onClose={onClose} />;
 }
 /** Drawer commun : élément actuel · pourquoi · Standard · version de l'agence · options · impact (avant/après sur ce projet) · brouillon · lien exact vers la Bibliothèque. */
@@ -253,8 +254,8 @@ export function InlinePersonalizationDrawer({ target, onClose, onViewCctp, onVie
       {isQuestion && <p className="muted" data-inline-scope style={{ margin: 0 }}>{info.scopeNote}</p>}
       {isQuestion && <button type="button" className="link-button" data-inline-library onClick={() => openLibraryAt(target.projectId, info.libraryTarget)}>Voir dans la Bibliothèque</button>}
       </DocsWrap>}
-      {canEdit && target.entityType === "question" && <QuestionEditor questionId={target.entityId} info={info} onClose={onClose} projectId={target.projectId} />}
-      {!canEdit && info && target.entityType === "question" && <ReadOnlyQuestionImpact questionId={target.entityId} projectId={target.projectId} onClose={onClose} />}{/* 1026 : l’impact métier reste lisible sans droit de personnalisation */}
+      {canEdit && target.entityType === "question" && <QuestionEditor questionId={target.entityId} info={info} onClose={onClose} projectId={target.projectId} workId={target.workId} />}
+      {!canEdit && info && target.entityType === "question" && <ReadOnlyQuestionImpact workId={target.workId} questionId={target.entityId} projectId={target.projectId} onClose={onClose} />}{/* 1026 : l’impact métier reste lisible sans droit de personnalisation */}
       {canEdit && isTask && <section data-inline-task-mode style={{ border: "1px solid #dde5df", borderRadius: 10, padding: "8px 12px", display: "grid", gap: 6 }}>
         {/* PLANNING-TASK-MODE-01 : d'abord « comment cette activité apparaît-elle ? » ; le découpage n'a de sens que si Calepin la crée */}
         <b>1. Comment « {info.title} » doit-elle apparaître dans le Planning ?</b>
@@ -288,7 +289,7 @@ export function InlinePersonalizationDrawer({ target, onClose, onViewCctp, onVie
 export function InlinePersonalizationHost({ projectId }) {
   const [target, setTarget] = useState(null);
   useEffect(() => {
-    const handler = (event) => { const detail = event.detail || {}; if (detail.entityType && detail.entityType !== "planning_task" && !detail.noHost) setTarget({ entityType: detail.entityType, entityId: detail.entityId, projectId: detail.projectId || projectId }); };
+    const handler = (event) => { const detail = event.detail || {}; if (detail.entityType && detail.entityType !== "planning_task" && !detail.noHost) setTarget({ entityType: detail.entityType, entityId: detail.entityId, workId: detail.workId || null, projectId: detail.projectId || projectId }); };
     window.addEventListener("calepin:inline-personalize", handler);
     return () => window.removeEventListener("calepin:inline-personalize", handler);
   }, [projectId]);

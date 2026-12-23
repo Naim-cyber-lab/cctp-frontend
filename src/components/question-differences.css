@@ -1,0 +1,48 @@
+/* 1044 / 1045 — réponse actuelle, conséquences, différences entre réponses */
+.qd-current{display:grid;gap:6px;padding:12px 14px;border:1px solid #cfd9d4;border-radius:12px;background:#f5f8f6;min-width:0;overflow-wrap:anywhere}
+.qd-current>b{font-size:16px;line-height:1.35;color:#1d2b25;white-space:pre-line}
+.qd-kicker{color:#5b6a62;font-weight:600}
+.qd-unsaved{color:#85480f;background:#fff1d2;border-radius:8px;padding:6px 10px;line-height:1.45}
+.is-stale .qd-module{opacity:.55}
+.qd-module{display:grid;grid-template-columns:minmax(0,1fr);gap:6px;padding:8px 0;border-top:1px solid #e4eae6;min-width:0}
+.qd-module-head{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.qd-module-head .qe-edit{margin-left:auto}
+.qd-none{margin:0;color:#5b6a62;font-size:13px;line-height:1.45}
+.qd-changes{list-style:none;margin:0;padding:0;display:grid;gap:10px}
+.qd-change{display:grid;grid-template-columns:22px minmax(0,1fr);gap:8px;margin:0;overflow-wrap:anywhere}
+.qd-change>div{display:grid;gap:3px;min-width:0}
+.qd-sign{width:22px;height:22px;border-radius:6px;display:grid;place-items:center;font-weight:700;line-height:1;background:#e8f3ec;color:#2f6b4f}
+.qd-change[data-q-change=REMOVED] .qd-sign{background:#fbeaea;color:#8a2d2d}
+.qd-change[data-q-change=MODIFIED] .qd-sign{background:#e8f0fa;color:#1f5c99}
+.qd-line{display:flex;gap:8px;align-items:baseline;flex-wrap:wrap;font-size:14px;line-height:1.4;color:#1d2b25}
+.qd-struck,.qd-delta del{text-decoration:line-through;color:#8a2d2d}
+.qd-delta{margin:0;font-size:13px;line-height:1.5}
+.qd-delta ins{text-decoration:none;background:#e8f3ec;color:#195138;border-radius:4px;padding:0 3px}
+.qd-text{padding:8px 12px;border:1px solid #d9ded6;border-radius:8px;background:#fff;font:14px/1.5 Georgia,"Times New Roman",serif}
+.qd-text p{margin:2px 0 0}
+.qd-text small{font:600 12px "DM Sans",sans-serif;color:#5b6a62}
+.qd-text.is-before p{text-decoration:line-through;color:#8a2d2d}
+.qd-actions{display:flex;gap:14px;flex-wrap:wrap}
+.qd-test{display:grid;grid-template-columns:minmax(0,1fr);gap:10px;padding:12px 0;border-top:1px solid #cfd9d4;min-width:0}
+.qd-test-open{display:flex;gap:8px;flex-wrap:wrap}
+.qd-compare{display:grid;gap:10px;min-width:0}
+.qd-answer{display:grid;gap:8px;padding:12px 14px;border:1px solid #dfe6e1;border-radius:12px;min-width:0}
+.qd-answer h5{margin:0;font-size:14px}
+.pl-units{display:inline-flex;gap:6px;flex-wrap:wrap;margin-top:4px}
+.pl-units button{border:1px solid #cfd9d4;border-radius:8px;background:#fff;color:#17372e;padding:4px 12px;font:600 13px "DM Sans",sans-serif;cursor:pointer;width:auto}
+.pl-units button:hover{background:#eef4f0}
+/* 1047 — élément ouvert depuis un lien : cadre visible, à l'écart de l'en-tête fixe */
+[data-goto-hit]{outline:3px solid #f2b705!important;outline-offset:3px;border-radius:8px;scroll-margin:140px 0}
+tr[data-goto-hit]>td{background:#fff8dc!important}
+.goto-bar{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);z-index:60;display:flex;gap:10px;align-items:center;max-width:min(720px,calc(100vw - 32px));padding:8px 10px;border-radius:12px;background:#17372e;color:#fff;box-shadow:0 8px 24px rgb(23 55 46 / .28)}
+.goto-bar p{margin:0 6px;font-size:14px;line-height:1.4}
+.goto-back,.goto-close{display:inline-flex;align-items:center;gap:8px;border:0;border-radius:8px;background:#fff;color:#17372e;padding:9px 14px;font:600 14px "DM Sans",sans-serif;cursor:pointer;width:auto}
+.goto-close{background:transparent;color:#fff;padding:9px}
+.di-pending{color:#5b6a62;font-size:13px}
+/* 1044 — mêmes boutons dans la modale du cadrage que dans celle du questionnaire */
+[data-feas-impact-metier] .qe-link{border:0;background:none;padding:2px 0;color:#1b4f7f;font:600 13px "DM Sans",sans-serif;cursor:pointer;text-align:left;width:fit-content}
+[data-feas-impact-metier] .qe-link:hover{text-decoration:underline}
+[data-feas-impact-metier] .qe-pill{border:1px solid #cfd8d1;border-radius:999px;background:#fff;color:#17372e;padding:7px 14px;font:600 13px "DM Sans",sans-serif;cursor:pointer;width:auto}
+[data-feas-impact-metier] .qe-pill[aria-pressed=true],[data-feas-impact-metier] .qe-pill[aria-expanded=true]{background:#17372e;border-color:#17372e;color:#fff}
+[data-feas-impact-metier] :is(.qe-link,.qe-pill):focus-visible{outline:2px solid #2f6b4f;outline-offset:2px}
+[data-feas-impact-reset],[data-q-sim-reset]{font-size:13px!important}
