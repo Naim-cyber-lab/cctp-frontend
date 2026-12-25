@@ -570,6 +570,14 @@ function AuthenticatedApp({ user, onLogout }) {
     setActiveChapterId(id);
     setView("assistant");
   };
+  // Comparer un lot depuis l'aperçu complet, puis revenir au même endroit. Le CCTP est relu avant : les autres ont pu y écrire en direct.
+  const [previewCompare, setPreviewCompare] = useState(null);
+  const compareFromPreview = async (chapterId, offset) => {
+    await loadProject(project.id);
+    setPreviewCompare({ chapterId, offset, open: true });
+    editChapter(chapterId);
+  };
+  useEffect(() => { if (view !== "assistant" && view !== "preview") setPreviewCompare(null); }, [view]);
   const reorderChapters = async (fromIndex, toIndex) => {
     if (!project || toIndex < 0 || toIndex >= project.selected.length) return;
     const selected = [...project.selected];
@@ -794,8 +802,10 @@ function AuthenticatedApp({ user, onLogout }) {
         <DocumentEditorPage
           project={project}
           focusCommentId={focusCommentId}
-          onEditAnswer={(chapterId, target) => editChapter(chapterId, target)}
+          onEditAnswer={(chapterId, target) => { setPreviewCompare(null); editChapter(chapterId, target); }}
           readOnly={project.accessRole === "read"}
+          onCompare={compareFromPreview}
+          returnTo={previewCompare}
           onBack={() => setView("draft")}
           onUnavailable={setUnavailableChapter}
           onSave={(name, sections) =>
@@ -810,14 +820,16 @@ function AuthenticatedApp({ user, onLogout }) {
           onClauseConsumed={() => setPendingClause(null)}
           onOpenLibrary={(section) => openAgencyLibrary({ projectId: project.id, chapterId: activeChapterId }, typeof section === "string" ? section : null)}
           initialFocus={answerFocus}
+          startComparison={Boolean(previewCompare?.open && previewCompare.chapterId === activeChapterId)}
+          onComparisonClosed={() => { setPreviewCompare((current) => ({ ...current, open: false })); setView("preview"); }}
           projectId={project.id}
           projectName={project.name}
           chapter={chapters.find((c) => c.id === activeChapterId)}
           chapterNumber={project.selected.indexOf(activeChapterId) + 1}
           existing={project.sections[activeChapterId]}
           onBack={() => setView("draft")}
-          onSave={async (section, { stay = false } = {}) => {
-            await saveSection(project.id, activeChapterId, section);
+          onSave={async (section, { stay = false, baseHtml = null } = {}) => {
+            await saveSection(project.id, activeChapterId, section, baseHtml);
             if (!stay) setView("draft");
           }}
           onGenerated={async (section) => {

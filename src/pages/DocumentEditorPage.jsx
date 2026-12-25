@@ -27,6 +27,7 @@ import {
   Redo2,
   Save,
   SlidersHorizontal,
+  Columns2,
   Sparkles,
   SpellCheck2,
   Stamp,
@@ -247,11 +248,33 @@ const goToTocTarget = (event, id, number = "", title = "") => {
   setTimeout(() => target.classList.remove("toc-target-flash"), 1600);
 };
 
-export function DocumentEditorPage({ project, onBack, onSave, onUnavailable, onEditAnswer, focusCommentId = null, readOnly = false }) {
+export function DocumentEditorPage({ project, onBack, onSave, onUnavailable, onEditAnswer, onCompare, returnTo = null, focusCommentId = null, readOnly = false }) {
   const { chapters } = useCatalog();
   const { user } = useAuth();
   const spellRootRef = useRef(null);
   const liveCollaboration = useLiveDocumentCollaboration(project.id, spellRootRef, readOnly);
+  // Comparer un lot : on attend que mes dernières frappes soient parties, puis on retient où j'en étais dans la page.
+  const syncRef = useRef(null); syncRef.current = liveCollaboration;
+  const [comparing, setComparing] = useState("");
+  const compareChapter = async (chapterId) => {
+    if (comparing) return;
+    setComparing(chapterId);
+    const offset = document.getElementById(`chapter-${chapterId}`).getBoundingClientRect().top;
+    try {
+      await new Promise((resolve) => setTimeout(resolve, 250));
+      for (let i = 0; i < 30 && syncRef.current.syncState === "saving"; i += 1) await new Promise((resolve) => setTimeout(resolve, 100));
+      if (syncRef.current.syncState !== "saved" && !saved) await save();
+      await onCompare(chapterId, offset);
+    } catch { setComparing(""); }
+  };
+  // Retour de la comparaison : le lot reprend sa place à l'écran ; répété le temps que les images et la page de garde prennent leur hauteur.
+  useEffect(() => {
+    if (!returnTo) return undefined;
+    const place = () => { const node = document.getElementById(`chapter-${returnTo.chapterId}`); if (node) window.scrollBy({ top: node.getBoundingClientRect().top - returnTo.offset, behavior: "instant" }); };
+    const timers = [0, 120, 350, 800].map((delay) => setTimeout(place, delay)), stop = () => timers.forEach(clearTimeout);
+    window.addEventListener("wheel", stop, { once: true, passive: true }); window.addEventListener("pointerdown", stop, { once: true });
+    return () => { stop(); window.removeEventListener("wheel", stop); window.removeEventListener("pointerdown", stop); };
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const documentImagePicker = useRef(null);
   const savedPageTemplateRef = useRef(null);
   const selected = project.selected
@@ -2593,6 +2616,7 @@ export function DocumentEditorPage({ project, onBack, onSave, onUnavailable, onE
                       >
                         <Sparkles size={14} /> IA spécialisée · {chapter.title}
                       </button>
+                      {!readOnly && onCompare && <button type="button" className="chapter-compare-button" data-preview-compare={chapter.id} disabled={Boolean(comparing)} onClick={() => compareChapter(chapter.id)} title="Ouvrir un ancien CCTP à côté de ce lot"><Columns2 size={14} aria-hidden="true" /> {comparing === chapter.id ? "Ouverture…" : "Comparer"}</button>}
                     </div>
                   </div>
                   <div

@@ -189,10 +189,10 @@ export function useProjects(user) {
       return null;
     }
   };
-  const saveSection = async (projectId, chapterId, section) => {
+  const saveSection = async (projectId, chapterId, section, baseHtml = null) => {
     const project = await apiFetch(
       `/cctps/${projectId}/sections/${chapterId}`,
-      { method: "PUT", body: JSON.stringify({ section }) },
+      { method: "PUT", body: JSON.stringify({ section, baseHtml }) },
     );
     setProjects((items) =>
       latestFirst(items.map((p) => (p.id === projectId ? project : p))),

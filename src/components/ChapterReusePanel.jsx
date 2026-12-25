@@ -1,6 +1,7 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ArrowDown, ArrowUp, Check, ChevronDown, Copy, FileText, GripVertical, Link2, Link2Off, Plus, Replace, Search, Undo2, X } from "lucide-react";
-import { getChapterReuseSources, getSourceCctp } from "../api/client";
+import { getChapterReuseSources, getReuseContent, getReuseLibrary } from "../api/client";
+import { useCatalog } from "../catalog/CatalogContext";
 import { alignBlocks, articleEnd, articleStart, cleanContent, commonShare, diffRanges, excerpt, naturalPlace, normalize, readBlocks, textOf, textToBlocksHtml } from "../utils/cctpCompare";
 import "../compare-workspace.css";
 
@@ -38,31 +39,66 @@ const SourceBlock = memo(function SourceBlock({ block, index, status, article, f
   );
 });
 
-function SourcePicker({ sources, chapterTitle, localNorms, onPick }) {
-  const [query, setQuery] = useState("");
+const kindOf = (item) => (item.type === "reference" ? "CCTP importé" : item.archived ? "CCTP archivé" : "CCTP du projet");
+const SCOPES = [["lot", "Ce lot"], ["all", "Tous les lots"]];
+
+function Excerpt({ hit }) { return hit ? <span className="cmp-excerpt" data-compare-excerpt>{hit.before}<mark>{hit.match}</mark>{hit.after}</span> : null; }
+
+/** Choix de l'ancien CCTP : les plus récents avec le même lot, ou tous les lots de tous les CCTP accessibles (recherche faite par le serveur). */
+function SourcePicker({ cctpId, chapterId, sources, chapterTitle, lotName, localNorms, scope, onScope, onPick }) {
+  const [query, setQuery] = useState(""), [library, setLibrary] = useState({ key: "", documents: [] }), [failed, setFailed] = useState("");
   const shares = useMemo(() => new Map(sources.map((item) => [item.id, commonShare(item.content, localNorms)])), [sources, localNorms]);
-  const needle = query.trim();
-  const shown = sources.map((item) => ({ item, hit: needle ? excerpt(item.content, needle) : null })).filter(({ item, hit }) => !needle || hit || normalize(item.title).includes(normalize(needle)));
+  const needle = query.trim(), all = scope === "all", wanted = needle.length > 1 ? needle : "", key = `${scope}|${wanted}`;
+  useEffect(() => {
+    if (!all && !wanted) return undefined;
+    let alive = true; setFailed("");
+    const timer = setTimeout(() => getReuseLibrary(cctpId, { query: wanted, chapterId: all ? "" : chapterId })
+      .then(({ documents }) => alive && setLibrary({ key, documents }))
+      .catch((reason) => alive && setFailed(reason.message)), wanted ? 300 : 0);
+    return () => { alive = false; clearTimeout(timer); };
+  }, [cctpId, chapterId, all, wanted, key]);
+  const ready = library.key === key, documents = ready ? library.documents : [];
+  const near = all ? [] : sources.map((item) => ({ item, hit: needle ? excerpt(item.content, needle) : null })).filter(({ item, hit }) => !needle || hit || normalize(item.title).includes(normalize(needle)));
+  // même lot, mais au-delà des plus récents : trouvés par le serveur
+  const older = all ? [] : documents.filter((item) => !near.some((other) => other.item.id === item.id)).map((item) => ({ item, hit: excerpt(item.lots[0].excerpt, needle) }));
+  const shown = [...near, ...older], waiting = !ready && !failed && (all || Boolean(wanted));
   return (
     <section className="cmp-picker" data-compare-picker>
       <h3>Quel ancien CCTP ouvrir à côté du vôtre ?</h3>
-      <p>{plural(sources.length, "document")} avec un lot {chapterTitle}.</p>
+      <div className="cmp-scope" role="radiogroup" aria-label="Où chercher" data-compare-scope>
+        {SCOPES.map(([id, label]) => <button key={id} type="button" role="radio" aria-checked={scope === id} data-compare-scope-option={id} onClick={() => onScope(id)}>{label}</button>)}
+      </div>
+      <p>{all ? "Tous les lots de tous les CCTP auxquels vous avez accès." : `Les CCTP récents avec un lot ${chapterTitle}. La recherche remonte aussi dans les plus anciens.`}</p>
       <label className="cmp-search">
         <Search size={16} aria-hidden="true" />
         <input autoFocus value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Chercher un nom, un produit, une phrase…" aria-label="Chercher dans vos anciens CCTP" data-compare-source-search />
       </label>
-      <ul>
+      {all ? <ul data-compare-library>
+        {documents.map((item) => (
+          <li key={`${item.type}-${item.id}`} className="cmp-doc" data-compare-document={item.id}>
+            <b>{item.title}</b>
+            <small>{[kindOf(item), dateOf(item.updatedAt)].filter(Boolean).join(" · ")}</small>
+            <div className={wanted ? "cmp-lots has-excerpts" : "cmp-lots"}>
+              {item.lots.map((lot) => <button key={lot.chapterId} type="button" data-compare-source={item.id} data-compare-lot-option={lot.chapterId} onClick={() => onPick({ ...item, chapterId: lot.chapterId }, lot.excerpt ? wanted : "")}><b>{lotName(lot)}</b>{lot.excerpt && <Excerpt hit={excerpt(lot.excerpt, wanted)} />}</button>)}
+            </div>
+          </li>
+        ))}
+      </ul> : <ul>
         {shown.map(({ item, hit }) => (
           <li key={`${item.type}-${item.id}`}>
-            <button type="button" data-compare-source={item.id} onClick={() => onPick(item, hit ? needle : "")}>
+            <button type="button" data-compare-source={item.id} onClick={() => onPick({ ...item, chapterId }, hit ? needle : "")}>
               <b>{item.title}</b>
-              <small>{[item.type === "reference" ? "CCTP importé" : item.archived ? "CCTP archivé" : "CCTP du projet", dateOf(item.updatedAt), shares.get(item.id) ? `${shares.get(item.id)} % de texte en commun` : ""].filter(Boolean).join(" · ")}</small>
-              {hit && <span className="cmp-excerpt" data-compare-excerpt>{hit.before}<mark>{hit.match}</mark>{hit.after}</span>}
+              <small>{[kindOf(item), dateOf(item.updatedAt), shares.get(item.id) ? `${shares.get(item.id)} % de texte en commun` : ""].filter(Boolean).join(" · ")}</small>
+              <Excerpt hit={hit} />
             </button>
           </li>
         ))}
-      </ul>
-      {!shown.length && <p className="cmp-empty" data-compare-no-result>Aucun ancien CCTP ne contient « {needle} » dans ce lot.</p>}
+      </ul>}
+      {failed ? <p className="cmp-empty" role="alert">{failed}</p>
+        : waiting ? <p className="cmp-searching" role="status">Recherche…</p>
+        : (all ? documents : shown).length ? null
+        : needle ? <p className="cmp-empty" data-compare-no-result>Aucun ancien CCTP ne contient « {needle} »{all ? "." : " dans ce lot."}{!all && <button type="button" className="cmp-widen" data-compare-widen onClick={() => onScope("all")}>Chercher dans tous les lots</button>}</p>
+        : <div className="cmp-empty"><FileText size={26} aria-hidden="true" /><b>{all ? "Aucun autre CCTP pour l’instant" : "Aucun autre CCTP ne contient ce lot"}</b><span>Rédigez ce lot dans un autre projet, ou importez un ancien CCTP dans la bibliothèque.</span></div>}
     </section>
   );
 }
@@ -73,6 +109,8 @@ function SourcePicker({ sources, chapterTitle, localNorms, onPick }) {
  */
 export function ChapterReusePanel({ cctpId, chapterId, chapterTitle, chapterNumber = 1, getRoot, onChange, onUndo, onClose }) {
   const [sources, setSources] = useState([]), [loading, setLoading] = useState(true), [error, setError] = useState("");
+  const { chapters } = useCatalog(), [scope, setScope] = useState("lot"), [lots, setLots] = useState([]), [formatting, setFormatting] = useState(false);
+  const lotName = (lot) => { const known = chapters.find((item) => item.id === lot.chapterId); return `${lot.chapterId} · ${known?.title || lot.title || "Lot"}`; };
   const [source, setSource] = useState(null), [blocks, setBlocks] = useState([]), [opening, setOpening] = useState(false);
   const [alignment, setAlignment] = useState([]), [localNorms, setLocalNorms] = useState(() => new Set());
   const [placeMode, setPlaceMode] = useState("auto"), [onlyDifferences, setOnlyDifferences] = useState(false), [synced, setSynced] = useState(true);
@@ -89,7 +127,7 @@ export function ChapterReusePanel({ cctpId, chapterId, chapterTitle, chapterNumb
   useEffect(() => {
     let alive = true;
     getChapterReuseSources(cctpId, chapterId)
-      .then((items) => alive && setSources(items))
+      .then((items) => { if (!alive) return; setSources(items); if (!items.length) setScope("all"); })
       .catch((reason) => alive && setError(reason.message))
       .finally(() => alive && setLoading(false));
     return () => { alive = false; };
@@ -97,18 +135,36 @@ export function ChapterReusePanel({ cctpId, chapterId, chapterTitle, chapterNumb
 
   const open = useCallback(async (item, search = "") => {
     const id = ++openId.current;
-    setOpening(true); setSource(item); setQuery(search); setOnlyDifferences(false); setSelection(null); setToast(null); setBlocks([]);
-    let html = "";
-    if (item.type === "cctp") {
-      // le CCTP complet garde la mise en forme ; à défaut (document non accessible), on utilise le texte seul
-      try { html = (await getSourceCctp(item.id))?.sections?.[chapterId]?.html || ""; } catch { html = ""; }
+    setOpening(true); setSource(item); setQuery(search); setOnlyDifferences(false); setSelection(null); setToast(null); setBlocks([]); setError("");
+    let html = "", content = item.content || "", preparing = false;
+    try {
+      const found = await getReuseContent(cctpId, item);
+      if (id !== openId.current) return;
+      html = found.html; content = found.content || content; preparing = Boolean(found.preparing); setLots(found.lots);
+    } catch (reason) {
+      if (id !== openId.current) return;
+      setLots([]);
+      if (!content) { setError(reason.message); setSource(null); setOpening(false); return; }   // sinon le texte seul, déjà reçu avec la liste
     }
-    if (id !== openId.current) return;
     let next = readBlocks(cleanContent(html));
-    if (!next.length) next = readBlocks(cleanContent(textToBlocksHtml(item.content)));
+    if (!next.length) next = readBlocks(cleanContent(textToBlocksHtml(content)));
     setBlocks(next.map((block) => ({ ...block, html: block.element.outerHTML })));
     setOpening(false);
-  }, [chapterId]);
+    // gros PDF ouvert pour la première fois : le texte est déjà utilisable, sa mise en forme le remplace dès qu'elle est lue
+    setFormatting(preparing);
+    while (preparing) {
+      await new Promise((resolve) => setTimeout(resolve, 2500));
+      if (id !== openId.current) return;
+      try {
+        const found = await getReuseContent(cctpId, item);
+        if (id !== openId.current) return;
+        preparing = Boolean(found.preparing);
+        const formatted = found.html ? readBlocks(cleanContent(found.html)) : [];
+        if (formatted.length) { setSelection(null); setBlocks(formatted.map((block) => ({ ...block, html: block.element.outerHTML }))); }
+      } catch { preparing = false; }
+    }
+    if (id === openId.current) setFormatting(false);
+  }, [cctpId]);
 
   // --- rapprochement des deux textes, mis à jour à chaque modification de la page de gauche ---
   const refresh = useCallback(() => {
@@ -189,9 +245,11 @@ export function ChapterReusePanel({ cctpId, chapterId, chapterTitle, chapterNumb
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   // --- reprise ---
+  useEffect(() => () => { openId.current += 1; }, []);   // écran fermé : on n'attend plus la mise en forme
+  const provenance = (from) => `Repris de « ${from.title} »${from.chapterId === chapterId ? "" : `, lot ${lotName(from)},`} le ${new Date().toLocaleDateString("fr-FR")}`;
   const clone = (element) => {
     const copy = document.importNode(element, true), { source: from, chapterNumber: number } = live.current;
-    copy.setAttribute("data-reuse-from", `Repris de « ${from.title} » le ${new Date().toLocaleDateString("fr-FR")}`);
+    copy.setAttribute("data-reuse-from", provenance(from));
     const block = readBlocks(Object.assign(document.createElement("div"), { innerHTML: copy.outerHTML }))[0];
     if (block?.level) setNumber(copy, (value) => value.replace(/^\d+(?=\.)/, String(Math.max(1, Number(number) || 1))));
     return copy;
@@ -295,7 +353,7 @@ export function ChapterReusePanel({ cctpId, chapterId, chapterTitle, chapterNumb
     const caret = data.inline ? forced?.caret || (!forced && inlinePlace(data.index)?.caret) : null;
     if (caret) {
       const span = document.createElement("span");
-      span.setAttribute("data-reuse-from", `Repris de « ${live.current.source.title} » le ${new Date().toLocaleDateString("fr-FR")}`);
+      span.setAttribute("data-reuse-from", provenance(live.current.source));
       span.append(...[...data.content.childNodes].map((node) => document.importNode(node, true)));
       const before = caret.startContainer.nodeType === 3 ? caret.startContainer.data[caret.startOffset - 1] : "", after = caret.startContainer.nodeType === 3 ? caret.startContainer.data[caret.startOffset] : "";
       caret.insertNode(span);
@@ -499,6 +557,7 @@ export function ChapterReusePanel({ cctpId, chapterId, chapterTitle, chapterNumb
               ? <button type="button" className="cmp-title" data-compare-change onClick={() => { openId.current += 1; setSource(null); setBlocks([]); setQuery(""); setSelection(null); }} title="Choisir un autre ancien CCTP"><b>{source.title}</b><ChevronDown size={16} aria-hidden="true" /></button>
               : <h2>{chapterTitle}</h2>}
           </div>
+          {source && lots.length > 1 && <select className="cmp-lot-choice" aria-label="Lot affiché" title="Lot affiché" data-compare-lot-choice disabled={opening} value={source.chapterId} onChange={(event) => open({ ...source, content: "", chapterId: event.target.value })}>{lots.map((lot) => <option key={lot.chapterId} value={lot.chapterId}>{lotName(lot)}</option>)}</select>}
           {source && blocks.length > 0 && <div className="cmp-lot">
             <button type="button" className="cmp-primary" data-compare-lot aria-haspopup={empty ? undefined : "menu"} aria-expanded={empty ? undefined : lotMenu} onClick={() => (empty ? replaceLot() : setLotMenu((value) => !value))}>Reprendre tout le lot {!empty && <ChevronDown size={14} aria-hidden="true" />}</button>
             {lotMenu && !empty && <div className="cmp-menu" role="menu">
@@ -510,8 +569,7 @@ export function ChapterReusePanel({ cctpId, chapterId, chapterTitle, chapterNumb
         </header>
         {loading || opening ? <p className="cmp-empty" role="status">Ouverture…</p>
           : error ? <p className="cmp-empty" role="alert">{error}</p>
-          : !sources.length ? <div className="cmp-empty"><FileText size={26} aria-hidden="true" /><b>Aucun autre CCTP ne contient ce lot</b><span>Rédigez ce lot dans un autre projet, ou importez un ancien CCTP dans la bibliothèque.</span></div>
-          : !source ? <SourcePicker sources={sources} chapterTitle={chapterTitle} localNorms={localNorms} onPick={open} />
+          : !source ? <SourcePicker cctpId={cctpId} chapterId={chapterId} lotName={lotName} scope={scope} onScope={setScope} sources={sources} chapterTitle={chapterTitle} localNorms={localNorms} onPick={open} />
           : <>
             <div className="cmp-tools">
               <label className="cmp-search">
@@ -526,6 +584,7 @@ export function ChapterReusePanel({ cctpId, chapterId, chapterTitle, chapterNumb
               </div>
               <button type="button" className="cmp-sync" aria-pressed={synced} data-compare-sync onClick={() => setSynced((value) => !value)} title={synced ? "Les deux textes défilent ensemble" : "Chaque texte défile séparément"}>{synced ? <Link2 size={15} aria-hidden="true" /> : <Link2Off size={15} aria-hidden="true" />} Défilement lié</button>
             </div>
+            {formatting && <p className="cmp-searching" role="status" data-compare-formatting>Titres, listes et tableaux en cours de lecture. Vous pouvez déjà reprendre le texte.</p>}
             <div className="cmp-list" ref={list} data-compare-text onScroll={() => { if (driver.current === "right") align("right"); }} onCopy={onCopy} onDragStart={dragSelection} onDragEnd={endDrag}>
               {blocks.map((block, index) => hidden.has(index) ? null : <SourceBlock key={`${source.id}-${index}`} block={block} index={index} status={alignment[index]?.status || "new"} article={articles[index]} found={found[foundAt] === index} onInsert={insert} onReplace={replace} onPreview={preview} onDragStart={startDrag} onDragEnd={endDrag} />)}
               {onlyDifferences && hidden.size === blocks.length && <p className="cmp-empty">Aucun écart : votre lot contient tout ce texte.</p>}

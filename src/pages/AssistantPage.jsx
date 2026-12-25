@@ -148,7 +148,7 @@ export function AssistantPage({
   chapter,
   chapterNumber = 1,
   existing,
-  onSave,
+  onSave: saveToProject,
   onGenerated,
   onBack,
   initialFocus = null,
@@ -156,6 +156,8 @@ export function AssistantPage({
   pendingClause = null,
   onClauseConsumed,
   onOpenLibrary,
+  startComparison = false,
+  onComparisonClosed,
 }) {
   const { promptGuides, aiEditPresets } = useCatalog();
   const prompts = {
@@ -326,6 +328,19 @@ export function AssistantPage({
   const autosaveRevision = useRef(0);
   const editHistory = useRef({ past: [], future: [], current: initialHtml });
   const [comparisonOpen, setComparisonOpen] = useState(false);
+  // Chaque enregistrement dit de quel texte il part : si un collègue a écrit dans ce lot entre-temps, le serveur garde les deux.
+  const savedHtml = useRef(existing?.html ?? null);
+  const lastSave = useRef(Promise.resolve());
+  const onSave = (section, options) => {
+    // un enregistrement à la fois : sur un réseau lent, un envoi en retard remettrait un texte déjà annulé
+    const save = lastSave.current.then(async () => {
+      const result = await saveToProject(section, { ...options, baseHtml: savedHtml.current });
+      savedHtml.current = section.html ?? null;
+      return result;
+    });
+    lastSave.current = save.catch(() => {});
+    return save;
+  };
   const comparisonBlank = useRef(false);
   const [startMoreOpen, setStartMoreOpen] = useState(false); // « Autres méthodes » : repartir d'un lot écrit / écrire directement
   const [assistantHidden, setAssistantHidden] = useState(() => { try { return localStorage.getItem("calepin.assistant.hidden") === "1"; } catch { return false; } }); // préférence : le document passe avant l'assistant
@@ -1310,12 +1325,14 @@ export function AssistantPage({
       await onSave(sectionPayload(content, html), { stay: true });
       if (revision === autosaveRevision.current && qStateRef.current === sent) setDocumentDirty(false);   // une réponse saisie pendant l'envoi reste à enregistrer
       setSaveFailed(false);
+      return true;
     } catch (reason) {
       if (revision === autosaveRevision.current) {
         setSaveFailed(true);
         setDocumentDirty(true);
         setError(`Enregistrement automatique impossible : ${reason.message}`);
       }
+      return false;
     }
   };
   // Mise en forme automatique (règles, aucun modèle) : espaces, unités, ponctuation, puces, titres, doublons. Le fond ne change jamais ; les blocs à contenu riche (clause insérée, gras…) restent intacts.
@@ -1448,7 +1465,11 @@ export function AssistantPage({
     if (!hasPage) { comparisonBlank.current = true; setManualWriting(true); }
     setComparisonOpen(true);
   };
-  const closeComparison = () => {
+  // ouverte depuis l'aperçu complet : on enregistre, puis on y retourne (si l'enregistrement échoue, on reste ici, rien n'est perdu)
+  useEffect(() => { if (startComparison) openComparison(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  const closeComparison = async () => {
+    const page = previewRef.current;
+    if (startComparison && onComparisonClosed && (!documentDirty || !page || await persistSilently(page.innerText.trim(), page.innerHTML))) { onComparisonClosed(); return; }
     setComparisonOpen(false);
     if (comparisonBlank.current && !previewRef.current?.innerText.trim()) setManualWriting(false);
     comparisonBlank.current = false;
