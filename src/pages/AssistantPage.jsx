@@ -68,6 +68,7 @@ import "../assistant-toolbar.css";
 import "../assistant-ux-v2.css";
 import { ChatMessage, EmptyState, InlineStatus, Suggestions, friendly } from "../components/AssistantThread";
 import { ChapterReusePanel } from "../components/ChapterReusePanel";
+import { ChapterSuggestions } from "../components/ChapterSuggestions";
 import { ClauseDrawer, ClauseProvenance, insertClauseAtCursor, sectionAtCursor } from "../components/ClauseTools";
 import { InlinePersonalizationDrawer, InlinePersonalizationTrigger } from "../components/InlinePersonalization";
 import { answersIndex } from "../utils/clauses";
@@ -2312,6 +2313,15 @@ export function AssistantPage({
             }}
           />
           {regenReport && <RegenerationPanel report={regenReport} rootRef={previewRef} onChange={() => recordEdit(previewRef.current.innerHTML, previewRef.current.innerText.trim())} onClose={() => setRegenReport(null)} />}
+          <ChapterSuggestions
+            cctpId={projectId}
+            chapterId={chapter.id}
+            chapterNumber={chapterNumber}
+            enabled={hasPage && !loading && !modifying && !comparisonOpen && contentMode === "cctp"}
+            getRoot={() => previewRef.current}
+            onChange={() => recordEdit(previewRef.current.innerHTML, previewRef.current.innerText.trim())}
+            onUndo={() => travelHistory("undo")}
+          />
           <div className="chapter-preview-paper">
             {hasPage ? (
               <>
