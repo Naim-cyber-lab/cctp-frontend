@@ -236,6 +236,19 @@ export function textToBlocksHtml(text) {
   }).join("");
 }
 
+/** Ce qu'un ancien CCTP apporte, d'après son texte seul : titres des articles absents du mien, et nombre de passages que je n'ai pas mot pour mot. */
+export function digestOf(text, localNorms) {
+  const titles = [], seen = new Set(); let passages = 0;
+  for (const raw of String(text || "").split(/\n+/)) {
+    const line = raw.replace(/\s+/g, " ").trim(), norm = normalize(line);
+    if (!norm || seen.has(norm) || localNorms.has(norm) || isTocLine(line)) continue;
+    seen.add(norm);
+    if (line.length < 90 && NUMBERED.test(line) && !/[.;:]$/.test(line) && isNumberedTitle(line)) titles.push(line.replace(/^\d+(?:\.\d+)*[.)]?[\s\-–—:]+/, ""));
+    else if (norm.length >= 25) passages += 1;
+  }
+  return { titles, passages };
+}
+
 /** Part (0 à 100) du texte de l'ancien CCTP déjà présente mot pour mot dans le mien. */
 export function commonShare(text, localNorms) {
   let total = 0, common = 0;
