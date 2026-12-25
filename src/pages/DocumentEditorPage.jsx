@@ -253,6 +253,7 @@ export function DocumentEditorPage({ project, onBack, onSave, onUnavailable, onE
   const { user } = useAuth();
   const spellRootRef = useRef(null);
   const liveCollaboration = useLiveDocumentCollaboration(project.id, spellRootRef, readOnly);
+  useEffect(() => { liveCollaboration.checkSections(project.sections); }, [project.sections]); // eslint-disable-line react-hooks/exhaustive-deps
   // Comparer un lot : on attend que mes dernières frappes soient parties, puis on retient où j'en étais dans la page.
   const syncRef = useRef(null); syncRef.current = liveCollaboration;
   const [comparing, setComparing] = useState("");
@@ -271,9 +272,9 @@ export function DocumentEditorPage({ project, onBack, onSave, onUnavailable, onE
   useEffect(() => {
     if (!returnTo) return undefined;
     const place = () => { const node = document.getElementById(`chapter-${returnTo.chapterId}`); if (node) window.scrollBy({ top: node.getBoundingClientRect().top - returnTo.offset, behavior: "instant" }); };
-    const timers = [0, 120, 350, 800].map((delay) => setTimeout(place, delay)), stop = () => timers.forEach(clearTimeout);
-    window.addEventListener("wheel", stop, { once: true, passive: true }); window.addEventListener("pointerdown", stop, { once: true });
-    return () => { stop(); window.removeEventListener("wheel", stop); window.removeEventListener("pointerdown", stop); };
+    const timers = [0, 120, 350, 800, 1500, 2500].map((delay) => setTimeout(place, delay)), stop = () => timers.forEach(clearTimeout);
+    window.addEventListener("wheel", stop, { once: true, passive: true }); window.addEventListener("pointerdown", stop, { once: true }); window.addEventListener("keydown", stop, { once: true });
+    return () => { stop(); window.removeEventListener("keydown", stop); window.removeEventListener("wheel", stop); window.removeEventListener("pointerdown", stop); };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const documentImagePicker = useRef(null);
   const savedPageTemplateRef = useRef(null);
@@ -2560,7 +2561,8 @@ export function DocumentEditorPage({ project, onBack, onSave, onUnavailable, onE
               // Pendant que j'écris dans ce chapitre, un enregistrement qui revient ne doit pas réécrire le texte (caractères perdus, curseur renvoyé au début).
               const freshHtml = renderChapter(chapter, project.sections[chapter.id], index).html;
               const bodyNode = refs.current[`body-${chapter.id}`];
-              const numberedHtml = bodyNode && document.activeElement === bodyNode && bodyHtmlProp.current[chapter.id] !== undefined ? bodyHtmlProp.current[chapter.id] : freshHtml;
+              // en direct, le texte partagé fait foi : un projet relu avec un temps de retard ne doit pas réécrire un lot (la frappe suivante enregistrerait l'ancien texte)
+              const numberedHtml = bodyNode && (liveCollaboration.isShared() || document.activeElement === bodyNode) && bodyHtmlProp.current[chapter.id] !== undefined ? bodyHtmlProp.current[chapter.id] : freshHtml;
               bodyHtmlProp.current[chapter.id] = numberedHtml;
               return (
                 <section
