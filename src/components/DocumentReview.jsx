@@ -51,7 +51,8 @@ const FEASIBILITY_HELP = {
 };
 
 // 1010 : en mode `embedded`, le composant vit DANS l'écran « Faits extraits de vos documents » : plus d'onglets ni de filtres propres, la destination et la confiance viennent de cet écran.
-export function DocumentReview({ project, documents = [], onOpenCctpQuestionnaire = () => {}, embedded = false, destination = "ALL", confidence = "ALL" }) {
+export function DocumentReview({ project, documents = [], onOpenCctpQuestionnaire = () => {}, embedded = false, destination = "ALL", confidence = "ALL", onProgress = null }) {   // 1074 : intégré, la progression est affichée par le bloc du haut (une seule source d'état)
+  const forceNext = useRef(false);
   const activeDocuments = useMemo(() => documents.filter((item) => !item.archived), [documents]);
   const [candidates, setCandidates] = useState(null);
   const [facts, setFacts] = useState(null);
@@ -100,42 +101,52 @@ export function DocumentReview({ project, documents = [], onOpenCctpQuestionnair
   }, [base, excelIds.join("|")]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { loadDpgfPreview(true); }, [loadDpgfPreview]);
 
+  // 1070 : une analyse par document, à la suite. Les résultats d'un document sont publiés dès qu'il est fini ;
+  // un document en erreur n'arrête pas les autres et se relance seul ; une analyse déjà faite (mêmes documents) est réutilisée par le serveur.
+  const [docRuns, setDocRuns] = useState({});
+  const setRun = (id, change) => setDocRuns((all) => ({ ...all, [id]: { ...(all[id] || {}), ...change } }));
+  const runOne = useCallback(async (doc, force) => {
+    const id = String(doc.id);
+    setRun(id, { filename: doc.filename || "Document", state: "running", error: "", page: null, pages: null });
+    const created = await apiFetch(`${base}/jobs`, { method: "POST", body: JSON.stringify({ modules: ["FEASIBILITY", "CCTP", "DPGF"], document_ids: [id], semantic: true, force }) });
+    setJob(created);
+    let finished = created;
+    while (!["READY_FOR_REVIEW", "FAILED"].includes(finished.status)) {
+      const progress = finished.summary?.progress;
+      const info = Object.values(finished.summary?.documents || {})[0] || {};
+      const pages = progress?.pages ?? progress?.pageCount ?? info.pages ?? info.page_count ?? null;
+      setRun(id, { page: progress?.page || null, pages });
+      setAutoAnalysis({ state: "matching", label: "Analyse en cours…", done: 2, summary: finished.summary, stage: stageOfStatus(finished.status), page: progress?.page || null, pages, found: finished.summary?.candidates || null, current: id });
+      await new Promise((resolve) => setTimeout(resolve, 1800));
+      finished = await apiFetch(`${base}/jobs/${created.id}`);
+    }
+    if (finished.status === "FAILED") throw new Error(finished.summary?.error || "L’analyse de ce document a échoué");
+    setJob(finished);
+    setRun(id, { state: "done", found: finished.summary?.candidates || 0, page: null });
+    await load();   // publication immédiate des résultats de ce document
+    return finished.summary?.candidates || 0;
+  }, [base, load]); // eslint-disable-line react-hooks/exhaustive-deps
+
   const analyseAll = useCallback(async () => {
     if (!activeDocuments.length) return;
     const signature = activeDocuments.map((item) => `${item.id}:${item.size}:${item.createdAt || ""}`).join("|");
     if (signature === analysedSignature) return;
     setAnalysedSignature(signature);
-    setAutoAnalysis({ state: "reading", label: "Lecture des documents…", done: 0, stage: 1 });
+    const force = forceNext.current; forceNext.current = false;
+    setDocRuns(Object.fromEntries(activeDocuments.map((doc) => [String(doc.id), { filename: doc.filename || "Document", state: "waiting" }])));
+    setAutoAnalysis({ state: "extracting", label: "Analyse des documents…", done: 1, stage: 1 });
     setError(""); setMessage("");
-    try {
-      setAutoAnalysis({ state: "extracting", label: "Extraction des informations utiles…", done: 1, stage: 1 });
-      const created = await apiFetch(`${base}/jobs`, { method: "POST", body: JSON.stringify({ modules: ["FEASIBILITY", "CCTP", "DPGF"], document_ids: activeDocuments.map((item) => String(item.id)), semantic: true }) });
-      setJob(created);
-      let finished = created;
-      while (!["READY_FOR_REVIEW", "FAILED"].includes(finished.status)) {
-        const progress = finished.summary?.progress;
-        const stages = { QUEUED: "Préparation…", DOCUMENT_CLASSIFICATION: "Lecture du document…", INDEXING: "Lecture du document…", FACT_EXTRACTION: "Compréhension du document…", EMBEDDING_DOCUMENT: "Compréhension du document…", EMBEDDING_QUESTIONS: "Recherche des réponses…", RANKING: "Recherche des réponses…", LLM_EXTRACTION: "Préparation des réponses…", EXTRACTION: "Préparation des réponses…", VALIDATION: "Vérification…", CONFLICT_RESOLUTION: "Vérification…" };
-        const label = stages[finished.status] || (progress?.page ? `Lecture LLM · page ${progress.page} · ${progress.questionsExamined || 0}/${progress.questionsTotal || 0} questions examinées` : "Analyse approfondie en cours…");
-        const stageCount = Math.max(1, finished.summary?.metrics?.stages?.length || 1);
-        // 1011 : étape et compteurs issus de l'état réel du traitement (jamais de pourcentage inventé)
-        const documentsInfo = Object.values(finished.summary?.documents || {});
-        const pages = progress?.pages ?? progress?.pageCount ?? (documentsInfo.length === 1 ? (documentsInfo[0]?.pages ?? documentsInfo[0]?.page_count ?? null) : null);
-        setAutoAnalysis({ state: "matching", label, done: Math.min(2.8, 1 + stageCount / 4), summary: finished.summary, stage: stageOfStatus(finished.status), page: progress?.page || null, pages, found: finished.summary?.candidates || null });
-        await new Promise((resolve) => setTimeout(resolve, 1800));
-        finished = await apiFetch(`${base}/jobs/${created.id}`);
-      }
-      if (finished.status === "FAILED") throw new Error(finished.summary?.error || "L’analyse approfondie a échoué");
-      setJob(finished);
-      await load();
-      await loadDpgfPreview(true);
-      const count = finished.summary?.candidates || 0;
-      setAutoAnalysis({ state: "ready", label: count ? `${count} information${count > 1 ? "s" : ""} prête${count > 1 ? "s" : ""} à vérifier` : "Analyse terminée : aucune donnée exploitable détectée", done: 3, summary: finished.summary });
-      setMessage(count ? "Le document a été analysé. Les informations trouvées sont réparties par onglet et restent à confirmer avant modification du projet." : "Le document a été lu, mais aucune information exploitable n'a été reconnue pour les questionnaires actuels.");
-    } catch (e) {
-      setAutoAnalysis({ state: "error", label: "Analyse impossible", done: 0 });
-      setError(errorText(e));
+    let total = 0, failed = 0;
+    for (const doc of activeDocuments) {
+      try { total += await runOne(doc, force); }
+      catch (e) { failed += 1; setRun(String(doc.id), { state: "error", error: errorText(e) }); }
     }
-  }, [base, activeDocuments, excelIds, analysedSignature, load, loadDpgfPreview]);
+    await loadDpgfPreview(true);
+    if (failed === activeDocuments.length) { setAutoAnalysis({ state: "error", label: "Analyse impossible", done: 0 }); setError("Aucun document n’a pu être analysé : relancez le document concerné."); return; }
+    setAutoAnalysis({ state: "ready", label: total ? `${total} information${total > 1 ? "s" : ""} prête${total > 1 ? "s" : ""} à vérifier` : "Analyse terminée : aucune donnée exploitable détectée", done: 3 });
+    setMessage(failed ? `${failed} document${failed > 1 ? "s n’ont" : " n’a"} pas pu être analysé${failed > 1 ? "s" : ""} : relancez-${failed > 1 ? "les" : "le"} depuis la liste des documents.` : total ? "Les documents ont été analysés. Les informations trouvées restent à confirmer avant modification du projet." : "Les documents ont été lus, mais aucune information exploitable n'a été reconnue pour les questionnaires actuels.");
+  }, [base, activeDocuments, excelIds, analysedSignature, load, loadDpgfPreview, runOne]);
+  const retryOne = async (doc) => { try { await runOne(doc, true); await loadDpgfPreview(true); } catch (e) { setRun(String(doc.id), { state: "error", error: errorText(e) }); } };
   useEffect(() => { analyseAll(); }, [analyseAll]);
 
   const analyse = async () => {
@@ -194,6 +205,12 @@ export function DocumentReview({ project, documents = [], onOpenCctpQuestionnair
   const highCount = (candidates || []).filter((c) => ["PROPOSED", "CONFLICT"].includes(c.factStatus) && ["FOUND_EXACT", "FOUND_DERIVED"].includes(c.status) && c.band?.prefill && c.status !== "CONFLICT" && (module === "ALL" || c.module === module)).length;
   const pendingTotal = (candidates || []).filter((c) => ["PROPOSED", "CONFLICT"].includes(c.factStatus)).length;
   useEffect(() => { if (embedded) window.dispatchEvent(new CustomEvent("calepin:high-candidates", { detail: { count: highCount, total: pendingTotal } })); }, [embedded, highCount, pendingTotal]);
+  const liveRun = autoAnalysis && !["ready", "error"].includes(autoAnalysis.state);
+  const progressKey = liveRun ? `${autoAnalysis.stage}|${autoAnalysis.page}|${autoAnalysis.found}|${autoAnalysis.pages}|${JSON.stringify(docRuns)}` : (Object.values(docRuns).some((r) => r.state === "error") ? `err|${JSON.stringify(docRuns)}` : "");
+  useEffect(() => {   // 1074 : l'état réel de la tâche alimente l'unique indicateur du haut
+    if (!onProgress) return;
+    onProgress(liveRun || Object.values(docRuns).some((r) => r.state === "error") ? { running: Boolean(liveRun), docs: activeDocuments.map((doc) => ({ id: String(doc.id), ...(docRuns[String(doc.id)] || { filename: doc.filename, state: "waiting" }) })), retry: (docId) => { const doc = activeDocuments.find((d) => String(d.id) === docId); if (doc) retryOne(doc); }, stage: autoAnalysis.stage ?? 1, page: autoAnalysis.page, pages: autoAnalysis.pages, found: autoAnalysis.found, filename: activeDocuments.length === 1 ? (activeDocuments[0].filename || "") : `${activeDocuments.length} documents`, documentType: activeDocuments.length === 1 ? (activeDocuments[0].documentType || activeDocuments[0].type || "") : "" } : null);
+  }, [progressKey]); // eslint-disable-line react-hooks/exhaustive-deps
   if (candidates === null) return null;   // ingestion non activée pour ce compte
   const visible = candidates.filter((c) => module === "ALL" || c.module === module);
   const live = visible.filter((c) => ["PROPOSED", "CONFLICT"].includes(c.factStatus));
@@ -293,7 +310,8 @@ export function DocumentReview({ project, documents = [], onOpenCctpQuestionnair
   return <section className={`dr ${embedded ? "dr-embedded " : ""}${autoAnalysis?.state === "ready" ? "analysis-ready" : "analysis-idle"}${running ? " analysis-running" : ""}`} data-document-review aria-label="Exploiter les documents dans le projet">
     <div className={`dr-summary ${autoAnalysis ? `is-${autoAnalysis.state}` : ""}`} data-dr-auto-analysis role="status" aria-live="polite">
       <div className="dr-summary-text">
-        {running ? <AnalysisProgress stage={autoAnalysis.stage ?? 1} filename={activeDocuments.length === 1 ? (activeDocuments[0].filename || "") : `${activeDocuments.length} documents`} documentType={activeDocuments.length === 1 ? (activeDocuments[0].documentType || activeDocuments[0].type || "") : ""} pages={autoAnalysis.pages} page={autoAnalysis.page} found={autoAnalysis.found} compact />
+        {running && embedded && onProgress ? <><b>Analyse en cours</b><small>La progression est affichée en haut de l’écran.</small></>
+          : running ? <AnalysisProgress stage={autoAnalysis.stage ?? 1} filename={activeDocuments.length === 1 ? (activeDocuments[0].filename || "") : `${activeDocuments.length} documents`} documentType={activeDocuments.length === 1 ? (activeDocuments[0].documentType || activeDocuments[0].type || "") : ""} pages={autoAnalysis.pages} page={autoAnalysis.page} found={autoAnalysis.found} compact />
           : autoAnalysis?.state === "error" ? <><b>Analyse impossible</b><small>Vous pouvez relancer l’analyse.</small></>
           : liveTotal > 0 ? <><b>{liveTotal} information{liveTotal > 1 ? "s" : ""} à vérifier</b><small>{highAll > 0 ? `${highAll} à confiance élevée · ${liveTotal - highAll} à relire. ` : ""}Rien ne sera appliqué sans votre validation.{Object.values(job?.summary?.documents || {}).some((item) => item.ocr_pending) ? " Des pages scannées sont encore en cours de lecture : relancez l’analyse dans quelques minutes pour les inclure." : ""}</small></>
           : activeDocuments.length === 0 ? <><b>Aucun document à analyser</b><small>Importez d’abord un document.</small></>
@@ -316,7 +334,7 @@ export function DocumentReview({ project, documents = [], onOpenCctpQuestionnair
       <summary>Filtrer et voir les détails de l’analyse</summary>
       <label className="dr-review-search"><span>Rechercher une proposition</span><input value={reviewSearch} onChange={(event) => setReviewSearch(event.target.value)} placeholder="Question ou valeur…" /></label>
       <div className="dr-confidence-legend" aria-label="Légende des niveaux de confiance"><span><i className="high" /> Élevée : correspondance directe</span><span><i className="medium" /> Moyenne : à vérifier</span><span><i className="low" /> Faible : contexte incomplet</span></div>
-      <button type="button" className="link-button dr-reanalyse" data-dr-analyse disabled={busy || running} onClick={() => { setAnalysedSignature(""); setAutoAnalysis(null); }}>Relancer l’analyse automatique</button>
+      <button type="button" className="link-button dr-reanalyse" data-dr-analyse disabled={busy || running} onClick={() => { forceNext.current = true; setAnalysedSignature(""); setAutoAnalysis(null); }}>Relancer l’analyse automatique</button>
       {autoAnalysis?.state === "ready" && autoAnalysis.summary?.questionnaire_coverage && <div className="dr-questionnaire-coverage" data-dr-questionnaire-coverage>{Object.entries(autoAnalysis.summary.questionnaire_coverage.counts).map(([key, value]) => <span key={key} className={`coverage-${key.toLowerCase()}`}><b>{value}</b> {({ AUTO_FILLED: "remplies automatiquement", TO_REVIEW: "à vérifier", CONFLICT: "conflits", NOT_FOUND: "sans information" })[key] || key}</span>)}</div>}
       {autoAnalysis?.state === "ready" && autoAnalysis.summary?.regulatory?.count > 0 && <div className="dr-regulatory-results" data-dr-regulatory-results><b>Références réglementaires à vérifier ({autoAnalysis.summary.regulatory.count})</b>{autoAnalysis.summary.regulatory.references.slice(0, 5).map((reference) => <span key={reference.sourceKey}><strong>{reference.title}</strong><small>{reference.summary} · <a href={reference.sourceUrl} target="_blank" rel="noreferrer">Source officielle</a>{reference.articleRef ? ` · ${reference.articleRef}` : ""}</small></span>)}</div>}
       {autoAnalysis?.state === "ready" && autoAnalysis.summary?.metrics && <small className="dr-analysis-metrics" data-dr-analysis-metrics>Contrôles effectués : {autoAnalysis.summary.metrics.documents} document{autoAnalysis.summary.metrics.documents > 1 ? "s" : ""} · {autoAnalysis.summary.metrics.pages} page{autoAnalysis.summary.metrics.pages > 1 ? "s" : ""} · {autoAnalysis.summary.metrics.characters.toLocaleString("fr-FR")} caractères · {autoAnalysis.summary.metrics.factsStored || 0} Facts · {autoAnalysis.summary.metrics.durationMs} ms</small>}

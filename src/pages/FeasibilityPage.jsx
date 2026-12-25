@@ -106,7 +106,7 @@ export function FeasibilityPage({ project, onNavigate, initialTab }) {
       <div><span className="eyebrow">FAISABILITÉ</span><h1>Étude initiale du projet</h1>
         <p className="feas-status" data-feasibility-state><b>{STATUS_LABEL[data.status]}</b>{data.conclusionLabel ? ` · ${data.conclusionLabel}` : ""}{data.validatedAt ? ` · validée par ${data.validatedBy} le ${new Date(data.validatedAt).toLocaleDateString("fr-FR")}` : ""}</p></div>
       <div className="feas-actions">
-        {data.status !== "VALIDATED" && <button type="button" className="secondary" data-feasibility-cta={data.cta.id} data-overall-status={data.analysis.overall.status} onClick={() => (data.cta.id === "conclude" ? setModal("ready") : data.cta.target === "notice" ? showNotice() : goTab(data.cta.target))}>{data.cta.label}</button>}
+        {/* 1064 : plus de bouton « Continuer le cadrage / l’estimation… » : les onglets suffisent et tout s’enregistre seul ; « Conclure » reste dans le menu « … » */}
         {!data.canValidate && editable && data.status === "DRAFT" && <button type="button" className="primary" data-feasibility-submit onClick={() => run(() => submitFeasibility(id))}>Proposer à la validation</button>}
         <div className="row-more"><button type="button" className="row-quick-edit" data-feasibility-more aria-haspopup="menu" aria-expanded={menu} aria-label="Plus d’actions" onClick={() => setMenu(!menu)}><MoreHorizontal size={17} /></button>
           {menu && <div className="sel-bar-menu row-more-menu" role="menu" data-feasibility-menu onClick={() => setMenu(false)}>

@@ -22,7 +22,7 @@ export function useTracePreference() {
 const answered = (answers, labels) =>
   Object.entries(answers || {})
     .filter(([, value]) => value !== "" && value != null)
-    .map(([id, value]) => `${id} — ${labels[id] || id} : ${Array.isArray(value) ? value.join(" ; ") : value}`);
+    .map(([id, value]) => `${id} — ${labels[id] || id} : ${(Array.isArray(value) ? value.join(" ; ") : String(value)).replace(/\s*\n+\s*/g, " ; ")}`);
 
 /** Source texte envoyée au moteur de rédaction à partir des réponses du questionnaire (même format que « Générer »). */
 export function buildQuestionnaireSource(qState, mode, labels, ruleOverrides = {}, questions = []) {

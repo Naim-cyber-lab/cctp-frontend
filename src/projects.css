@@ -767,3 +767,6 @@
 .project-prep-detail { list-style: none; margin: 6px 0 0; padding: 8px 10px; display: grid; gap: 3px; background: #f6f9f7; border-radius: 8px; font-size: 12px; }
 .project-prep-detail li { display: grid; grid-template-columns: 1fr auto auto; gap: 8px; align-items: baseline; }
 .project-prep-detail li.muted { display: block; }
+.first-steps{display:flex;gap:12px;justify-content:center;flex-wrap:wrap;margin-top:20px}.first-steps button{min-height:44px;margin:0!important}.empty-library .first-suggestion{margin:22px 0 0;font-size:14px}.empty-library .first-suggestion .link-button{font-size:14px}
+.library-models{display:flex;gap:14px;align-items:center;justify-content:space-between;flex-wrap:wrap;border:1px solid #dde5df;border-radius:12px;padding:12px 16px;margin:10px 0;background:#fff}.library-models>div{flex:1 1 320px}.library-models p{margin:4px 0 0;font-size:14px}
+@media(max-width:600px){.first-steps{flex-direction:column}.library-models button{width:100%}}

@@ -1,12 +1,15 @@
 import {Pencil} from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { apiFetch } from "../api/client";
+import { apiFetch, getQuestionnaireCatalog } from "../api/client";
 import { StatusBadge } from "./FeasibilityImpactPanel";
 import { DomainChip, RuleRows } from "./RuleForm";
 import { UnitChips } from "./UnitChips";
 import { liveAnswer, useQuestionnaireLive } from "../utils/questionnaireLive";
 import { Changes, count } from "./Differences";
+import { PROJECT_GLOBAL_QUESTION_IDS } from "./ProjectGeneralInfo";
+import { questionEffects } from "../utils/questionnaireImpact";
 import { openDeliverable } from "../utils/openDeliverable";
+import { generateChapter, gotoPassage, parkModal, passageState } from "../utils/cctpPassage";
 
 /** 1028 — Impact métier, Règles et Portée d'une question du questionnaire CCTP.
  *  UNE seule source pour les onglets : /cctps/{id}/question-impacts/{question}/consequences, qui fait tourner les vrais moteurs
@@ -18,8 +21,6 @@ const card = { border: "1px solid #eef0ec", borderRadius: 8, padding: "6px 8px",
 const grid = { display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: 10, minWidth: 0 };
 /** Aperçu du CCTP : présenté comme un extrait du document (police du document, fond blanc, filet), distinct des textes explicatifs. */
 const preview = { margin: 0, padding: "8px 10px", background: "#fff", border: "1px solid #d9ded6", borderLeft: "3px solid #17372e", borderRadius: 6, fontFamily: "Georgia, 'Times New Roman', serif", fontSize: 13.5, lineHeight: 1.45, color: "#1d2b25", minWidth: 0, overflowWrap: "anywhere" };
-
-export const gotoCctp = (text, onClose) => { onClose?.(); setTimeout(() => window.dispatchEvent(new CustomEvent("calepin:cctp-goto", { detail: { text } })), 30); };
 
 /** Conséquences réelles d'une question, partagées par les onglets. La réponse actuelle vient du questionnaire ouvert (1044 : une seule source, suivie en direct) ;
  *  `candidate` = réponse testée, null quand on ne teste rien. `workId` = ouvrage d'où le crayon a été cliqué. */
@@ -47,11 +48,15 @@ export function useQuestionConsequences(projectId, questionId, workId = null) {
       .finally(() => { if (n === seq.current) setLoading(false); }), candidate === null ? 0 : 350);
     return () => clearTimeout(timer);
   }, [projectId, questionId, target, candidate, revision, savedCount]);
+  // 1082 : questionnaire effectif (questions et conditions de l'agence comprises), pour savoir quelles questions la réponse affiche ou masque
+  const [manifest, setManifest] = useState(null);
+  useEffect(() => { if (!projectId || !questionId) return undefined; let alive = true; getQuestionnaireCatalog().then((m) => alive && setManifest(m)).catch(() => {}); return () => { alive = false; }; }, [projectId, questionId, revision]);
   const stored = data?.info?.currentText ?? "", onScreen = liveAnswer(live, data?.scope === "project" ? "project" : data?.target, questionId);
   const current = onScreen === undefined ? stored : onScreen;
   const pending = Boolean(data) && current !== stored;   // réponse visible dans le questionnaire, pas encore prise en compte par les moteurs
   const value = candidate === null ? current : candidate;
-  return { questionId, refresh:()=>refresh(n=>n+1), data, error, loading, value, current, pending, saveFailed: pending && Boolean(live?.failed), setValue: setCandidate, reset: () => setCandidate(null), isCurrent: candidate === null || candidate === current,
+  const effectsFor = (answer) => (manifest && data ? questionEffects({ manifest, state: live?.state || data.questionnaireState, target: data.target, targets: data.targets, scope: data.scope, questionId, answer, options: data.options, feeds: data.feeds, skip: PROJECT_GLOBAL_QUESTION_IDS }) : []);
+  return { effectsFor, questionId, chapterText: live ? live.chapterText || "" : null, refresh:()=>refresh(n=>n+1), data, error, loading, value, current, pending, saveFailed: pending && Boolean(live?.failed), setValue: setCandidate, reset: () => setCandidate(null), isCurrent: candidate === null || candidate === current,
            settled: !loading && askedFor === candidate, target: data?.target || target, setTarget: pick };
 }
 
@@ -80,20 +85,36 @@ export function AnswerInput({ type, options, value, onChange, example }) {
   return <input className="ds-input" data-q-sim-text value={value} onChange={(e) => onChange(e.target.value)} placeholder={example ? `Ex. ${example}` : "Saisissez une réponse à tester…"} style={{ width: "100%", boxSizing: "border-box" }} />;
 }
 
-const PILL = { DIRECT: ["#2f6b4f", "#e8f3ec"], CONDITIONAL: ["#6b5a12", "#f7f3e1"], NONE: ["#5e655c", "#f1f3f0"], APPLIED: ["#1f5c99", "#e8f0fa"], WAITING: ["#5e655c", "#f1f3f0"], NOT_APPLICABLE: ["#5e655c", "#f1f3f0"] };
+const PILL = { DIRECT: ["#2f6b4f", "#e8f3ec"], CONDITIONAL: ["#6b5a12", "#f7f3e1"], NONE: ["#5e655c", "#f1f3f0"], APPLIED: ["#1f5c99", "#e8f0fa"], WAITING: ["#5e655c", "#f1f3f0"], NOT_APPLICABLE: ["#5e655c", "#f1f3f0"], NO_EFFECT_FOR_ANSWER: ["#2f6b4f", "#eef5f0"] };
 /** 1041 : deux informations séparées par module — la règle (Direct / Conditionnel / Aucun impact) et l'état dans ce projet (En attente / Appliqué / Non applicable). */
-const ModuleState = ({ mod }) => { const pill = (kind, text, attr) => { const [color, bg] = PILL[kind] || PILL.NONE; return <span {...attr} style={{ fontSize: 11, fontWeight: 600, color, background: bg, borderRadius: 999, padding: "1px 8px" }}>{text}</span>; };
+const ModuleState = ({ mod, passage }) => { const pill = (kind, text, attr) => { const [color, bg] = PILL[kind] || PILL.NONE; return <span {...attr} style={{ fontSize: 11, fontWeight: 600, color, background: bg, borderRadius: 999, padding: "1px 8px" }}>{text}</span>; };
   return <span style={{ display: "inline-flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>{pill(mod.applicability, mod.applicabilityText, { "data-q-applicability": mod.applicability })}
-    {mod.execution && <><small className="muted">Dans ce projet :</small>{pill(mod.execution, mod.executionText, { "data-q-execution": mod.execution })}</>}</span>; };
+    {mod.execution && <><small className="muted">Dans ce projet :</small>{pill(mod.execution, mod.executionText, { "data-q-execution": mod.execution })}</>}
+    {mod.executionReason && <small className="muted" data-q-execution-reason style={{ flexBasis: "100%" }}>{mod.executionReason}</small>}
+    {mod.byAnswer?.length > 0 && <small className="muted" data-q-by-answer style={{ flexBasis: "100%" }}>Selon la réponse : {mod.byAnswer.join(" · ")}</small>}
+    {passage && mod.execution === "APPLIED" && pill(passage === "ok" ? "APPLIED" : "WAITING", { ok: "Rédigé dans le CCTP", stale: "CCTP à actualiser", none: "CCTP à générer" }[passage], { "data-q-passage": passage })}</span>; };
 
-const Section = ({ edit, title, module, mod, children }) => <section className="qd-module" data-q-impact-module={module} data-q-module-status={mod?.status}>
-  <div className="qd-module-head"><b>{title}</b>{mod && mod.status !== "TO_IMPLEMENT" ? <ModuleState mod={mod} /> : mod && <StatusBadge status={mod.status} />}
+const Section = ({ edit, title, module, mod, passage, children }) => <section className="qd-module" data-q-impact-module={module} data-q-module-status={mod?.status}>
+  <div className="qd-module-head"><b>{title}</b>{mod && mod.status !== "TO_IMPLEMENT" ? <ModuleState mod={mod} passage={passage} /> : mod && <StatusBadge status={mod.status} />}
     {edit && <button className="qe-edit" type="button" aria-label={"Personnaliser " + title} onClick={() => edit(module)}><Pencil size={14} aria-hidden="true"/></button>}</div>{children}</section>;
 
 const Extras = ({ rules }) => rules?.length ? <p className="qd-none" data-q-extra-changes>Règles personnalisées déclenchées, à appliquer à la main : {rules.map((r) => r.effect).join(" ; ")}</p> : null;
 
+const EFFECT_GROUPS = [["SHOWN", "Questions affichées"], ["LATER", "Peuvent s’afficher ensuite"], ["HIDDEN", "Questions masquées"]];
+/** 1082 : questions affichées, masquées ou rendues possibles par une réponse (moteur d'affichage du questionnaire). */
+function QuestionEffects({ effects, link }) {
+  return <div className="qd-qfx">{EFFECT_GROUPS.map(([kind, title]) => { const rows = effects.filter((e) => e.kind === kind); if (!rows.length) return null;
+    const list = (items) => <ul>{items.map((e) => { const open = link?.(e); return <li key={e.id} data-q-effect={kind} data-q-effect-id={e.id}><span>{e.label}</span>{e.required && kind === "SHOWN" && <em className="qd-qfx-tag">Obligatoire</em>}
+      {e.place && <small className="muted" data-q-effect-place>{e.place}</small>}
+      <small className="muted">{kind === "HIDDEN" ? `Masquée : elle s’affiche si ${e.condition}.${e.answered ? " Sa réponse déjà saisie est conservée." : ""}` : kind === "LATER" ? `Elle dépend aussi d’une autre réponse : ${e.condition}.` : e.works ? `Pour : ${e.works.join(", ")}.` : ""}
+        {kind !== "HIDDEN" && e.feeds.length > 0 && <span data-q-effect-indirect> Effet indirect : sa réponse peut alimenter {e.feeds.join(", ")}.</span>}</small>
+      {open && <button type="button" className="qe-link" data-q-effect-open onClick={open.go}>Voir la question</button>}</li>; })}</ul>;
+    const rest = rows.length > 5 ? rows.slice(3) : [];
+    return <div key={kind} data-q-effect-group={kind}><b>{title}</b> ({rows.length}){list(rest.length ? rows.slice(0, 3) : rows)}{rest.length > 0 && <details><summary>Voir les {rest.length} autres</summary>{list(rest)}</details>}</div>; })}</div>;
+}
+
 /** Comparaison réponse par réponse (question fermée) : chaque colonne = ce que CETTE réponse produit, contre « sans réponse ». */
-function CompareAnswers({ data, onClose }) {
+function CompareAnswers({ data, effectsFor }) {
   const all = data.byAnswer, [picked, setPicked] = useState(() => all.slice(0, 3).map((a) => a.answer));
   return <div data-q-compare-table className="qd-compare">
     {all.length > 3 && <div className="qe-pills" role="group" aria-label="Réponses à comparer">{all.map((a) => <button type="button" key={a.answer} className="qe-pill sm" aria-pressed={picked.includes(a.answer)} data-q-compare-pick={a.answer}
@@ -101,6 +122,7 @@ function CompareAnswers({ data, onClose }) {
     {all.filter((a) => picked.includes(a.answer)).map((a) => <article key={a.answer} className="qd-answer" data-q-compare-answer={a.answer}><h5>{a.answer}{a.current && <small> · réponse actuelle</small>}</h5>
       {a.modules.every((m) => !m.changes.length) ? <p className="qd-none">Aucun effet immédiat dans les livrables.</p>
         : a.modules.map((m) => <div key={m.module} data-q-compare-module={m.module}><b>{m.title}</b> {m.changes.length ? <><small className="muted">{count(m.changes)}</small><Changes changes={m.changes} module={m.module} /></> : <small className="muted">aucun changement</small>}</div>)}
+      {effectsFor(a.answer).length > 0 && <div data-q-compare-questionnaire><b>Questionnaire</b><QuestionEffects effects={effectsFor(a.answer)} /></div>}
       <Extras rules={a.extra} /></article>)}
   </div>;
 }
@@ -115,9 +137,19 @@ export function QuestionConsequencesPanel({ consequences, onClose, custom = null
   const stop = () => { reset(); setTesting(false); };
   const measure = data.measure || {}, unitText = measure.unit ? `Unité attendue : ${measure.unit}` : measure.units?.length ? "Précisez l’unité dans la réponse" : "";
   const inTest = testing && !isCurrent;
-  const link = (module, change) => (module === "cctp" ? (change.fullAfter ? { label: "Voir le passage du CCTP", go: () => gotoCctp(change.fullAfter, onClose) } : null)
+  const written = consequences.chapterText;
+  const openPassage = (change) => { parkModal("park"); setTimeout(() => gotoPassage({ text: change.fullAfter, where: change.where, back: { questionId: consequences.questionId, workId: target === "project" ? null : target } }), 30); };
+  const link = (module, change) => (module === "cctp" ? (change.fullAfter && (written === null || passageState(written, change.fullAfter) === "ok") ? { label: "Voir le passage du CCTP", go: () => openPassage(change) } : null)
     : change.nature === "REMOVED" ? null : openDeliverable(module, { ...change, lotId: "06" }, onClose));
   const changed = data.differences.filter((m) => m.changes.length);
+  // 1048 : le texte produit est-il réellement dans le CCTP rédigé ? (null = on ne le sait pas ici, la page du lot le dira)
+  const texts = (data.now.find((m) => m.module === "cctp")?.changes || []).filter((c) => c.fullAfter), states = written === null ? [] : texts.map((c) => passageState(written, c.fullAfter));
+  const passage = !states.length || data.probeWork || pending ? null : states.includes("none") ? "none" : states.includes("stale") ? "stale" : "ok";
+  const generate = () => { const first = texts[Math.max(0, states.findIndex((s) => s !== "ok"))]; parkModal("park"); setTimeout(() => generateChapter({ text: first.fullAfter, where: first.where, back: { questionId: consequences.questionId, workId: target === "project" ? null : target } }), 30); };
+  const effects = consequences.effectsFor(current), tested = inTest ? consequences.effectsFor(value) : [];
+  const sameEffects = JSON.stringify(effects.map((e) => [e.id, e.kind])) === JSON.stringify(tested.map((e) => [e.id, e.kind]));
+  const indirect = (title) => effects.some((e) => e.kind !== "HIDDEN" && e.feeds.includes(title));   // 1082 : le livrable dépend des questions que cette réponse ouvre
+  const questionLink = (e) => (e.kind === "SHOWN" && !data.probeWork ? openDeliverable("question", { lotId: "06", workId: e.workId, questionId: e.id }, onClose) : null);
   return <div data-question-impact-metier data-q-impact-source="engine" data-q-loading={loading ? "1" : "0"} style={grid}>
     {error && <p className="err" role="alert">{String(error)}</p>}
     <section className="qd-current" data-q-current-answer data-q-answer-state={pending ? "unsaved" : current ? "saved" : "empty"}>
@@ -130,11 +162,16 @@ export function QuestionConsequencesPanel({ consequences, onClose, custom = null
       {data.probeWork && <small className="muted" data-q-probe-work>Ce projet n’a pas d’ouvrage concerné : les tests sont calculés sur un ouvrage d’essai.</small>}
     </section>
 
+    {effects.length > 0 && <section style={grid} data-q-questionnaire-effects><h4 className="qe-title">Conséquences sur le questionnaire</h4>
+      <small className="muted">{current ? `Avec la réponse « ${current} »` : "Tant que la question n’a pas de réponse"} :</small><QuestionEffects effects={effects} link={questionLink} /></section>}
+
     <section style={grid} data-q-now aria-busy={loading && !testing} className={pending ? "is-stale" : ""}><h4 className="qe-title">Conséquences dans les livrables{loading && !testing && <small className="muted" data-q-updating> · mise à jour…</small>}</h4>
       {data.waitingText && <p data-q-waiting className="qd-none">{data.waitingText}</p>}
-      {data.now.map((m) => <Section key={m.module} edit={consequences.edit} title={m.title} module={m.module} mod={mod[m.module]}>
+      {data.now.map((m) => <Section key={m.module} edit={consequences.edit} title={m.title} module={m.module} mod={mod[m.module]} passage={m.module === "cctp" ? passage : null}>
         {m.changes.length ? <Changes changes={m.changes} module={m.module} link={!data.probeWork && !pending ? link : null} />
-          : <p className="qd-none" data-q-empty={m.module}>{mod[m.module].status === "TO_IMPLEMENT" ? "Effet prévu, mais Calepin ne le produit pas encore." : mod[m.module].status === "NO_DIRECT" ? "Aucun impact direct." : current ? "Aucun effet immédiat avec cette réponse." : "Rien tant que la question n’a pas de réponse."}</p>}</Section>)}
+          : <p className="qd-none" data-q-empty={m.module}>{mod[m.module].status === "TO_IMPLEMENT" ? "Effet prévu, mais Calepin ne le produit pas encore." : indirect(m.title) ? "Aucun impact direct. Les éventuelles conséquences dépendent des réponses aux questions complémentaires." : mod[m.module].status === "NO_DIRECT" ? "Aucun impact direct." : current ? "Aucun effet immédiat avec cette réponse." : "Rien tant que la question n’a pas de réponse."}</p>}
+        {m.module === "cctp" && ["none", "stale"].includes(passage) && <div className="qd-passage" data-q-passage-missing={passage}><p>{passage === "none" ? "Ce lot n’est pas encore rédigé : le texte ci-dessus est un aperçu. Il entrera dans le CCTP à la génération." : "Le CCTP rédigé ne contient pas encore ce texte. L’actualiser conserve vos modifications manuelles."}</p>
+          <button type="button" className="secondary" data-q-cctp-generate onClick={generate}>{passage === "none" ? "Rédiger le CCTP de ce lot" : "Actualiser le CCTP de ce lot"}</button></div>}</Section>)}
       <Extras rules={data.extraNow} />
       {data.explanation?.effect && <details data-q-explanation><summary style={{ cursor: "pointer", fontSize: 13 }} className="muted">Explication métier (référentiel)</summary><p className="muted" style={{ margin: "4px 0 0", fontSize: 13 }}>{data.explanation.effect}{data.explanation.section ? ` — Bloc : ${data.explanation.section}` : ""}</p></details>}
     </section>
@@ -155,8 +192,9 @@ export function QuestionConsequencesPanel({ consequences, onClose, custom = null
             : <p className="qd-none" data-q-no-difference>Rien ne change dans les livrables.</p>}
           {changed.length > 0 && changed.length < data.differences.length && <small className="muted">Sans changement : {data.differences.filter((m) => !m.changes.length).map((m) => m.title).join(", ")}.</small>}
           <Extras rules={data.extraEffects} /></div>}
+        {inTest && tested.length > 0 && <div data-q-test-questionnaire style={grid}><b>Questionnaire avec « {value || "sans réponse"} »</b>{sameEffects ? <p className="qd-none">Mêmes questions affichées et masquées qu’avec la réponse actuelle.</p> : <QuestionEffects effects={tested} />}</div>}
       </>}
-      {comparing && <CompareAnswers data={data} onClose={onClose} />}
+      {comparing && <CompareAnswers data={data} effectsFor={consequences.effectsFor} />}
     </section>
     {custom}
   </div>;

@@ -44,3 +44,11 @@ export function isQuestionVisible(questionId, applicability, answers) {
   if (!fitsFamily(rule?.scope, answers?.__family)) return false;
   return evaluateQuestionnaireExpression(rule?.display?.expr, answers);
 }
+
+// Quels blocs du questionnaire concernent quelle famille d'ouvrage (utilisé par le questionnaire et par le panneau d'impact)
+export const isProjectQuestion=id=>/^Q-(?:P|R)\d+$/.test(id);
+export const widgetScope=widget=>widget.questions.every(isProjectQuestion)?'project':'work';
+const WIDGET_FAMILY={'CW-FAMILY-CLO':'cloison','CW-FAMILY-DOU':'doublage','CW-FAMILY-PLF':'plafond','CW-FAMILY-GAI':'gaine','CW-FAMILY-HAB':'habillage','CW-FAMILY-PFI':'protection_feu','CW-FAMILY-ACO':'acoustique','CW-FAMILY-COM':'combles','CW-FAMILY-END':'enduit','CW-FAMILY-INP':'installation_provisoire','CW-FAMILY-DEP':'demolition_depose','CW-SPEC-PLF':'plafond','CW-SPEC-GAI':'gaine','CW-SPEC-PFI':'protection_feu'};
+const OWN_QUESTIONNAIRE_FAMILIES=new Set(['installation_provisoire','demolition_depose']);
+const OWN_QUESTIONNAIRE_SHARED=new Set(['CW-REGISTER','CW-GEOMETRY','CW-SUPPORT','CW-PRESCRIPTION','CW-RESP']);
+export const widgetFits=(widget,family)=>WIDGET_FAMILY[widget.id]?WIDGET_FAMILY[widget.id]===family:(!OWN_QUESTIONNAIRE_FAMILIES.has(family)||OWN_QUESTIONNAIRE_SHARED.has(widget.id));

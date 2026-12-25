@@ -49,7 +49,7 @@ export async function goToThreadObject({ module, entityType, entityId }) {
 }
 
 /** Un fil : messages, réponse (le premier message crée le fil), résoudre / rouvrir. */
-export function ThreadView({ target, onBack, onOpenProject }) {
+export function ThreadView({ target, onBack, onOpenProject, inline = false }) {   // 1073 : inline = intégré dans la carte d'un point à traiter (sans en-tête de navigation)
   const { projectId } = target;
   const [thread, setThread] = useState(null);
   const [body, setBody] = useState("");
@@ -86,7 +86,7 @@ export function ThreadView({ target, onBack, onOpenProject }) {
   const moduleLabel = THREAD_MODULES[thread.module] || thread.module;
   const canLocate = thread.module !== "PROJECT" && thread.status !== "ARCHIVED";
   return <div className="disc-thread" data-thread-view data-thread-status={thread.status}>
-    <div className="disc-thread-head">
+    {!inline && <div className="disc-thread-head">
       <button type="button" className="disc-back" data-thread-back onClick={onBack}><ArrowLeft size={14} /> Retour aux discussions</button>
       <div className="disc-context" data-thread-context>
         <span className="disc-badge">{moduleLabel}</span>
@@ -96,7 +96,7 @@ export function ThreadView({ target, onBack, onOpenProject }) {
       </div>
       {thread.status === "RESOLVED" && <small data-thread-resolved>Résolu par {thread.resolvedBy || "—"}{thread.resolvedAt ? ` · ${dateFr.format(new Date(thread.resolvedAt))}` : ""}</small>}
       {thread.reopenedAt && thread.status === "OPEN" && <small data-thread-reopened>Rouvert par {thread.reopenedBy || "—"} · {dateFr.format(new Date(thread.reopenedAt))}</small>}
-    </div>
+    </div>}
     <ul className="disc-messages project-comments" data-thread-messages>
       {thread.messages.length === 0 ? <li className="disc-empty"><MessageCircle size={22} /><b>Aucun message pour le moment</b><span>Démarrez la discussion avec votre équipe.</span></li>
         : thread.messages.map((m) => <li key={m.id} data-thread-message><div><b>{m.author}</b>{(m.createdAt || m.created_at) && <time>{whenFr(m.createdAt || m.created_at)}</time>}</div><p>{m.body}</p></li>)}

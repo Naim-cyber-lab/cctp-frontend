@@ -61,7 +61,8 @@ export function SiteAssistant({ project, view, chapterId = null, onNavigate, onR
   const guideRef = useRef(null);
   const projectRef = useRef(project); projectRef.current = project; // mode guidé en cours : { stopped, pending: { resolve, reject, kind, id } }
   const [guiding, setGuiding] = useState(null);
-  useEffect(() => { if (lastView.current !== view) { lastView.current = view; if (!guideRef.current) setOpen(false); } }, [view]);
+  const selfNavAt = useRef(0);   // une page ouverte PAR l’Assistant (à la demande de l’utilisateur) ne le referme pas : il doit confirmer « Page ouverte comme souhaité… »
+  useEffect(() => { if (lastView.current !== view) { lastView.current = view; if (!guideRef.current && Date.now() - selfNavAt.current > 8000) setOpen(false); } }, [view]);
   // 1025 : un seul overlay à la fois sur mobile (menu, Discussion, « À faire » et Assistant s’excluent) ; le bouton flottant se masque tant qu’un overlay est ouvert
   useEffect(() => { setOverlay("assistant", open); if (open) claimOverlay("assistant"); return () => setOverlay("assistant", false); }, [open]);
   useEffect(() => onOverlayExclusive("assistant", () => setOpen(false)), []);
@@ -207,7 +208,7 @@ export function SiteAssistant({ project, view, chapterId = null, onNavigate, onR
       const data = await apiFetch("/assistant/site/chat", { method: "POST", body: JSON.stringify({ message, history: messages.slice(-20).map(({ role, content }) => ({ role, content })), context }) });
       setMessages((items) => [...items, { role: "assistant", content: data.answer, scene, confirmations: data.confirmations || [], actions: data.actions || [], results: data.results || [], suggestions: data.suggestions || [], videos: data.videos || [] }]);
       const autoActions = (data.actions || []).filter((action) => action.auto); // navigation explicite (« ouvre le planning », « rentre dans ce lot ») : exécutée aussitôt, sans second clic
-      if (autoActions.length) { autoActions.forEach(runAction); announceArrival(autoActions.some((action) => action.name === "open_consultation"), autoActions.some((action) => action.arguments?.project_id && action.arguments?.destination !== "projects")); }
+      if (autoActions.length) { autoActions.forEach(runAction); const moves = autoActions.filter((action) => action.name !== "download_project_export"); /* un export ne change pas de page */ if (moves.length) announceArrival(moves.some((action) => action.name === "open_consultation"), moves.some((action) => action.arguments?.project_id && action.arguments?.destination !== "projects")); }
     } catch (reason) { setError(reason?.message || "L’assistant est indisponible."); }
     finally { clearTimeout(slowTimer); setSlow(false); setBusy(false); }
   };
@@ -257,6 +258,7 @@ export function SiteAssistant({ project, view, chapterId = null, onNavigate, onR
 
   // navigation directe : un module du projet, un autre projet, ou un lot du projet ouvert
   const runAction = (action) => {
+    selfNavAt.current = Date.now();
     if (action?.name === "start_guided") { startGuide(action.arguments?.tour); return; }
     if (action?.name === "download_project_export") {
       const { project_id: id, project_name: name = "Projet", format } = action.arguments || {};
@@ -388,7 +390,7 @@ export function SiteAssistant({ project, view, chapterId = null, onNavigate, onR
           return <div key={`${messageIndex}-${item.role}`} className="site-assistant-entry">
           {changed && <div className="site-assistant-divider" data-site-assistant-divider><span>Vous êtes passé sur : {item.scene.page}{item.scene.project ? ` · ${item.scene.project}` : ""}</span></div>}
         <article className={item.role}>
-          <div>{item.content}</div>
+          <div>{item.role === "assistant" ? <RichText text={item.content} /> : item.content}</div>
           {item.guide && !item.guide.answered && <GuideAnswer guide={item.guide} onAnswer={answerGuide}/>}
           {item.videos?.map((video) => <figure key={video.id} className="site-assistant-video" data-assistant-video={video.id}><video src={video.url} poster={video.poster} controls preload="metadata" playsInline/><figcaption>{video.title} · <a href={video.url} target="_blank" rel="noreferrer">ouvrir en grand</a></figcaption></figure>)}
           {item.results?.map((result, index) => result.result?.proposal ? <details key={index} className="site-assistant-proposal"><summary>Voir la proposition de CCTP <ChevronDown size={14}/></summary><pre>{result.result.proposal}</pre></details> : null)}
@@ -409,6 +411,12 @@ export function SiteAssistant({ project, view, chapterId = null, onNavigate, onR
       </div>
     </section>}
   </div>;
+}
+
+/** 1072 : rendu du gras Markdown (**mot**) des réponses ; tout le reste reste du texte brut (aucun HTML interprété). */
+function RichText({ text }) {
+  const parts = String(text ?? "").split(/\*\*([^*\n]+?)\*\*/g);
+  return <>{parts.map((part, index) => (index % 2 ? <strong key={index}>{part}</strong> : part))}</>;
 }
 
 /** Réponse à une question du mode guidé : boutons de choix, sélection de fichiers, ou texte (zone de saisie habituelle). */

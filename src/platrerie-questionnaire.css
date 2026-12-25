@@ -108,3 +108,14 @@
 .pl-empty-step b { color: #17231f; font-size: 14px; }
 .pl-empty-step p { margin: 0; font-size: 12.5px; }
 .pl-empty-step button { display: inline-flex; gap: 6px; align-items: center; margin-top: 6px; }
+
+/* 1059 : « Modifier » (ce projet) se lit sans survol ; la personnalisation du modèle d’agence a sa propre icône (réglages) ; portée visible */
+.pl-work-actions .pl-work-edit{display:inline-flex;align-items:center;gap:5px;width:auto;padding:0 10px;font-weight:600;font-size:13px}
+.pl-scope{display:inline-block;margin-left:6px;padding:1px 8px;border-radius:999px;background:#e8f3ec;color:#2f6b4f;font-size:11px;font-weight:600;letter-spacing:0;text-transform:none;vertical-align:middle}
+.pl-scope.is-agency{background:#eef0fb;color:#3b4a9a}
+@media(max-width:700px){.pl-work-actions .pl-work-edit span{display:none}.pl-work-actions .pl-work-edit{padding:0 8px}}
+
+/* 1077 : en-tête du questionnaire — blocs alignés sur le corps (24 px), séparés verticalement, sans débordement */
+.pl-questionnaire>[data-project-context],.pl-questionnaire>.pl-demo-works,.pl-questionnaire>.pl-demo-summary,.pl-questionnaire>.pl-review{margin:12px 24px!important;box-sizing:border-box;min-width:0;max-width:calc(100% - 48px);overflow-wrap:anywhere}
+.pl-questionnaire>.pl-progress+[data-project-context],.pl-questionnaire>.pl-progress+.pl-demo-works,.pl-questionnaire>.pl-progress+.pl-review{margin-top:18px!important}
+@media(max-width:750px){.pl-questionnaire>[data-project-context],.pl-questionnaire>.pl-demo-works,.pl-questionnaire>.pl-demo-summary,.pl-questionnaire>.pl-review{margin:10px 12px!important;max-width:calc(100% - 24px)}}

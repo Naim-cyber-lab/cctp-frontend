@@ -32,3 +32,9 @@
   .sv-side { border-left: 0; border-top: 1px solid #dfe5e0; max-height: 38vh; }
   .sv-doc { padding: 14px 12px 30vh; }
 }
+
+/* 1058 : origine documentaire d'une réponse, dans le panneau du champ */
+.doc-origin{display:grid;gap:3px;margin-top:6px;padding:10px 12px;border-radius:10px;background:#f4f7f5;border:1px solid #e1e8e3}
+.doc-origin>span{display:inline-flex;gap:6px;align-items:center;font-size:13px}
+.doc-origin .qe-link{border:0;background:none;padding:2px 0;color:#1b4f7f;font:600 13px "DM Sans",sans-serif;cursor:pointer;text-align:left;width:fit-content}
+.doc-origin .qe-link:hover{text-decoration:underline}

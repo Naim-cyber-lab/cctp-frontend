@@ -51,10 +51,6 @@ const DocumentEditorPage = lazyNamed(
   () => import("./pages/DocumentEditorPage"),
   "DocumentEditorPage",
 );
-const CctpOnboardingPage = lazyNamed(
-  () => import("./pages/CctpOnboardingPage"),
-  "CctpOnboardingPage",
-);
 const ConsultationsPage = lazyNamed(() => import("./pages/ConsultationsPage"), "ConsultationsPage");
 const CompanyPortalPage = lazyNamed(() => import("./pages/CompanyPortalPage"), "CompanyPortalPage");
 const QuotesPage = lazyNamed(() => import("./pages/QuotesPage"), "QuotesPage");
@@ -87,7 +83,6 @@ export function App() {
     forgotPassword,
     sendVerificationCode,
     verifyCode,
-    completeOnboarding,
     logout,
   } = useAuth();
   const consultationToken = new URLSearchParams(window.location.search).get("consultation");
@@ -123,12 +118,7 @@ export function App() {
         <VerifyAccountPage email={user.email} onSend={sendVerificationCode} onVerify={verifyCode} onLogout={logout} />
       </Suspense>
     );
-  if (!user.onboardingCompleted)
-    return (
-      <Suspense fallback={<RouteLoader />}>
-        <CctpOnboardingPage onComplete={completeOnboarding} onLogout={logout} />
-      </Suspense>
-    );
+  // 1050 : aucune étape de personnalisation n'est imposée ici ; l'import des anciens CCTP se fait depuis la Bibliothèque, quand on le souhaite.
   return (
     <CatalogProvider>
       <AuthenticatedApp user={user} onLogout={logout} />
@@ -316,6 +306,11 @@ function AuthenticatedApp({ user, onLogout }) {
   const projectLoading = Boolean(project) && project.summaryOnly && ["draft", "assistant", "preview"].includes(view);
   const selectionProject = projects.find((p) => p.id === selectionProjectId);
   const [loadError, setLoadError] = useState("");
+  const openDemo = async () => {
+    const seeded = await apiFetch("/demo-seed-v3/DEMO_MDS_MOY_V3_FINAL", { method: "POST", body: "{}" });
+    await refresh();
+    openProject(seeded.projectId);
+  };
   const openProject = (id) => {
     markOpened(id);   // les derniers projets consultés remontent en haut de la liste
     setLoadError("");
@@ -659,12 +654,11 @@ function AuthenticatedApp({ user, onLogout }) {
       {view === "projects" && (<div className="cctp-home layout-portfolio" data-cctp-home>
         <div className="cctp-home-bar" data-cctp-subnav>
           {workspaceTab === "cctp" && cctpSection !== "library" && <HelpOnboarding topic="cctp" />}
-          {cctpSection === "library"
-            ? null /* depuis la bibliothèque, « Retour aux projets » (ou au projet) ramène à l'écran d'origine */
-            : <div className="home-library-entry" data-home-library-entry style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" }}><button type="button" className="cctp-library-link" data-home-library data-cctp-section="library" onClick={() => openAgencyLibrary()}><BookOpenCheck size={15} /> Bibliothèque agence{realtime.libraryPending > 0 && <em className="tab-badge" data-library-tab-count>{realtime.libraryPending}</em>}</button></div>}
+          {/* 1079 : bouton « Bibliothèque agence » retiré de l’accueil ; accès conservé dans le menu de l’agence (en haut à droite). */}
         </div>
         {cctpSection === "library" ? <AgencyLibraryPage key={`${libraryStart || "default"}:${libraryFocus}`} initialFocus={libraryFocus} user={user} onOpenSettings={openSettings} insertContext={libraryReturn} onUseInCctp={useClauseInCctp} initialSection={libraryStart} backLabel={libraryBack ? "Retour au projet" : "Retour aux projets"} onBack={() => { const target = libraryBack; setLibraryBack(null); if (target) { setCctpSection("documents"); openProject(target); } else goHome(); }} /> : <><PersonalDocumentsPanel onImported={refresh} /><ProjectsPage
           projects={projects}
+          onDemo={openDemo}
           getProgress={getProgress}
           portfolio={workspaceTab === "projects"}
           onNew={() => {
@@ -733,7 +727,7 @@ function AuthenticatedApp({ user, onLogout }) {
         <NewProjectEntry
           planningEnabled={planningEnabled}
           onImport={importAndOpen}
-          onExample={async () => { const seeded = await apiFetch("/demo-seed-v3/DEMO_MDS_MOY_V3_FINAL", { method: "POST", body: "{}" }); await refresh(); openProject(seeded.projectId); }}
+          onExample={openDemo}
           onCancel={goHome}
           onChoose={async (entry, name, mode = "EMPTY", files = []) => {
             if (entry === "cctp") {

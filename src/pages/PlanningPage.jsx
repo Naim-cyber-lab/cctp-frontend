@@ -1,4 +1,3 @@
-import { FeasibilityInputs } from "../components/FeasibilityInputs";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { UseDocuments } from "../components/UseDocuments";
 import { CompletionFilter } from "../components/CompletionFilter";
@@ -155,7 +154,7 @@ export function PlanningPage({ project, onNavigate }) {
   }, [project.id, apply]);
   const load = useCallback(async () => {
     setError("");
-    try { const data = await getPlanning(project.id); apply(data); if (data?.stale) syncNow(); getPlanningProjection(project.id).then((r) => setProjection(r)).catch(() => setProjection(null)); getPlanningTemplateUpdates(project.id).then((r) => setTemplateUpdates(r.updates || [])).catch(() => setTemplateUpdates([])); setEvents((await listPlanningEvents(project.id)).events || []); } catch (e) { setError(errorText(e)); setPlan(null); setEmpty(false); }
+    try { const data = await getPlanning(project.id); apply(data); if (data?.stale || data?.exists === false) syncNow(); /* 1057 : planning créé seul dès qu’il y a des ouvrages */ getPlanningProjection(project.id).then((r) => setProjection(r)).catch(() => setProjection(null)); getPlanningTemplateUpdates(project.id).then((r) => setTemplateUpdates(r.updates || [])).catch(() => setTemplateUpdates([])); setEvents((await listPlanningEvents(project.id)).events || []); } catch (e) { setError(errorText(e)); setPlan(null); setEmpty(false); }
   }, [project.id, apply, syncNow]);
   useEffect(() => { setPlan(null); setSync(""); load(); }, [load]);
 
@@ -293,7 +292,6 @@ export function PlanningPage({ project, onNavigate }) {
   if (error && !plan && !empty) return <PlanningShell project={project} onNavigate={onNavigate}><div className="pln-state err" role="alert" data-planning-error>{error} <button type="button" className="secondary" data-planning-retry onClick={load}>Réessayer</button></div></PlanningShell>;
   if (plan === null && !empty) return <PlanningShell project={project} onNavigate={onNavigate}><div className="route-loader" data-planning-loading><span className="route-loader-spinner" /> Chargement du planning…</div></PlanningShell>;
   if (empty) return <PlanningShell project={project} onNavigate={onNavigate}>
-    <FeasibilityInputs projectId={project.id} destination="planning" />
     <section className="pln-empty" data-planning-empty>
       <CalendarRange size={28} />
       <h2>Aucun planning pour ce projet</h2>
@@ -434,7 +432,8 @@ export function PlanningPage({ project, onNavigate }) {
       {showPending && draftCount > 0 && <PendingPanel events={events} count={draftCount} busy={busy} onClose={() => setShowPending(false)} onUndo={(event) => run(() => revertPlanningEvent(project.id, event.event_id, plan.revision))} onSelectTask={selectFromHistory} />}
       {showJournal && <JournalPanel events={events} onClose={() => setShowJournal(false)} onSelectTask={selectFromHistory} />}
       <div className="pln-below">
-        <FeasibilityAttention projectId={project.id} active="planning" addLabel="Ajouter au planning" onAdd={(item) => createPlanningTask(project.id, { label: item.label, source: `FEASIBILITY:${item.id}`, expected_revision: plan.revision }).then(() => load())} onOpenFeasibility={() => onNavigate?.("feasibility")} />
+        <FeasibilityAttention projectId={project.id} active="planning" addLabel="Ajouter au planning" onAdd={(item) => createPlanningTask(project.id, { label: item.label, source: item.questionRule ? `QUESTION:${item.id}` : `FEASIBILITY:${item.id}`, expected_revision: plan.revision }).then(() => load())} onOpenFeasibility={() => onNavigate?.("feasibility")} />
+        <ProjectConstraints items={plan.constraints} />
         <HoldpointPanel plan={plan} events={events} busy={busy} onToggle={(h) => run(() => patchPlanningHoldpoint(project.id, h.holdpoint_id, { status: h.status === "RESOLVED" ? "UNRESOLVED" : "RESOLVED", expected_revision: plan.revision }))} />
         {selectedTask && detailsOpen ? <TaskDetail onClose={() => setDetailsOpen(false)} history={events.filter((e) => e.history?.task_id === selectedTask.task_id)} task={selectedTask} todoReason={todo.find((item) => item.id === selectedTask.task_id)?.reason} plan={plan} busy={busy} dated={dated}
           onResize={(days) => sendEvent({ event_type: "TASK_RESIZE", target_id: selectedTask.task_id, payload: { days } }, "Durée prévue modifiée.")}
@@ -576,6 +575,19 @@ function GanttRow({ threads, onDelete = () => {}, onSaveTemplate, row, number, g
       </div>}
       {row.conflict && <span className="pln-nobar" data-planning-conflict-hint>{hasBar ? "" : "Conflit"}</span>}
     </div>
+  </div>;
+}
+
+// 1043 — contraintes du projet (matériaux dangereux) : calculées et enregistrées avec le planning, donc retirées dès que la réponse change et que le planning est recalculé.
+function ProjectConstraints({ items = [] }) {
+  if (!items?.length) return null;
+  return <div className="pln-card" data-planning-constraints>
+    <b>Contraintes du projet</b>
+    <ul>{items.map((c) => <li key={c.constraint_id} data-planning-constraint={c.constraint_id} style={{ padding: "6px 0" }}>
+      <b>{c.label}</b>
+      {c.hazards?.length > 0 && <small style={{ display: "block" }}>Signalé : {c.hazards.join(", ")}</small>}
+      {c.interventions?.length > 0 && <small style={{ display: "block" }}>Conditions d’intervention : {c.interventions.join(", ")}</small>}
+      <small className="pln-muted" style={{ display: "block" }}>{c.gated ? "Un prérequis bloquant est posé sur chaque ouvrage réalisé sur existant." : "Aucun ouvrage sur existant n’est déclaré : aucune date n’est bloquée. À vérifier avant de démarrer."} Calepin n’ajoute ni tâche ni durée de désamiantage.</small></li>)}</ul>
   </div>;
 }
 

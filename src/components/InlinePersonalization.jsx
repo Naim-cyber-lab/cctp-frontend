@@ -1,15 +1,16 @@
 import { RuleForm } from "./RuleForm";
-import { Fragment, useEffect, useState } from "react";
-import { Pencil, X } from "lucide-react";
+import { Fragment, useEffect, useRef, useState } from "react";
+import { Pencil, SlidersHorizontal, X } from "lucide-react";
 import { apiFetch, getQuestionnaireCatalog, listQuestionChanges, proposeQuestionChange } from "../api/client";
 import { SaveWorkTemplateModal } from "./SaveWorkTemplateModal";
 import { QuestionConsequencesPanel, QuestionRulesPanel, QuestionScopePanel, useQuestionConsequences } from "./QuestionConsequencesPanel";
 
 /** Pattern transversal de personnalisation contextuelle (INLINE-PERSONALIZATION-CORE-01) : le crayon ✏️ signifie TOUJOURS « Personnaliser cet élément pour mon agence ».
  *  Modifier la valeur affichée agit sur ce projet ; le crayon change le comportement proposé sur les futurs projets (brouillon agence → impact → publication, dans la Bibliothèque). */
-export function InlinePersonalizationTrigger({ onOpen, label = "Personnaliser pour mon agence" }) {
+// icon : « pencil » (par défaut, partout) ; « settings » seulement là où un crayon voisin modifie déjà l’élément (1059 : liste des ouvrages du questionnaire). 1069 : ne jamais changer la valeur par défaut.
+export function InlinePersonalizationTrigger({ onOpen, label = "Personnaliser pour mon agence", icon = "pencil" }) {
   // `data-hot` : survol réel du crayon (un bouton dans un <label> reçoit sinon :hover quand on survole tout le label).
-  return <button type="button" className="inline-pencil" data-inline-personalize title={`${label} — modifie le modèle utilisé sur les prochains projets`} aria-label={label} onClick={(event) => { event.stopPropagation?.(); onOpen(event); }} onPointerDown={(event) => event.stopPropagation?.()} onPointerEnter={(event) => event.currentTarget.setAttribute("data-hot", "")} onPointerLeave={(event) => event.currentTarget.removeAttribute("data-hot")}><Pencil size={14} /></button>;
+  return <button type="button" className="inline-pencil" data-inline-personalize title={`${label} — modifie le modèle de votre agence, utilisé sur les prochains projets`} aria-label={label} onClick={(event) => { event.stopPropagation?.(); onOpen(event); }} onPointerDown={(event) => event.stopPropagation?.()} onPointerEnter={(event) => event.currentTarget.setAttribute("data-hot", "")} onPointerLeave={(event) => event.currentTarget.removeAttribute("data-hot")}>{icon === "settings" ? <SlidersHorizontal size={14} /> : <Pencil size={14} />}</button>;
 }
 
 export const openLibraryAt = (projectId, target) => window.dispatchEvent(new CustomEvent("calepin:open-library", { detail: { projectId, target } }));
@@ -235,7 +236,7 @@ export function InlinePersonalizationDrawer({ target, onClose, onViewCctp, onVie
   useEffect(() => { document.body.classList.add("inline-drawer-open"); return () => document.body.classList.remove("inline-drawer-open"); }, []);   // CCTP-QEDIT-021 : l'Assistant ne recouvre plus le drawer
   return <aside className="inline-drawer" role="dialog" aria-label="Personnalisation" data-inline-drawer style={{ position: "fixed", top: 0, right: 0, bottom: 0, width: "min(460px, 100vw)", background: "var(--paper, #fff)", boxShadow: "-4px 0 24px rgba(0,0,0,.18)", padding: 16, overflowY: "auto", zIndex: 60, display: "grid", gap: 10, alignContent: "start" }}>
     <header style={{ display: "flex", justifyContent: "space-between", alignItems: "start", gap: 8 }}>
-      <div><small className="eyebrow" data-inline-heading>{canEdit === false ? "CONFIGURATION APPLIQUÉE" : info?.heading || "PERSONNALISER POUR MON AGENCE"}</small><h3 style={{ margin: "2px 0" }} data-inline-title>{isWork && info ? `Personnaliser « ${info.title} » pour mon agence` : info?.title || "…"}</h3></div>
+      <div><small className="eyebrow" data-inline-heading>{canEdit === false ? "CONFIGURATION APPLIQUÉE" : info?.heading || "PERSONNALISER POUR MON AGENCE"}</small>{canEdit !== false && <span className="pl-scope is-agency" data-personalize-scope>Mon agence</span>}<h3 style={{ margin: "2px 0" }} data-inline-title>{isWork && info ? `Personnaliser « ${info.title} » pour mon agence` : info?.title || "…"}</h3></div>
       <button type="button" className="secondary" aria-label="Fermer" data-inline-close onClick={onClose}><X size={14} /></button></header>
     {false && <p className="muted" data-inline-question-subtitle style={{ margin: 0 }}>Personnaliser cette question — cette modification concerne le questionnaire de votre agence. Pour répondre à la question dans ce projet, utilisez directement le champ de réponse.</p>}
     {error && <div className="err" role="alert" data-inline-error>{error}</div>}
@@ -287,11 +288,18 @@ export function InlinePersonalizationDrawer({ target, onClose, onViewCctp, onVie
 
 /** Hôte unique des crayons des écrans qui n'ont pas leur propre drawer (questionnaire…) : écoute l'événement calepin:inline-personalize. Les activités du Planning sont gérées par leur page. */
 export function InlinePersonalizationHost({ projectId }) {
-  const [target, setTarget] = useState(null);
+  const [target, setTarget] = useState(null), [parked, setParked] = useState(false);
+  // 1048 : pendant qu'on lit le passage du CCTP, la fenêtre reste montée mais invisible : saisies, onglet et défilement sont retrouvés au retour
   useEffect(() => {
-    const handler = (event) => { const detail = event.detail || {}; if (detail.entityType && detail.entityType !== "planning_task" && !detail.noHost) setTarget({ entityType: detail.entityType, entityId: detail.entityId, workId: detail.workId || null, projectId: detail.projectId || projectId }); };
+    const on = (event) => { const action = event.detail?.action; if (action === "drop") { setTarget((current) => (parkedRef.current ? null : current)); setParked(false); } else setParked(action === "park"); };
+    window.addEventListener("calepin:personalize-park", on); return () => window.removeEventListener("calepin:personalize-park", on);
+  }, []);
+  const parkedRef = useRef(false); parkedRef.current = parked;
+  useEffect(() => { if (target) document.body.classList.toggle("inline-drawer-open", !parked); }, [target, parked]);
+  useEffect(() => {
+    const handler = (event) => { const detail = event.detail || {}; if (detail.entityType && detail.entityType !== "planning_task" && !detail.noHost) setParked(false), setTarget({ entityType: detail.entityType, entityId: detail.entityId, workId: detail.workId || null, projectId: detail.projectId || projectId }); };
     window.addEventListener("calepin:inline-personalize", handler);
     return () => window.removeEventListener("calepin:inline-personalize", handler);
   }, [projectId]);
-  return target && target.projectId ? <InlinePersonalizationDrawer key={`${target.entityType}:${target.entityId}`} target={target} onClose={() => setTarget(null)} /> : null;
+  return target && target.projectId ? <div data-drawer-host inert={parked ? "" : undefined} style={parked ? { visibility: "hidden" } : undefined}><InlinePersonalizationDrawer key={`${target.entityType}:${target.entityId}`} target={target} onClose={() => { setParked(false); setTarget(null); }} /></div> : null;
 }

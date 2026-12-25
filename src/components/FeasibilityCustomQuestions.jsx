@@ -50,12 +50,14 @@ function QuestionForm({ sectionId: initialSection, projectId, types, initial, on
   const [options, setOptions] = useState((initial?.options || []).join("\n")), [required, setRequired] = useState(initial?.required || false), [allowUnknown, setAllowUnknown] = useState(initial?.allowUnknown ?? true);
   const [defaultValue, setDefaultValue] = useState(initial?.defaultValue || ""), [also, setAlso] = useState(true), [scope, setScope] = useState(projectId ? "project" : "agency"), [busy, setBusy] = useState(false), [error, setError] = useState("");
   const [purpose, setPurpose] = useState("info");   // « info » : renseigne le contexte seulement · « rule » : règle et impacts définis dans la foulée
-  const canRule = RULE_TYPES.includes(type) && scope === "agency";
+  const canRule = RULE_TYPES.includes(type) && (editing ? String(initial?.scope || "agency").startsWith("agency") : scope === "agency");
+  const [addRule, setAddRule] = useState(false);   // 1063 : une question déjà créée peut recevoir ses conséquences ensuite (même éditeur, même moteur)
   const wantsRule = !editing && purpose === "rule" && canRule;
   const body = { sectionId, label, help, answerType: type, options: options.split("\n").map((x) => x.trim()).filter(Boolean), required, allowUnknown, defaultValue, scope, cctpId: projectId || null, alsoThisProject: scope === "agency" && also };
   // Étape 2 « Règle et impacts » : saisie dans le même formulaire, SANS enregistrement intermédiaire. La question n'est créée qu'au moment où la règle est enregistrée
   // (la règle est alors rattachée à la vraie question) ; tant que rien n'est enregistré, « Annuler » ne laisse aucune trace.
   const [rulesData, setRulesData] = useState(null), createdRef = useRef(null);
+  useEffect(() => { if (editing && addRule && !rulesData) apiFetch("/feasibility-rules").then(setRulesData).catch((reason) => setError(errorText(reason))); }, [editing, addRule, rulesData]);
   useEffect(() => { if (wantsRule && !rulesData) apiFetch("/feasibility-rules").then(setRulesData).catch((reason) => setError(errorText(reason))); }, [wantsRule, rulesData]);   // l'éditeur de règle s'affiche tout de suite, sous le choix « déclencher des conséquences »
   const create = async () => {
     if (createdRef.current) return createdRef.current;
@@ -101,6 +103,9 @@ function QuestionForm({ sectionId: initialSection, projectId, types, initial, on
       {!label.trim() || (CHOICE.includes(type) && body.options.length < 2)
         ? <small className="muted" data-custom-question-rule-wait>{!label.trim() ? "Renseignez le libellé de la question pour définir sa règle." : "Indiquez au moins deux choix de réponse (un par ligne) pour pouvoir écrire la règle."}</small>
         : draftRules ? <FieldRuleEditor key={JSON.stringify([type, body.options])} fieldKey={DRAFT_KEY} code="" rulesData={draftRules} rule={null} beforeSave={createWithRule} onDone={finishRule} onCancel={onCancel} /> : <small className="muted">Chargement de l’éditeur de règle…</small>}</div>}
+    {editing && canRule && <div data-custom-question-add-rule style={{ display: "grid", gap: 8 }}>
+      {!addRule ? <button type="button" className="secondary" style={{ justifySelf: "start" }} data-custom-question-add-rule-open onClick={() => setAddRule(true)}>Ajouter des conséquences selon la réponse</button>
+        : rulesData ? <FieldRuleEditor fieldKey={`cq:${initial.id}`} code="" rulesData={rulesData} rule={null} onDone={() => { setAddRule(false); onDone("Règle enregistrée. Elle est dans Bibliothèque › Faisabilité › Règles de faisabilité.", initial, false); }} onCancel={() => setAddRule(false)} /> : <small className="muted">Chargement de l’éditeur de règle…</small>}</div>}
     </div>
     {error && <div className="err" role="alert" data-custom-question-error>{error}</div>}
     <div style={{ display: "flex", gap: 8, justifyContent: "flex-end", flexWrap: "wrap" }}><button type="button" className="link-button" onClick={onCancel}>Annuler</button>

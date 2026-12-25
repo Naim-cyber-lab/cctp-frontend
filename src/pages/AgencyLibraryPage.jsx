@@ -14,6 +14,7 @@ import { EconomySheets } from "../components/EconomySheets";
 import { PlanningLibrary } from "../components/PlanningLibrary";
 import { FeasibilityRulesLibrary } from "../components/FeasibilityRulesLibrary";
 import { AgencyClauses } from "../components/AgencyClauses";
+import { ReferenceCctpLibrary } from "../components/ReferenceCctpLibrary";
 import { getWritingBlocks, listTeamClauses, deleteTeamClause, getOrganization, proposeTeamClause, rejectTeamClause, validateTeamClause } from "../api/client";
 import { useWorkspaces } from "../hooks/useWorkspaces";
 import "../team.css";
@@ -66,6 +67,7 @@ export function AgencyLibraryPage({ user, onOpenSettings, kind = "cctp", insertC
   }, [isAgency, section]);
   useEffect(() => { if (isAgency) getOrganization().then(setTeam).catch(() => {}); }, [isAgency, active?.id]);
   const role = team?.role;
+  const [models, setModels] = useState(false);   // 1050 : anciens CCTP utilisés comme modèles de présentation et de style
   const canPublish = Boolean(team?.canManageLibrary);
   const canPropose = ["admin", "member"].includes(role);
   const canWriteEstimation = !isAgency || (role ? role !== "viewer" : true);
@@ -83,6 +85,8 @@ export function AgencyLibraryPage({ user, onOpenSettings, kind = "cctp", insertC
     {activeKey === "prices" && <nav className="library-price-views" data-library-price-views aria-label="Vues des prix" style={{ display: "flex", gap: 8, flexWrap: "wrap", margin: "6px 0" }}>{[["prices", "Références"], ["references", "Ajouter une référence"], ["history", "Historique"]].map(([key, name]) => <button key={key} type="button" className={section === key ? "active" : "secondary"} {...(key === "prices" ? { "data-library-price-view": key } : { "data-library-section": key })} aria-pressed={section === key} onClick={() => { setSection(key); setQuery(""); }}>{name}</button>)}</nav>}
     {SECTION_INTRO[activeKey] &&<p className="library-section-intro muted" data-library-section-intro>{SECTION_INTRO[activeKey]}</p>}
     {category && <p className="library-existing-note muted" data-library-existing-note style={{ fontSize: ".85rem", margin: "4px 0" }}>Une modification s’applique aux nouveaux projets utilisant cette version de votre Bibliothèque. Les projets déjà gelés ne sont pas modifiés automatiquement.</p>}
+    {(section === "templates" || !isAgency) && role !== "viewer" && <section className="library-models" data-library-models><div><b>Modèles de CCTP</b><p className="muted">Importez vos anciens CCTP pour que Calepin reprenne leur présentation et leur style. À ne pas confondre avec les documents d’un projet, qui servent à le renseigner.</p></div><button type="button" className="secondary" data-library-models-open onClick={() => setModels(true)}>Gérer les modèles de CCTP</button></section>}
+    {models && <ReferenceCctpLibrary onClose={() => setModels(false)} />}
     {(cctpSection || section === "prices" || section === "tasks" || section === "structure" || section === "writingblocks") && <label className="library-search"><Search size={15} /><input type="search" data-library-search value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Filtrer cette catégorie…" aria-label="Filtrer cette catégorie" /></label>}
     {section === "tasks" && <><nav className="library-filters" data-library-origin-filters aria-label="Origine" style={{ display: "flex", gap: 8, flexWrap: "wrap", margin: "8px 0" }}>{ORIGINS.map(([id, label]) => <button key={id} type="button" className={origin === id ? "active" : "secondary"} data-library-origin={id} aria-pressed={origin === id} onClick={() => setOrigin(id)}>{label}</button>)}</nav><PlanningLibrary focusKey={focusRule} query={query} origin={origin} /></>}
     {section === "prices" && <EconomySheets onNavigateSection={(key) => { setSection(key); setQuery(""); }} onOpenRule={(ruleKey) => { setFocusRule(ruleKey); setSection("generation"); setQuery(""); }} canWrite={canWriteEstimation} query={query} origin={origin} onOriginChange={setOrigin} onOpenOperations={() => { setSection("history"); setQuery(""); }} />}

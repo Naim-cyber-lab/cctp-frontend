@@ -584,8 +584,15 @@ async function dpgfAndPlanning(io) {
   if (plan !== "yes") { io.say("D’accord. Vous pourrez générer le planning plus tard depuis l’onglet « Planning »."); return; }
   const planTab = [...document.querySelectorAll('[data-project-section="planning"]')].find(visible);
   if (planTab) await clickEl(planTab);
-  const generate = await waitFor("[data-planning-generate]", { timeout: 20000 }).catch(() => null);
-  if (!generate) { io.say("Un planning existe déjà pour ce projet : il est affiché."); await planningFollowUp(io); return; }
+  // 1057 : le planning se crée et se met à jour tout seul ; le bouton « Générer » n’apparaît que s’il n’a pas pu l’être
+  const generate = await waitFor(() => document.querySelector("[data-planning-generate]") || document.querySelector("[data-planning-row]"), { timeout: 20000, interval: 500 }).catch(() => null);
+  if (!generate || !generate.matches("[data-planning-generate]")) {
+    await sleep(1200);
+    const rows = document.querySelectorAll("[data-planning-row]").length;
+    io.say(rows ? `Le planning est généré : ${rows} tâche${rows > 1 ? "s" : ""}. Il se met à jour tout seul quand le CCTP ou la DPGF changent.` : "Le planning n’a pas encore pu être calculé : ajoutez des ouvrages ou des quantités, il se créera tout seul.");
+    if (rows) await planningFollowUp(io);
+    return;
+  }
   const os = document.querySelector("[data-planning-os]");
   if (os) {
     const monday = new Date(); monday.setDate(monday.getDate() + ((8 - monday.getDay()) % 7 || 7));

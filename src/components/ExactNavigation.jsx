@@ -40,12 +40,12 @@ export function ExactNavigation({ projectId, view, navigate, openLot, onKeep }) 
         now.onKeep(now.projectId);
       }
       let found;
-      if (t.module === "question") { now.openLot(t.lotId, { workId: t.workId, questionId: t.questionId, at: Date.now() }); found = await until(() => document.querySelector(`[data-question-id="${q(t.questionId)}"]`)); }
+      if (t.module === "question") { now.openLot(t.lotId, { workId: t.workId, questionId: t.questionId, at: Date.now() }); found = await until(() => document.querySelector(`[data-to-confirm-row="${q(t.questionId)}"]`) || document.querySelector(`[data-question-id="${q(t.questionId)}"]`)); if (found?.dataset?.toConfirmRow) highlight(found); }
       else if (t.module === "cctp") {
         now.openLot(t.lotId, null); let empty = 0;
         found = await until(() => document.querySelector(".pl-questionnaire, .editable-chapter-preview") || (document.querySelector(".chapter-start") && ++empty > 8 ? "none" : null));
         if (found === "none") return setMissing("Ce lot n’est pas encore rédigé : ce passage y apparaîtra après la génération du CCTP.");
-        if (found && found !== "stop") window.dispatchEvent(new CustomEvent("calepin:cctp-goto", { detail: { text: t.text } }));   // la page du lot surligne le passage, ou dit qu'il n'est pas encore rédigé
+        if (found && found !== "stop") window.dispatchEvent(new CustomEvent("calepin:cctp-goto", { detail: { text: t.text, where: t.where } }));   // la page du lot surligne le passage, ou dit qu'il n'est pas encore rédigé
       } else {
         const where = WHERE[t.module]; if (!where) return;
         now.navigate(where.section);

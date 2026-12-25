@@ -41,7 +41,7 @@ export function ProjectNav({ project, active, onNavigate, onBack, planningEnable
   </nav>
   <MobileProjectNav active={active} onNavigate={onNavigate} planningEnabled={planningEnabled} />
   {active === "cctp" && <FeasibilityAttention projectId={project.id} active={active} addInfo addLabel="Ajouter au CCTP" onAdd={async (item) => {
-    const detail = { id: item.id, label: item.label, summary: item.summary || "", handled: false };
+    const detail = { questionRule:item.questionRule, id: item.id, label: item.label, summary: item.summary || "", handled: false };
     window.dispatchEvent(new CustomEvent("calepin:cctp-insert", { detail }));
     if (!detail.handled) throw new Error("Ouvrez d’abord le chapitre Plâtrerie du CCTP pour y ajouter ce point.");
   }} onOpenFeasibility={() => onNavigate("feasibility")} />}</>;   {/* Planning et DPGF affichent leur propre carte, avec le bouton d'ajout */}

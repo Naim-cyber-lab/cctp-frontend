@@ -30,7 +30,31 @@ export function useChanges(request, cacheKey) {
   return [ref, state];
 }
 
+/** 1086 : à quoi sert l'information, où elle est enregistrée, et ce qu'elle entraîne — immédiat ou à la génération, réel, conditionnel ou pas encore automatisé. Tout vient des moteurs et des contrats existants. */
+export function Utility({ utility }) {
+  if (!utility) return null;
+  return <div data-fact-utility={utility.kind} style={{ display: "grid", gap: 8 }}>
+    {utility.recordedIn && <p className="di-muted" style={{ margin: 0 }} data-utility-recorded>Enregistrée dans : {utility.recordedIn}</p>}
+    {["REFERENCE", "UNATTACHED", "NONE"].includes(utility.kind) && <p style={{ margin: 0 }} data-utility-note>{utility.kindText}</p>}
+    {utility.consequences.length > 0 && <><b>Conséquences après validation</b>
+      <ul style={{ margin: 0, padding: 0, listStyle: "none", display: "grid", gap: 6 }}>{utility.consequences.map((c) => <li key={c.module} data-utility-module={c.module} data-utility-kind={c.kind}>
+        <span style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}><b>{c.title}</b><em className="di-chip">{c.kindLabel}</em>{c.when && <small className="di-muted">{c.when}</small>}</span>
+        <span className="di-muted">{c.text}</span></li>)}</ul></>}
+  </div>;
+}
+
 const LONG = 260;
+/** 1056 : ce qu'est le contrôle, quand, qui, d'où il vient et où le retrouver — rien n'est inventé (responsable « À préciser »). */
+function ControlDetail({ control }) {
+  const [open, setOpen] = useState(false);
+  return <div className="di-control" data-control-nature={control.nature}>
+    <p className="di-muted" data-control-purpose>{control.purpose}{control.blocking ? " Point d’arrêt : l’activité attend ce contrôle." : ""}</p>
+    <dl className="di-control-facts"><div><dt>Moment</dt><dd data-control-moment>{control.moment}</dd></div><div><dt>Responsable</dt><dd data-control-responsible>{control.responsible || "À préciser"}</dd></div></dl>
+    <button type="button" className="link-button" aria-expanded={open} data-control-more onClick={() => setOpen(!open)}>{open ? "Moins de détails" : "Origine et emplacement"}</button>
+    {open && <dl className="di-control-facts"><div><dt>Origine</dt><dd data-control-origin>{control.origin}{control.questions?.length ? ` (${control.questions.join(", ")})` : ""}</dd></div>
+      {control.domain && <div><dt>Domaine</dt><dd>{control.domain}</dd></div>}<div><dt>Emplacement</dt><dd data-control-place>{control.place}</dd></div></dl>}
+  </div>;
+}
 function Change({ change, applied }) {
   const [full, setFull] = useState(false);
   const long = Math.max((change.before || "").length, (change.after || "").length) > LONG;
@@ -41,6 +65,7 @@ function Change({ change, applied }) {
   return <li className="di-change" data-change data-change-module={change.module} data-change-nature={change.nature}>
     <div className="di-change-head"><b>{change.deliverable}</b><span>{change.location}</span><em className={`di-nature is-${change.nature.toLowerCase()}`}>{change.natureText}</em>
       {link ? <button type="button" className="link-button" data-change-link={change.target.module} onClick={link.go}>{link.label}</button> : !applied && change.nature === "ADDED" && <span className="di-pending" data-change-pending>Cet élément sera créé après validation.</span>}</div>
+    {change.control && <ControlDetail control={change.control} />}
     {change.before && <p className="di-before" data-change-before><small>Actuellement</small>{cut(change.before)}</p>}
     {change.after && <p className="di-after" data-change-after><small>{change.nature === "ADDED" ? "Texte ajouté" : "Après validation"}</small>{cut(change.after)}</p>}
     {long && <button type="button" className="link-button" data-change-full aria-expanded={full} onClick={() => setFull(!full)}>{full ? "Réduire le texte" : "Lire le texte complet"}</button>}

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { DocumentOrigin } from "./DocumentOrigin";
 import { apiFetch } from "../api/client";
 import { Changes, count } from "./Differences";
 import { openDeliverable } from "../utils/openDeliverable";
@@ -96,7 +97,7 @@ function CompareValues({ consequences, choices }) {
           : mods.map((m) => <div key={m.module}><b>{m.title}</b> <small className="muted">{count(m.changes)}</small><Changes changes={m.changes} module={m.module} /></div>)}</article>; })}</div>;
 }
 
-export function FeasibilityImpactPanel({ fieldKey, code = "", projectId, options, consequences, onClose }) {
+export function FeasibilityImpactPanel({ fieldKey, code = "", projectId, options, consequences, onClose, fromField = false }) {
   const [testing, setTesting] = useState(false), [comparing, setComparing] = useState(false);
   if (!projectId) return <DeclaredImpact fieldKey={fieldKey} code={code} />;
   const { data, base, error, loading, value, setValue, reset, isCurrent, settled, current, pending, saveFailed } = consequences;
@@ -114,7 +115,7 @@ export function FeasibilityImpactPanel({ fieldKey, code = "", projectId, options
     <section className="qd-current" data-feas-current data-feas-answer-state={pending ? "unsaved" : current === "" ? "empty" : "saved"}>
       <small className="qd-kicker">Réponse actuelle · {info.label}</small><b data-feas-impact-current>{text(current) || "Non renseignée"}</b>
       {pending ? <small role="status" className="qd-unsaved" data-feas-unsaved>{saveFailed ? "Réponse non enregistrée : l’enregistrement a échoué." : "Réponse pas encore enregistrée."} Les conséquences ci-dessous sont celles de la réponse précédente{info.currentText ? ` (« ${info.currentText} »)` : ""}.</small> : current !== "" && <small className="muted">Enregistrée dans ce projet</small>}
-      <button type="button" className="qe-link" style={{ justifySelf: "start" }} onClick={openDeliverable("field", { fieldKey }, onClose).go}>Voir le champ</button></section>
+      {fromField ? <DocumentOrigin projectId={projectId} fieldKey={fieldKey} current={text(current)} /> : <button type="button" className="qe-link" style={{ justifySelf: "start" }} onClick={openDeliverable("field", { fieldKey }, onClose).go}>Voir le champ</button>}</section>
     <section className={pending ? "is-stale" : ""} data-feas-now style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: 6, minWidth: 0 }}><h4 className="qe-title" style={{ margin: 0 }}>Conséquences{loading && <small className="muted"> · mise à jour…</small>}</h4>
       {now.map((m) => <Section key={m.module} title={m.title} module={m.module} status={mod[m.module]?.status}>{m.changes.length ? <Changes changes={m.changes} module={m.module} link={pending ? null : link} /> : <p className="qd-none" data-feas-impact-empty={m.module}>{empty(m)}</p>}</Section>)}
       {["cctp", "dpgf", "planning"].map((name) => mod[name] && <Section key={name} title={mod[name].title} module={name} status={mod[name].status}><p className="qd-none">{mod[name].status === "NO_DIRECT" ? "Aucun impact direct." : mod[name].status === "TO_IMPLEMENT" ? `${mod[name].text} (Déclaré : ${mod[name].declaredEffect})` : mod[name].text || (mod[name].status === "APPLIED" ? "Périmètre CCTP proposé pour cette famille de travaux." : mod[name].statusText)}</p></Section>)}</section>

@@ -124,7 +124,7 @@ export function FeasibilityCanonical({ id, editable, view, goTab, legacy, extraE
     <Issues issues={issues} step={view} goTab={goTab} labels={labels} />
     {view === "cadrage" && <><FeasFieldHost /><FeasSectionHost /><RequiredBanner state={state} id={id} /><AdoptionNotice projectId={id} editable={editable} /><SectionsToolbar projectId={id} editable={editable} /><CadrageSections projectId={id} editable={editable} fragments={fragments} standard={{ project: [cadrageSummary.project, <CanonProject {...common} />], existing: [cadrageSummary.existing, <CanonDrivers {...common} />], sites: [cadrageSummary.sites, <CanonSites {...common} />], regulatory: [cadrageSummary.regulatory, <CanonRegulatory {...common} />], framework: [cadrageSummary.framework, <CanonFramework {...common} />] }} />{legacy?.renderExtras?.({ nature: state.project.project_nature, occupied: state.project.occupied_site, asbestos: state.project.cadrage_drivers?.asbestos_status })}</>}
     {view === "estimation" && <CanonEstimation {...common} extra={<details className="canon-card" data-canon-scenarios-details><summary>Scénarios et options</summary><CanonScenarios {...common} /></details>} />}
-    {view === "points" && legacy && <PointsToTreat legacy={legacy} state={state} update={update} />}
+    {view === "points" && legacy && <PointsToTreat legacy={legacy} state={state} update={update} settle={settle} refresh={refresh} />}
     {view === "notice" && <NoticeScreen {...common} legacy={legacy} />}
   </div>;
 }
@@ -192,31 +192,27 @@ function ProjectAnswerReview({ id, project, labels }) {
     Documents: fields.filter(field => field.filled && field.sources.length),
     "À compléter": fields.filter(field => !field.filled),
   };
-  return <details data-feas-main-answer-review>
-    <summary>Réponses du projet et du programme</summary>
-    {Object.entries(groups).map(([label, rows]) => <button key={label} type="button" className="secondary"
-      aria-pressed={filter === label} onClick={() => setFilter(label)}>{label} ({rows.length})</button>)}
-    <ul>{groups[filter].map(field => <li key={field.path}>
-      <button type="button" className="link-button" onClick={() => {
-        if (!field.selector) {
-          window.dispatchEvent(new CustomEvent("calepin:open-general-info"));
-          return;
-        }
-        const input = document.querySelector(field.selector);
-        input?.scrollIntoView({ block: "center" });
-        (input?.matches("input, textarea, select, button") ? input : input?.querySelector("input, select, button"))?.focus();
-      }}>{field.label}</button>
-      {field.filled && <> · {labels[field.value] || BUILDING_LABEL[field.value] || field.value}</>}
-      {field.sources.length > 0 && <details><summary>Voir les sources</summary>
-        <ul>{field.sources.map((source, index) => <li key={index}>
-          <button type="button" className="link-button" data-feas-source onClick={() => {
-            setSourceError("");
-            openAttachmentProof(id, source.document_id, source.page).catch(error => setSourceError(error.message));
-          }}>Ouvrir le PDF{source.page ? ` · page ${source.page}` : ""}</button>
-          {source.excerpt && <blockquote>{source.excerpt}</blockquote>}
-        </li>)}</ul>
-      </details>}
-    </li>)}</ul>
+  // 1066 : récapitulatif replié par défaut, filtres horizontaux, question / réponse / provenance distinctes, « Voir la source » séparé du lien vers le champ
+  const goTo = (field) => {
+    if (!field.selector) { window.dispatchEvent(new CustomEvent("calepin:open-general-info")); return; }
+    const node = document.querySelector(field.selector); if (!node) return;
+    node.scrollIntoView({ block: "center", behavior: "smooth" });
+    const box = node.closest("label, .canon-field, [data-canon-field]") || node; box.classList.add("far-hit"); setTimeout(() => box.classList.remove("far-hit"), 2200);
+    (node.matches("input, textarea, select, button") ? node : node.querySelector("input, textarea, select, button"))?.focus({ preventScroll: true });
+  };
+  const done = groups.Renseignées.length, total = fields.length;
+  return <details className="far" data-feas-main-answer-review>
+    <summary><span className="far-title">Réponses du projet et du programme</span><span className="far-progress" data-far-progress aria-label={`${done} réponses renseignées sur ${total}`}><span className="far-track"><i style={{ width: `${total ? Math.round((done / total) * 100) : 0}%` }} /></span>{done}/{total}</span></summary>
+    <div className="far-filters" role="group" aria-label="Filtrer les réponses">{Object.entries(groups).map(([label, rows]) => <button key={label} type="button" className={`far-filter${filter === label ? " is-active" : ""}`}
+      aria-pressed={filter === label} data-far-filter={label} onClick={() => setFilter(label)}>{label === "Documents" ? "Issues de documents" : label}<span>{rows.length}</span></button>)}</div>
+    {!groups[filter].length ? <p className="muted far-empty">Aucune réponse dans ce filtre.</p> : <ul className="far-list">{groups[filter].map(field => <li key={field.path} className="far-row" data-far-row={field.path}>
+      <button type="button" className="far-go" data-far-go onClick={() => goTo(field)} title="Aller au champ pour le modifier">
+        <span className="far-q">{field.label}</span>
+        <span className={`far-a${field.filled ? "" : " is-empty"}`}>{field.filled ? (labels[field.value] || BUILDING_LABEL[field.value] || field.value) : "À compléter"}</span></button>
+      {field.sources.length > 0 && <span className="far-prov"><em className="far-badge">Issu d’un document</em>{field.sources.slice(0, 1).map((source, index) => <button key={index} type="button" className="far-source" data-feas-source onClick={() => {
+        setSourceError(""); openAttachmentProof(id, source.document_id, source.page).catch(error => setSourceError(error.message));
+      }}>Voir la source{source.page ? ` · p. ${source.page}` : ""}</button>)}</span>}
+    </li>)}</ul>}
     {sourceError && <p role="alert">{sourceError}</p>}
   </details>;
 }
@@ -466,7 +462,7 @@ function EstimateTable({ id, state, scenario, index, update, editable, replace, 
   const setPU = (j, v) => edit(j, (c) => { const pu = toNum(v); c.pricing = { ...emptyPricing(), source_type: pu === null ? "NONE" : "USER", unit_price_eur: pu, provenance_label: pu === null ? "À chiffrer" : "Prix saisi" }; if (pu === null) { c.amount_eur = null; c.min_eur = null; c.max_eur = null; } recompute(c); });
   const setTotal = (j, v) => edit(j, (c) => { c.amount_eur = toNum(v); if (c.amount_eur !== null) { c.origin = "USER"; c.formula = null; } });
   const justAdded = useRef(null);   // poste qui vient d'être ajouté : son libellé prend le focus, texte sélectionné, pour saisir la prestation sans rien effacer
-  const addPost = (lib = null) => update((s) => { const postId = uid("CC"); justAdded.current = postId; s.scenarios[index].cost_components.push({ id: postId, label: lib ? lib.label : "Nouveau poste", value_type: "WORKS", amount_eur: null, min_eur: null, max_eur: null, origin: "UNKNOWN", source_refs: [], formula: null, catalog_component_id: null, applicability_status: "USER_ADDED", generation_origin: "USER", generation_rule_ids: [], trigger_refs: [], quantity: null, unit: lib ? lib.unit : "u", quantity_origin: "UNKNOWN", pricing: lib ? libPricing(lib) : emptyPricing(), assumptions: [], ...(lib ? { service_library: { prestation_id: lib.prestation_id, variant_id: lib.variant_id, price_reference_id: lib.price_reference_id, reference_price: lib.unit_price_eur } } : {}) }); });
+  const addPost = (lib = null) => update((s) => { const postId = uid("CC"); justAdded.current = postId; s.scenarios[index].cost_components.push(newPost(postId, lib)); });
   const [libOpen, setLibOpen] = useState(false);
   // bordereau économique : lecture Poste → Quantité → Prix → Total → État ; provenance associée au prix, valeurs présentées comme du texte (édition au clic), actions regroupées sous ⋯
   const SOURCE_TEXT = { USER: "Saisi par vous", AGENCY_CURATED: "Agence", CLIENT_HISTORY: "Historique", STANDARD_REGIONAL: "Standard Calepin", REFERENCE_EXTERNAL: "Benchmark" };
@@ -551,15 +547,24 @@ function EstimateTable({ id, state, scenario, index, update, editable, replace, 
   </div>;
 }
 
+const newPost = (postId, lib) => ({ id: postId, label: lib ? lib.label : "Nouveau poste", value_type: "WORKS", amount_eur: null, min_eur: null, max_eur: null, origin: "UNKNOWN", source_refs: [], formula: null, catalog_component_id: null, applicability_status: "USER_ADDED", generation_origin: "USER", generation_rule_ids: [], trigger_refs: [], quantity: null, unit: lib ? lib.unit : "u", quantity_origin: "UNKNOWN", pricing: lib ? libPricing(lib) : emptyPricing(), assumptions: [], ...(lib ? { service_library: { prestation_id: lib.prestation_id, variant_id: lib.variant_id, price_reference_id: lib.price_reference_id, reference_price: lib.unit_price_eur } } : {}) });
+const SCENARIO_KINDS = ["NEW_BUILD", "RENOVATION", "EXTENSION", "RESTRUCTURING", "MIXED"];
+const newScenario = (s, id) => ({ id, label: `Scénario ${s.scenarios.length + 1}`, kind: SCENARIO_KINDS.includes(s.project.project_nature) ? s.project.project_nature : "OTHER", status: "DRAFT", site_id: null, scope_summary: null, cost_components: [], performance_targets: [], phasing: null, dependency_investigation_ids: [], economic_horizon: null, deconstruction_strategy: null, source_refs: [] });
+
 /** Estimation : choisir ou créer le scénario CANONIQUE (même objet que dans Analyse), puis éditer ses composants de coût. WORKS, TOTAL_OPERATION, REFERENCE_VALUE et ALLOWANCE restent distincts ; aucun total n'est calculé. */
 function CanonEstimation({ id, state, update, editable, enums, labels, replace, settle, extra }) {
   const [selected, setSelected] = useState("");
   const current = state.scenarios.find((s) => s.id === (selected || state.scenarios[0]?.id));
-  const createShell = () => { const sid = uid("SC"); update((s) => { s.scenarios.push({ id: sid, label: `Scénario ${s.scenarios.length + 1}`, kind: ({ NEW_BUILD: "NEW_BUILD", RENOVATION: "RENOVATION", EXTENSION: "EXTENSION", RESTRUCTURING: "RESTRUCTURING", MIXED: "MIXED" })[s.project.project_nature] || "OTHER", status: "DRAFT", site_id: null, scope_summary: null, cost_components: [], performance_targets: [], phasing: null, dependency_investigation_ids: [], economic_horizon: null, deconstruction_strategy: null, source_refs: [] }); }); setSelected(sid); };
+  const [libOpen, setLibOpen] = useState(false), asked = useRef(false);
+  const createShell = () => { const sid = uid("SC"); update((s) => { s.scenarios.push(newScenario(s, sid)); }); setSelected(sid); };
+  // 1084 : le serveur crée « Scénario 1 » dès qu'un poste existe ; un ancien projet sans scénario le reçoit à l'ouverture. Identifiant fixe : jamais deux premiers scénarios.
+  useEffect(() => { if (asked.current || !editable || state.scenarios.length || !state.project?.cadrage_drivers) return; asked.current = true; update(() => {}); }, [editable, state, update]);
+  const firstPost = (lib) => { setLibOpen(false); update((s) => { if (!s.scenarios.length) s.scenarios.push(newScenario(s, "SC-REF")); s.scenarios[0].cost_components.push(newPost(uid("CC"), lib)); }); };
   const index = current ? state.scenarios.findIndex((s) => s.id === current.id) : -1;
   return <section className="canon-card" data-canon-estimation><h3>Les postes de travaux identifiés et leur première estimation</h3>
     <div className="canon-framework-note" data-canon-ceiling-note>{state.financial_framework.budget_ceiling_source_refs?.length > 0 && <div>Source du budget · {state.financial_framework.budget_ceiling_source_refs.join(", ")}</div>}{state.financial_framework.budget_ceiling_eur !== null ? <>Budget plafond (cadre financier, distinct de l’estimation) : <b>{state.financial_framework.budget_ceiling_eur.toLocaleString("fr-FR")} €</b></> : "Aucun budget plafond renseigné."}</div>
-    {!state.scenarios.length ? <div data-canon-no-scenario><p className="muted">Aucun scénario : l’estimation s’attache à un scénario. Créez un scénario minimal — il sera enrichi dans l’étape Analyse (même objet, aucune copie).</p>{editable && <button type="button" className="primary" data-canon-create-shell onClick={createShell}>Créer un scénario</button>}</div>
+    {!state.scenarios.length ? <div data-canon-no-scenario><p className="muted">Aucun poste identifié pour le moment : renseignez les travaux dans le cadrage, ou ajoutez un poste. Le premier scénario se crée tout seul.</p>{editable && <button type="button" className="secondary" data-canon-add-component onClick={() => setLibOpen(true)}>+ Ajouter un poste</button>}
+      {libOpen && <ServiceLibraryModal id={id} onPick={firstPost} onFree={() => firstPost(null)} onClose={() => setLibOpen(false)} />}</div>
       : <>
         <div className="canon-row"><select aria-label="Scénario" data-canon-scenario-select value={current.id} onChange={(e) => setSelected(e.target.value)}>{state.scenarios.map((s) => <option key={s.id} value={s.id}>{s.label}</option>)}</select>{editable && <button type="button" className="secondary" data-canon-create-shell onClick={createShell}>Nouveau scénario</button>}</div>
         <EstimateTable id={id} state={state} scenario={current} index={index} update={update} editable={editable} replace={replace} settle={settle} enums={enums} labels={labels} />
@@ -571,7 +576,7 @@ function CanonEstimation({ id, state, update, editable, enums, labels, replace, 
 
 function CanonScenarios({ state, update, editable, enums, labels }) {
   return <section className="canon-card" data-canon-scenarios><h3>Scénarios</h3>
-    {!state.scenarios.length && <p className="muted" data-canon-no-scenario>Aucun scénario. Ajoutez-en un (ou créez-le depuis l’Estimation) : Calepin n’en invente aucun.</p>}
+    {!state.scenarios.length && <p className="muted" data-canon-no-scenario>Aucun scénario : le premier se crée tout seul dès qu’un poste existe.</p>}
     {state.scenarios.map((sc, i) => <ScenarioCard key={sc.id} sc={sc} i={i} state={state} update={update} editable={editable} enums={enums} labels={labels} />)}
     {editable && <button type="button" className="secondary" data-canon-add-scenario onClick={() => update((s) => { s.scenarios.push({ id: uid("SC"), label: `Scénario ${s.scenarios.length + 1}`, kind: "OTHER", status: "DRAFT", site_id: null, scope_summary: null, cost_components: [], performance_targets: [], phasing: null, dependency_investigation_ids: [], economic_horizon: null, deconstruction_strategy: null, source_refs: [] }); })}>Ajouter un scénario</button>}
   </section>;

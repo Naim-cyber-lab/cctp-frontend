@@ -51,6 +51,7 @@ import {
   updateAttachment,
 } from "../api/client";
 import { clearLive, publishLive } from "../utils/questionnaireLive";
+import { findPassage, parkModal } from "../utils/cctpPassage";
 import { PlatrerieQuestionnaire, questionnaireStats } from "../components/PlatrerieQuestionnaire";
 import { DocumentPrefill } from "../components/DocumentPrefill";
 import { WritingBlockDrawer, WritingBlockPencils } from "../components/WritingBlockInline";
@@ -299,7 +300,12 @@ export function AssistantPage({
     document.addEventListener("pointerdown", close);
     return () => document.removeEventListener("pointerdown", close);
   }, [editorMenu]);
-  const [reviewing, setReviewing] = useState(false);
+  // 1062 : un lot sans texte mais dont le questionnaire contient déjà des réponses ou des ouvrages (saisis, ou issus des Documents) s’ouvre directement sur le questionnaire — décidé sur les données enregistrées, pas sur un choix initial
+  const [reviewing, setReviewing] = useState(() => {
+    if (String(existing?.content || "").trim()) return false;
+    const filled = (v) => v !== "" && v != null && (!Array.isArray(v) || v.length);
+    return (qState.works || []).length > 0 || Object.values(qState.project || {}).some(filled);
+  });
   const [docPrefillOpen, setDocPrefillOpen] = useState(false);
   // Ref lue à l'enregistrement : le state ne serait à jour qu'au rendu suivant, et un enregistrement juste après une réponse
   // (retour, génération) écrirait un avancement en retard — d'où un pourcentage faux dans la liste des lots.
@@ -514,6 +520,13 @@ export function AssistantPage({
   };
   // Arrivée depuis « Modifier ma réponse » dans l'aperçu du document : le questionnaire s'ouvre directement sur la question
   useEffect(() => { if (initialFocus) openQuestionnaire(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  // 1082 : lien vers une question alors que ce lot est déjà ouvert (la page n'est pas recréée) : on y va aussi
+  const seenFocus = useRef(initialFocus);
+  useEffect(() => {
+    if (!initialFocus || seenFocus.current === initialFocus) return;
+    seenFocus.current = initialFocus; setFocusQuestion({ ...initialFocus, at: Date.now() });
+    if (!reviewing) openQuestionnaire();
+  }, [initialFocus]); // eslint-disable-line react-hooks/exhaustive-deps
   const generateDirectly = async () => {
     const userMessage = message.trim();
     if (!userMessage || loading) return;
@@ -1022,7 +1035,7 @@ export function AssistantPage({
         questionnaireManifest.questions.map((question) => [question.id, question.label]),
       );
       const lineFor = (id, value) =>
-        `${id} — ${labels[id] || id} : ${Array.isArray(value) ? value.join(" ; ") : value}`;
+        `${id} — ${labels[id] || id} : ${(Array.isArray(value) ? value.join(" ; ") : String(value)).replace(/\s*\n+\s*/g, " ; ")}`;   // une réponse sur plusieurs lignes tient sur une seule ligne du fichier transmis
       const answeredLines = (answersObject) =>
         Object.entries(answersObject)
           .filter(([, value]) => value !== "" && value != null)
@@ -1242,17 +1255,20 @@ export function AssistantPage({
   };
   const changeProvenance = (scope, questionId, patch) =>
     setQState((current) => ({ ...current, provenance: { ...(current.provenance || {}), [scope]: { ...((current.provenance || {})[scope] || {}), [questionId]: { ...(((current.provenance || {})[scope] || {})[questionId] || {}), ...patch } } } }));
-  const resolveConflict = (conflictId, candidate) =>
+  // 1051 : réponse à confirmer tranchée ici → l'information lue dans le document est validée elle aussi
+  const settleFact = (conflict, value) => { if (conflict?.kind === "to_confirm" && conflict.factId) apiFetch(`/cctps/${projectId}/facts/${conflict.factId}/settle`, { method: "POST", body: JSON.stringify({ answer: Array.isArray(value) ? value.join(" ; ") : String(value ?? ""), lot_id: chapter.id, work_id: conflict.workId }) }).catch(() => {}); };
+  const resolveConflict = (conflictId, candidate) => {
+    settleFact((qState.conflicts || []).find((item) => item.id === conflictId), candidate.value);
     setQState((current) => {
       const conflict = (current.conflicts || []).find((item) => item.id === conflictId);
       if (!conflict) return current;
       const next = { ...current, conflicts: current.conflicts.map((item) => (item.id === conflictId ? { ...item, resolved: true } : item)) };
       const entry = { status: "DOCUMENT_CONFIRMED", validation: "CONFIRMED_BY_USER", documentId: candidate.documentId || "", documentName: candidate.documentName || "Votre réponse", page: candidate.page ?? null, excerpt: candidate.excerpt || "", original: candidate.value };
       if (conflict.workId === "project") next.project = { ...current.project, [conflict.questionId]: candidate.value };
-      else next.works = current.works.map((work) => (work.id === conflict.workId ? { ...work, answers: { ...work.answers, [conflict.questionId]: candidate.value } } : work));
+      else next.works = current.works.map((work) => (work.id === conflict.workId ? { ...work, answers: { ...work.answers, ...Object.fromEntries(Object.entries(conflict.gates || {}).filter(([id]) => { const now = work.answers?.[id]; return !now || !now.length || Array.isArray(now) || /^à confirmer/i.test(String(now)); }).map(([id, value]) => { const now = work.answers?.[id]; return [id, Array.isArray(now) && Array.isArray(value) ? [...new Set([...now, ...value])] : value]; })), [conflict.questionId]: candidate.value } } : work));
       next.provenance = { ...(current.provenance || {}), [conflict.workId]: { ...((current.provenance || {})[conflict.workId] || {}), [conflict.questionId]: entry } };
       return next;
-    });
+    }); };
   // une valeur extraite puis modifiée par l'utilisateur garde la valeur d'origine ; saisir une valeur règle aussi un conflit en attente
   const afterAnswerEdit = (current, scope, questionId, value) => {
     const asText = (item) => (Array.isArray(item) ? item.join(" ; ") : String(item ?? ""));
@@ -1336,7 +1352,7 @@ export function AssistantPage({
     const root = previewRef.current;
     if (!root || !detail?.label) return false;
     const paragraph = document.createElement("p");
-    paragraph.setAttribute("data-feasibility-item", String(detail.id || ""));
+    paragraph.setAttribute(detail.questionRule ? "data-question-rule" : "data-feasibility-item", String(detail.id || ""));
     const title = document.createElement("strong");
     title.textContent = detail.label;
     paragraph.appendChild(title);
@@ -1353,27 +1369,55 @@ export function AssistantPage({
   }, []);
   // 1028 : « Voir dans le CCTP » depuis l'impact métier d'une question → on quitte le questionnaire (après l'avoir enregistré) et on montre le passage.
   const cctpGotoRef = useRef(null);
-  cctpGotoRef.current = async (text) => {
+  const [passageBar, setPassageBar] = useState(null);   // 1048 : { back: { questionId, workId } | null, message, generate }
+  cctpGotoRef.current = async ({ text, where, back = null }) => {
+    const chapterText = contentMode === "cctp" ? generated : variants.cctp?.content || "";
+    if (!chapterText.trim()) {   // rien n'est rédigé : on ne quitte pas l'écran pour une page de démarrage vide
+      setPassageBar({ back, message: "Ce lot n’est pas encore rédigé : ce passage y apparaîtra après la génération du CCTP.", generate: qState.works.length && manifest ? { text, where, back } : null });
+      return;
+    }
+    setPassageBar(back ? { back, message: "" } : null);
+    if (contentMode !== "cctp") await switchMode("cctp");
     if (reviewing) {
       try { await onSave(sectionPayload(generated, editedHtml), { stay: true }); } catch { /* le questionnaire reste en mémoire */ }
       setReviewing(false);
     }
-    const wanted = String(text || "").replace(/\s+/g, " ").trim().toLowerCase().slice(0, 70);
     let tries = 0;
     const look = () => {
-      const root = previewRef.current;
-      const node = root && [...root.querySelectorAll("p, li, h2, h3, h4")].find((el) => el.innerText.replace(/\s+/g, " ").trim().toLowerCase().includes(wanted));
+      const node = findPassage(previewRef.current, text, where);
       if (node) { node.scrollIntoView({ behavior: "smooth", block: "center" }); node.setAttribute("data-cctp-goto-hit", ""); node.style.transition = "background-color .6s"; node.style.backgroundColor = "#fff3c4"; setTimeout(() => { node.style.backgroundColor = ""; }, 2500); return; }
       if (++tries < 20) { setTimeout(look, 150); return; }
-      setNotice("Ce passage n’apparaît pas encore dans le CCTP enregistré : régénérez le lot pour l’y voir.");
+      setPassageBar({ back, message: "Ce passage n’apparaît pas dans le CCTP rédigé : il a été modifié à la main, ou le CCTP est à actualiser.", generate: qState.works.length ? { text, where, back } : null });
     };
     setTimeout(look, 100);
   };
   useEffect(() => {
-    const onGoto = (event) => cctpGotoRef.current?.(event.detail?.text);
-    window.addEventListener("calepin:cctp-goto", onGoto);
-    return () => window.removeEventListener("calepin:cctp-goto", onGoto);
+    const onGoto = (event) => cctpGotoRef.current?.(event.detail || {});
+    const onGenerate = (event) => passageGenerateRef.current?.(event.detail || {});
+    window.addEventListener("calepin:cctp-goto", onGoto); window.addEventListener("calepin:cctp-generate", onGenerate);
+    return () => { window.removeEventListener("calepin:cctp-goto", onGoto); window.removeEventListener("calepin:cctp-generate", onGenerate); parkModal("drop"); };
   }, []);
+  const passageGenerateRef = useRef(null);
+  passageGenerateRef.current = async (detail) => {
+    setPassageBar(null);
+    try {
+      const questionnaire = manifest || (await getPlatrerieQuestionnaire(projectId));
+      setManifest(questionnaire);
+      await generateFromQuestionnaire("cctp", questionnaire, true);
+      setTimeout(() => cctpGotoRef.current?.(detail), 200);
+    } catch (reason) { setError(reason.message); }
+  };
+  const backToQuestion = () => {
+    const { back } = passageBar; setPassageBar(null);
+    setFocusQuestion({ ...back, at: Date.now() }); setReviewing(true);
+    setTimeout(() => parkModal("restore"), 350);
+  };
+  const closePassageBar = () => { setPassageBar(null); parkModal("drop"); };
+  const passageNav = passageBar && createPortal(<div className="goto-bar is-question" data-passage-bar>
+    {passageBar.message && <p role="alert" data-passage-missing>{passageBar.message}</p>}
+    {passageBar.generate && <button type="button" className="goto-back" data-passage-generate disabled={loading} onClick={() => passageGenerateRef.current(passageBar.generate)}>{generated.trim() ? "Actualiser le CCTP" : "Rédiger le CCTP"}</button>}
+    {passageBar.back && <button type="button" className="goto-back" data-back-to-question onClick={backToQuestion}>Retour à la question</button>}
+    <button type="button" className="goto-close" aria-label="Fermer" data-passage-close onClick={closePassageBar}><X size={16} aria-hidden="true" /></button></div>, document.body);
   // quitter l'éditeur pour la bibliothèque : on enregistre d'abord ce qui est en cours (rien ne se perd)
   const openLibraryFlushed = async (section) => {
     if (previewRef.current) await persistSilently(previewRef.current.innerText?.trim() || generated, previewRef.current.innerHTML || editedHtml);
@@ -1392,7 +1436,7 @@ export function AssistantPage({
     }, 800);
     return () => clearTimeout(timer);
   }, [documentDirty, generated, editedHtml, loading, comparisonOpen, qState]);
-  useEffect(() => { publishLive({ projectId, state: qState, saved: !documentDirty && qStateRef.current === qState, failed: saveFailed }); }, [projectId, qState, documentDirty, saveFailed]);
+  useEffect(() => { publishLive({ projectId, chapterText: contentMode === "cctp" ? generated : variants.cctp?.content || "", state: qState, saved: !documentDirty && qStateRef.current === qState, failed: saveFailed }); }, [projectId, qState, documentDirty, saveFailed, generated, contentMode, variants]);
   useEffect(() => () => clearLive(projectId), [projectId]);
   const save = () => {
     const content = previewRef.current?.innerText?.trim() || generated;
@@ -1763,6 +1807,7 @@ export function AssistantPage({
       );
     return (
       <main className="assistant-page">
+        {passageNav}
         <PlatrerieQuestionnaire
           focus={focusQuestion}
           manifest={manifest}
@@ -1847,6 +1892,7 @@ export function AssistantPage({
   }
   return (
     <main className="assistant-page">
+      {passageNav}
       <section style={assistantWidth && !emptyStart ? { "--assistant-width": `${assistantWidth}px` } : undefined} className={`assistant-layout assistant-workspace layout-work ${emptyStart && !freeTextChosen ? "start-choosing" : ""} ${(assistantHidden || dockActive) && !emptyStart ? "assistant-collapsed" : ""}`}>
         {assistantHidden && !dockActive && !emptyStart && <button type="button" className="assistant-reopen" data-assistant-open onClick={() => changeAssistantHidden(false)}><Bot size={15} /> Assistant</button>}
         <DockedPortal slot={dockActive ? dockSlot : null} offscreen={dockActive}><section ref={workbenchRef} className={`ai-workbench ${retouchMode && !emptyStart ? "is-retouch" : ""}`}>

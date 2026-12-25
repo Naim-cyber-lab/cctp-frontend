@@ -18,6 +18,7 @@ import {
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { ShareCctpModal } from "../components/ShareCctpModal";
+import { ReferenceCctpLibrary } from "../components/ReferenceCctpLibrary";
 import { ProjectMembers } from "../components/ProjectMembers";
 import { chapters as lotCatalog } from "../data/chapters";
 import { useWorkspaces } from "../hooks/useWorkspaces";
@@ -50,11 +51,30 @@ const ago = (value) => {
 /** Nom des lots d'un CCTP (recherche par lot) : catalogue + intitulé personnalisé quand les chapitres sont chargés. */
 const lotNames = (project) => (project.selected || []).map((id) => `${lotCatalog.find((item) => item.id === id)?.title || ""} ${project.sections?.[id]?.customTitle || ""}`).join(" ");
 
+/** 1050 — accueil sans projet : deux actions claires ; la reprise du style des anciens CCTP est une simple suggestion, jamais proposée aux collaborateurs invités. */
+function FirstSteps({ onNew, onDemo }) {
+  const { isAgency, isAdmin, canWrite, loading } = useWorkspaces();
+  const [busy, setBusy] = useState(false), [error, setError] = useState(""), [models, setModels] = useState(false);
+  const demo = async () => {
+    setBusy(true); setError("");
+    try { await onDemo(); } catch (reason) { setError(reason?.detail?.message || reason?.message || "Le projet de démonstration n’a pas pu être ouvert."); setBusy(false); }
+  };
+  return <>
+    <div className="first-steps">
+      {canWrite && <button className="primary" data-first-project disabled={busy} onClick={onNew}><Plus size={17} /> Créer mon premier projet</button>}
+      {onDemo && canWrite && <button type="button" className="secondary" data-first-demo disabled={busy} onClick={demo}>{busy ? "Ouverture…" : "Découvrir un projet de démonstration"}</button>}</div>
+    {error && <p className="err" role="alert">{error}</p>}
+    {onDemo && !loading && (!isAgency || isAdmin) && <p className="first-suggestion">Facultatif : <button type="button" className="link-button" data-first-models onClick={() => setModels(true)}>ajouter vos anciens CCTP comme modèles</button> pour que Calepin reprenne votre présentation et votre style.</p>}
+    {models && <ReferenceCctpLibrary onClose={() => setModels(false)} />}
+  </>;
+}
+
 export function ProjectsPage({
   projects,
   getProgress,
   portfolio = false,
   onNew,
+  onDemo,
   onOpen,
   onDelete,
   onArchive,
@@ -437,11 +457,7 @@ export function ProjectsPage({
                   ? "Les documents archivés apparaîtront ici et pourront être restaurés."
                   : "Donnez-lui un titre, définissez ses lots puis avancez du CCTP jusqu’à la consultation."}
               </p>
-              {!showArchived && (
-                <button className="primary" onClick={onNew}>
-                  <Plus size={17} /> Créer un projet
-                </button>
-              )}
+              {!showArchived && <FirstSteps onNew={onNew} onDemo={projects.length === 0 ? onDemo : null} />}
             </>
           )}
         </section>

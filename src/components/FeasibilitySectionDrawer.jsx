@@ -61,7 +61,7 @@ function FieldDndSlot({ fieldKey, sectionId, nativeOrder, layout, dnd, children 
         else await moveFieldToSection({ key: dragged, targetSection: sectionId, projectId: dnd.projectId, overrides: dnd.overrides, getScope: dnd.getScope, reloadOverrides: dnd.reloadOverrides });
       } catch (reason) { setError(writeError(reason)); }
     }}>
-    <span draggable="true" className="canon-field-handle" data-field-handle={fieldKey} title="Glisser pour réordonner ou déplacer vers une autre section" aria-label="Déplacer ce champ" onDragStart={(event) => { event.dataTransfer.setData(DRAG_TYPE, fieldKey); event.dataTransfer.effectAllowed = "move"; }} style={{ position: "absolute", left: -12, top: 2, cursor: "grab", fontSize: 13, lineHeight: 1, color: "#7a8a80", userSelect: "none" }}>⋮⋮</span>
+    {/* 1078 : poignée « ⋮⋮ » retirée du Cadrage. Déplacer : crayon du champ › Section. Réordonner : crayon de la section › Monter / Descendre. */}
     {children}
     {error && <small className="err" role="alert" style={{ display: "block" }}>{error}</small>}
   </div>;

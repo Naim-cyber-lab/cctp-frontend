@@ -26,3 +26,61 @@
 .di-report{display:flex;gap:10px;background:#e6f3ea;border-radius:12px;padding:13px 16px;font-size:14px}.di-report ul{margin:6px 0 0;padding-left:18px}.di-report .di-btn{margin-top:10px}.di-report.is-error{background:#fbe7e4;color:#93301f}
 .di button:focus-visible,.di select:focus-visible,.di input:focus-visible,.di summary:focus-visible{outline:2px solid #2f7a5f;outline-offset:2px}
 @media(max-width:700px){.di-summary{grid-template-columns:repeat(2,minmax(0,1fr))}.di-head{flex-wrap:wrap}.di-side{justify-content:flex-start}.di-extract,.di-extract select,.di-extract select:first-child,.di-extract .di-btn{width:100%}.di-table th{width:50%}.di-card{padding:14px}}
+
+/* 1055 — Informations validées : la valeur d'abord, la destination en second, les conséquences repliées */
+.di-tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin:6px 0 12px}
+.di-tile{background:#f6f8f6;border:1px solid #e3e8e4;border-radius:10px;padding:10px 12px;display:flex;flex-direction:column;gap:2px}
+.di-tile b{font-size:22px;line-height:1.1;color:#1f2a24}.di-tile span{font-size:12.5px;color:#5b6a61}
+.di-done-bar{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;margin-bottom:10px}
+.di-tabs{display:flex;gap:4px;flex-wrap:wrap}
+.di-tabs button{min-height:36px;padding:0 12px;border-radius:18px;border:1px solid #d9e0db;background:#fff;color:#33423a;font-weight:600;font-size:13px;cursor:pointer}
+.di-tabs button span{color:#6b7a71;font-weight:500;margin-left:4px}.di-tabs button.is-on{background:#1f3d2e;border-color:#1f3d2e;color:#fff}.di-tabs button.is-on span{color:#cfe0d6}
+.di-search{min-height:36px;border:1px solid #d9e0db;border-radius:8px;padding:0 10px;min-width:0;flex:1 1 220px;max-width:340px}
+.di-done-list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:8px}
+.di-done{border:1px solid #e3e8e4;border-left:3px solid #9fb6a8;border-radius:10px;padding:10px 14px;background:#fff;display:flex;flex-direction:column;gap:4px;min-width:0}
+.di-done.is-ok{border-left-color:#3d8b5f}.di-done.is-todo{border-left-color:#d59a2b}.di-done.is-error{border-left-color:#c2453a}.di-done.is-ref{border-left-color:#9aa5a0}
+.di-done-head{display:flex;justify-content:space-between;align-items:center;gap:8px;min-width:0}
+.di-done-where{font-size:12px;color:#6b7a71;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.di-done-label{font-size:13.5px;color:#33423a}
+.di-done-value{margin:0;font-size:15.5px;font-weight:600;color:#1f2a24;overflow-wrap:anywhere}
+.di-done-actions{display:flex;flex-wrap:wrap;gap:6px;align-items:flex-start;margin-top:2px}
+.di-done-actions .di-consequences{flex-basis:100%}.di-done-actions .di-consequences>.di-btn{margin-right:auto}
+.di-btn.is-small{min-height:32px;padding:0 10px;font-size:13px}
+.di-done-attach{background:#fdf8ee;border-radius:8px;padding:8px 10px;display:flex;flex-direction:column;gap:6px}
+.di-chip.is-applied{background:#e3f2e8;color:#22603d}.di-chip.is-incomplete{background:#fbefd6;color:#7a5410}.di-chip.is-failed{background:#f8e1de;color:#8f2a20}.di-chip.is-kept{background:#eef0ef;color:#4f5b55}
+/* 1056 — contrôle : nature, moment, responsable, origine */
+.di-control{display:flex;flex-direction:column;gap:4px;margin:4px 0}
+.di-control-facts{display:flex;flex-wrap:wrap;gap:4px 18px;margin:0}.di-control-facts div{display:flex;gap:6px;font-size:13px}.di-control-facts dt{color:#6b7a71}.di-control-facts dd{margin:0;color:#1f2a24}
+
+/* 1060 : informations validées — conséquences en accordéon, liens de navigation discrets, groupes par module */
+.di-accordion{display:inline-flex;align-items:center;gap:6px;border:0;background:none;padding:4px 0;color:#1b2f29;font:600 14px "DM Sans",sans-serif;cursor:pointer}
+.di-accordion:hover{color:#2f6b4f}.di-accordion:focus-visible{outline:2px solid #2f6b4f;outline-offset:2px;border-radius:6px}
+.di-chevron{transition:transform .15s}.di-accordion[aria-expanded=true] .di-chevron{transform:rotate(180deg)}
+.di-count{min-width:20px;padding:0 7px;border-radius:999px;background:#eef2ef;color:#46524c;font-size:12px;line-height:20px;text-align:center}
+.di-consequences{display:grid;gap:14px}
+.di-impact-group{display:grid;gap:6px;padding-top:10px;border-top:1px solid #e6ece8}
+.di-impact-group h5{display:flex;gap:8px;align-items:baseline;margin:0;font-size:13px}.di-impact-group h5 small{font-weight:500;color:#5e655c}
+.di-impact-group .qd-sign{display:none}.di-impact-group .qd-change{grid-template-columns:minmax(0,1fr)}
+.di-impact-group .qe-link{border:0;background:none;padding:2px 0;color:#1b4f7f;font:600 13px "DM Sans",sans-serif;cursor:pointer;text-align:left;width:fit-content}
+.di-impact-group .qe-link[data-q-change-link]::after{content:" →"}
+.di-impact-group .qe-link:hover{text-decoration:underline}.di-impact-group .qe-link:focus-visible{outline:2px solid #2f6b4f;outline-offset:2px}
+
+/* 1067 : créer un ouvrage depuis une information à rattacher */
+.di-create{display:grid;gap:8px;padding:10px 12px;border-radius:10px;background:#f4f7f5;border:1px solid #e1e8e3}
+.di-create label{display:grid;gap:4px;font-size:13px;font-weight:600}
+
+/* 1070 : suivi document par document */
+.di-queue{display:grid;gap:6px;margin-top:8px}
+.di-queue-head{margin:0;font-size:13px}
+.di-queue ul{list-style:none;margin:0;padding:0;display:grid;gap:4px}
+.di-queue li{display:grid;grid-template-columns:1fr auto;gap:2px 10px;align-items:center;padding:6px 10px;border:1px solid #e1e8e3;border-radius:8px;background:#fff}
+.di-queue li small{grid-column:1;color:#5b6b63}
+.di-queue li em{grid-row:1;grid-column:2}
+.di-queue li .di-btn{grid-column:2;justify-self:end}
+.di-queue li.is-running{border-color:#2f6b4f}
+.di-queue li.is-error{border-color:#c2410c;background:#fff7f2}
+
+/* 1061 : rapport de couverture d'un document */
+.di-coverage ul{margin:6px 0;padding-left:18px;display:grid;gap:3px;font-size:13px}
+.di-coverage-list{max-height:240px;overflow:auto}
+.di-warn-text{color:#b45309}

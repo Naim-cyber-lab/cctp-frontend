@@ -1,4 +1,4 @@
-import { AlertTriangle, FileText, ShieldCheck, Trash2, Upload, Users, X } from 'lucide-react';
+import { FileText, ShieldCheck, Trash2, Upload, Users, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { deleteReferenceCctp, getOrganization, listReferenceCctps, shareReferenceCctp, uploadReferenceCctp } from '../api/client';
 import '../reference-drop.css';
@@ -48,10 +48,10 @@ export function ReferenceCctpLibrary({onClose,onCountChange}) {
   return <div className={`reference-library-layer ${dragging?'is-dragging':''}`} {...dragProps}>
     <div className="reference-backdrop" onClick={onClose}/>
     <aside className="reference-library">
-      <header><div><small>PERSONNALISATION DU COMPTE</small><h2>Vos CCTP de référence</h2></div><button onClick={onClose}><X size={18}/></button></header>
-      <p>Ajoutez vos anciens CCTP : ils ne sont pas ouverts comme documents à modifier (pour cela, utilisez « Importer PDF ou Word » dans Vos CCTP). Calepin en analyse la présentation et le style rédactionnel pour personnaliser vos futurs documents.</p>
-      <div className="reference-privacy"><ShieldCheck size={17}/><span><b>Documents strictement confidentiels</b><small>Vos CCTP sont isolés dans votre compte. Ils ne sont accessibles, consultables ou réutilisables par aucun autre utilisateur et ne servent jamais à personnaliser son IA.</small></span></div>
-      {!loading&&items.length===0&&<div className="reference-warning"><AlertTriangle size={18}/><span><b>Ajoutez au moins un modèle CCTP</b><small>Sans document de référence, l’IA utilise une présentation générique. Importez un ancien CCTP pour qu’elle adapte la page de garde, la structure et le style rédactionnel à vos habitudes.</small></span></div>}
+      <header><div><small>PERSONNALISATION</small><h2>Vos modèles de CCTP</h2></div><button onClick={onClose}><X size={18}/></button></header>
+      <p data-models-purpose>Ajoutez vos anciens CCTP : Calepin reprend leur page de garde, leur mise en forme et leur style dans vos prochains documents. Ils ne remplissent aucun projet. Pour qu’un document renseigne un projet (programme, CCTP d’une opération, plans), ajoutez-le dans l’onglet « Documents » de ce projet.</p>
+      <div className="reference-privacy"><ShieldCheck size={17}/><span><b>Privés par défaut</b><small data-models-privacy>Un modèle n’est visible que de vous, sauf si vous choisissez de le partager avec votre agence : ses membres peuvent alors l’utiliser aussi. Pour rédiger dans votre style, des extraits et le profil de vos modèles sont transmis au service d’IA utilisé par Calepin.</small></span></div>
+      {!loading&&items.length===0&&<p className="muted">Facultatif : sans modèle, Calepin utilise sa présentation standard.</p>}
       <input ref={picker} hidden multiple type="file" accept=".pdf,.docx" onChange={upload}/>
       <button className={`reference-upload ${dragging?'is-dragging':''}`} onClick={()=>picker.current.click()} disabled={uploading}><Upload size={19}/><span><b>{uploading?'Analyse des documents…':'Glissez-déposez vos CCTP sur toute la page'}</b>{!uploading&&<small>ou cliquez pour choisir plusieurs fichiers PDF ou Word</small>}</span></button>
       {error&&<div className="login-error">{error}</div>}
