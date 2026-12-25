@@ -19,3 +19,12 @@
 @media(max-width:900px){.sgt-bar,.sgt-list{padding-right:14px;padding-left:14px}.sgt button{min-height:44px}.sgt .sgt-version button{min-width:44px;min-height:44px}.sgt .sgt-text{min-height:0}.sgt-list{max-height:55dvh}}
 @media(prefers-reduced-motion:reduce){.sgt{animation:none}.sgt-open svg{transition:none}}
 @media print{.sgt{display:none}}
+/* Ce qui semble venir de l'ancien chantier dans un passage repris */
+::highlight(reuse-check){background-color:#ffe2b0;color:inherit}
+::highlight(reuse-check-current){background-color:#ffc766;color:inherit}
+.sgt-check{background:#fff8ec}.sgt-check .sgt-bar{flex-wrap:wrap}.sgt-check .sgt-bar>svg{color:#a86400}.sgt-check .sgt-bar p{flex:1 1 250px;align-items:center}
+.sgt .sgt-term{min-height:0;padding:0;border:0;background:none;color:#8a5200;text-decoration:underline;white-space:normal;text-align:left}.sgt .sgt-term:hover{background:none;color:var(--ink)}
+.sgt-steps{display:flex;align-items:center}.sgt-steps small{min-width:52px;color:#5c6a63;font-size:12.5px;text-align:center;white-space:nowrap}.sgt .sgt-steps button{min-width:30px;padding:0;border-color:transparent;background:none}
+.sgt [data-check-replace] span{overflow:hidden;max-width:230px;text-overflow:ellipsis}.sgt .sgt-all{padding:0 4px;border-color:transparent;background:none;color:#5c6a63;text-decoration:underline}
+.assistant-workspace.is-comparing .sgt-check .sgt-all{display:none}
+.assistant-workspace.is-comparing .sgt-check .sgt-bar{gap:4px 8px}.assistant-workspace.is-comparing .sgt-check .sgt-bar p{flex:1 1 calc(100% - 40px)}.assistant-workspace.is-comparing .sgt-check .sgt-steps{margin-right:auto}

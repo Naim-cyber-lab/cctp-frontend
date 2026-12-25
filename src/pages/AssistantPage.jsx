@@ -69,6 +69,7 @@ import "../assistant-ux-v2.css";
 import { ChatMessage, EmptyState, InlineStatus, Suggestions, friendly } from "../components/AssistantThread";
 import { ChapterReusePanel } from "../components/ChapterReusePanel";
 import { ChapterSuggestions } from "../components/ChapterSuggestions";
+import { ReuseChecks } from "../components/ReuseChecks";
 import { ClauseDrawer, ClauseProvenance, insertClauseAtCursor, sectionAtCursor } from "../components/ClauseTools";
 import { InlinePersonalizationDrawer, InlinePersonalizationTrigger } from "../components/InlinePersonalization";
 import { answersIndex } from "../utils/clauses";
@@ -146,6 +147,7 @@ function DockedPortal({ slot, offscreen, children }) { return slot ? createPorta
 export function AssistantPage({
   projectId,
   projectName = "",
+  projectInfo = null,
   chapter,
   chapterNumber = 1,
   existing,
@@ -1462,6 +1464,7 @@ export function AssistantPage({
     return onSave(sectionPayload(content, html));
   };
   // Comparaison : l'ancien CCTP s'ouvre à côté de la page. Un lot encore vide reçoit une page blanche, refermée si rien n'a été repris.
+  const identity = { name: projectName, client: projectInfo?.client || "", place: projectInfo?.location || "" };
   const openComparison = () => {
     if (!hasPage) { comparisonBlank.current = true; setManualWriting(true); }
     setComparisonOpen(true);
@@ -2313,7 +2316,14 @@ export function AssistantPage({
             }}
           />
           {regenReport && <RegenerationPanel report={regenReport} rootRef={previewRef} onChange={() => recordEdit(previewRef.current.innerHTML, previewRef.current.innerText.trim())} onClose={() => setRegenReport(null)} />}
+          <ReuseChecks
+            identity={identity}
+            enabled={hasPage && !loading && !modifying}
+            getRoot={() => previewRef.current}
+            onChange={() => recordEdit(previewRef.current.innerHTML, previewRef.current.innerText.trim())}
+          />
           <ChapterSuggestions
+            identity={identity}
             cctpId={projectId}
             chapterId={chapter.id}
             chapterNumber={chapterNumber}
@@ -2431,6 +2441,7 @@ export function AssistantPage({
       />
       {comparisonOpen && (
         <ChapterReusePanel
+          identity={identity}
           cctpId={projectId}
           chapterId={chapter.id}
           chapterTitle={chapter.title}

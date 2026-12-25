@@ -3,6 +3,7 @@ import { ChevronDown, ChevronLeft, ChevronRight, Lightbulb, Plus, Undo2, X } fro
 import { getChapterReuseSources, getReuseContent } from "../api/client";
 import { alignBlocks, articleEnd, cleanContent, naturalPlace, readBlocks, textToBlocksHtml } from "../utils/cctpCompare";
 import { missingArticles, titleKey, usualArticles } from "../utils/chapterSuggestions";
+import { markLeftovers } from "../utils/reuseLeftovers";
 import "../chapter-suggestions.css";
 
 const read = (key) => { try { return JSON.parse(localStorage.getItem(key) || "null"); } catch { return null; } };
@@ -11,7 +12,7 @@ const FEW = 6;
 const sameList = (a, b) => a.length === b.length && a.every((item, i) => item === b[i]);
 
 /** Bandeau au-dessus de la page : les articles que l'agence écrit d'habitude dans ce lot et qui manquent ici. */
-export function ChapterSuggestions({ cctpId, chapterId, chapterNumber = 1, getRoot, enabled, onChange, onUndo }) {
+export function ChapterSuggestions({ cctpId, chapterId, chapterNumber = 1, identity, getRoot, enabled, onChange, onUndo }) {
   const memory = `suggestions:${cctpId}:${chapterId}`;
   const [usual, setUsual] = useState(null), [missing, setMissing] = useState([]), [dismissed, setDismissed] = useState(() => read(memory) || []);
   const [open, setOpen] = useState(false), [shown, setShown] = useState(""), [picked, setPicked] = useState({}), [busy, setBusy] = useState(""), [error, setError] = useState(""), [done, setDone] = useState(null), [all, setAll] = useState(false);
@@ -73,6 +74,7 @@ export function ChapterSuggestions({ cctpId, chapterId, chapterNumber = 1, getRo
       });
       const target = place && local[place.index]?.element;
       if (target) target[place.where === "before" ? "before" : "after"](...nodes); else page.append(...nodes);
+      markLeftovers(page, nodes, found.identity || { name: source.title }, identity);
       live.current.onChange();
       setDone({ title: item.title, html: page.innerHTML });
       const calm = window.matchMedia("(prefers-reduced-motion: reduce)").matches;

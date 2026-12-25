@@ -3,6 +3,7 @@ import { ArrowDown, ArrowLeft, ArrowUp, Check, ChevronDown, Copy, FileText, Grip
 import { getChapterReuseSources, getReuseContent, getReuseLibrary } from "../api/client";
 import { useCatalog } from "../catalog/CatalogContext";
 import { alignBlocks, articleEnd, articleStart, cleanContent, commonShare, diffRanges, digestOf, excerpt, naturalPlace, normalize, readBlocks, textOf, textToBlocksHtml } from "../utils/cctpCompare";
+import { markLeftovers } from "../utils/reuseLeftovers";
 import "../compare-workspace.css";
 
 const HIGHLIGHTS = ["compare-mine", "compare-source", "compare-found"];
@@ -126,7 +127,7 @@ function SourcePicker({ cctpId, chapterId, sources, chapterTitle, lotName, local
  * Comparaison et reprise : la vraie page de rédaction reste à gauche (modifiable, avec sa barre d'outils), l'ancien CCTP s'affiche à droite.
  * `getRoot` renvoie la page de gauche ; `onChange` enregistre ce qui vient d'y être modifié (avec un pas d'annulation) ; `onUndo` annule le dernier pas.
  */
-export function ChapterReusePanel({ cctpId, chapterId, chapterTitle, chapterNumber = 1, getRoot, onChange, onUndo, onClose }) {
+export function ChapterReusePanel({ cctpId, chapterId, chapterTitle, chapterNumber = 1, identity, getRoot, onChange, onUndo, onClose }) {
   const [sources, setSources] = useState([]), [loading, setLoading] = useState(true), [error, setError] = useState("");
   const { chapters } = useCatalog(), [scope, setScope] = useState("lot"), [lots, setLots] = useState([]), [formatting, setFormatting] = useState(false);
   const lotName = (lot) => { const known = chapters.find((item) => item.id === lot.chapterId); return `${lot.chapterId} · ${known?.title || lot.title || "Lot"}`; };
@@ -136,9 +137,9 @@ export function ChapterReusePanel({ cctpId, chapterId, chapterTitle, chapterNumb
   const [query, setQuery] = useState(""), [found, setFound] = useState([]), [foundAt, setFoundAt] = useState(0);
   const [line, setLine] = useState(null), [toast, setToast] = useState(null), [selection, setSelection] = useState(null), [lotMenu, setLotMenu] = useState(false);
   const [active, setActive] = useState(-1), [ignored, setIgnored] = useState(() => new Set()), [total, setTotal] = useState(0);
-  const list = useRef(null), cursor = useRef(null), dragging = useRef(null), driver = useRef("right"), anchors = useRef(null), openId = useRef(0), links = useRef(null), ticks = useRef(null), shape = useRef(null), frameId = useRef(0), gliding = useRef(0), advance = useRef(0), cache = useRef(new Map());
+  const list = useRef(null), cursor = useRef(null), dragging = useRef(null), driver = useRef("right"), anchors = useRef(null), openId = useRef(0), links = useRef(null), ticks = useRef(null), shape = useRef(null), frameId = useRef(0), gliding = useRef(0), advance = useRef(0), cache = useRef(new Map()), origin = useRef({});
   const callbacks = useRef({}); callbacks.current = { onChange, onUndo, onClose, getRoot };
-  const live = useRef({}); live.current = { blocks, source, placeMode, synced, toast, chapterNumber };
+  const live = useRef({}); live.current = { blocks, source, placeMode, synced, toast, chapterNumber, identity };
 
   // Contenu demandé dès que la souris s'arrête sur un CCTP : au clic, il est déjà là.
   const load = useCallback((item) => {
@@ -164,6 +165,7 @@ export function ChapterReusePanel({ cctpId, chapterId, chapterTitle, chapterNumb
 
   const open = useCallback(async (item, search = "") => {
     const id = ++openId.current;
+    origin.current = { name: item.title };
     setOpening(true); setSource(item); setQuery(search); setOnlyDifferences(false); setSelection(null); setToast(null); setBlocks([]); setError(""); setActive(-1); setTotal(0); setAlignment([]); clearTimeout(advance.current);
     const memory = `compare-ignored:${cctpId}:${chapterId}:${item.id}:${item.chapterId}`;
     try { setIgnored(new Set(JSON.parse(localStorage.getItem(memory) || "[]"))); } catch { setIgnored(new Set()); }
@@ -171,7 +173,7 @@ export function ChapterReusePanel({ cctpId, chapterId, chapterTitle, chapterNumb
     try {
       const found = await load(item);
       if (id !== openId.current) return;
-      html = found.html; content = found.content || content; preparing = Boolean(found.preparing); setLots(found.lots);
+      html = found.html; content = found.content || content; preparing = Boolean(found.preparing); setLots(found.lots); origin.current = found.identity || origin.current;
     } catch (reason) {
       if (id !== openId.current) return;
       setLots([]);
@@ -301,6 +303,7 @@ export function ChapterReusePanel({ cctpId, chapterId, chapterTitle, chapterNumb
     // les reprises suivantes « à mon curseur » arrivent à la suite, dans l'ordre
     if (last) { const range = document.createRange(); range.selectNodeContents(last); range.collapse(false); cursor.current = range; }
     if (readSelection()) window.getSelection().removeAllRanges();   // passage repris : la petite barre « Insérer / Copier » ne doit pas revenir au clic suivant
+    markLeftovers(page, nodes, origin.current, live.current.identity);
     callbacks.current.onChange();
     setLine(null); setSelection(null); setLotMenu(false);
     setToast({ text, html: page.innerHTML, at: Date.now() });

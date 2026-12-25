@@ -824,6 +824,7 @@ function AuthenticatedApp({ user, onLogout }) {
           onComparisonClosed={() => { setPreviewCompare((current) => ({ ...current, open: false })); setView("preview"); }}
           projectId={project.id}
           projectName={project.name}
+          projectInfo={project.sections?.__document}
           chapter={chapters.find((c) => c.id === activeChapterId)}
           chapterNumber={project.selected.indexOf(activeChapterId) + 1}
           existing={project.sections[activeChapterId]}
