@@ -198,7 +198,6 @@ export function AssistantPage({
   // Demande hors du périmètre de l'assistant : un avis neutre (pas une erreur), la saisie n'est pas reprise.
   const [notice, setNotice] = useState("");
   const chatHistoryRef = useRef(null);
-  const mergePersistTimer = useRef(null);
   const [expandedChat, setExpandedChat] = useState({});
   const [gap, setGap] = useState(null); // question « information manquante » en attente de réponse
   const [citations, setCitations] = useState([]); // sources de la base métier (corpus fabricants) retrouvées pour cette rédaction
@@ -327,6 +326,7 @@ export function AssistantPage({
   const autosaveRevision = useRef(0);
   const editHistory = useRef({ past: [], future: [], current: initialHtml });
   const [comparisonOpen, setComparisonOpen] = useState(false);
+  const comparisonBlank = useRef(false);
   const [startMoreOpen, setStartMoreOpen] = useState(false); // « Autres méthodes » : repartir d'un lot écrit / écrire directement
   const [assistantHidden, setAssistantHidden] = useState(() => { try { return localStorage.getItem("calepin.assistant.hidden") === "1"; } catch { return false; } }); // préférence : le document passe avant l'assistant
   const changeAssistantHidden = (hidden) => { setAssistantHidden(hidden); try { localStorage.setItem("calepin.assistant.hidden", hidden ? "1" : "0"); } catch { /* préférence non enregistrée */ } };
@@ -1424,7 +1424,7 @@ export function AssistantPage({
     onOpenLibrary?.(section);
   };
   useEffect(() => {
-    if (!documentDirty || loading || comparisonOpen) return;
+    if (!documentDirty || loading) return;
     const timer = setTimeout(() => {
       const content = previewRef.current?.innerText?.trim() || generated;
       const html = previewRef.current?.innerHTML || editedHtml;
@@ -1435,7 +1435,7 @@ export function AssistantPage({
       if (content || hadContent.current || hasQuestionnaireData) persistSilently(content, html);
     }, 800);
     return () => clearTimeout(timer);
-  }, [documentDirty, generated, editedHtml, loading, comparisonOpen, qState]);
+  }, [documentDirty, generated, editedHtml, loading, qState]);
   useEffect(() => { publishLive({ projectId, chapterText: contentMode === "cctp" ? generated : variants.cctp?.content || "", state: qState, saved: !documentDirty && qStateRef.current === qState, failed: saveFailed }); }, [projectId, qState, documentDirty, saveFailed, generated, contentMode, variants]);
   useEffect(() => () => clearLive(projectId), [projectId]);
   const save = () => {
@@ -1443,86 +1443,15 @@ export function AssistantPage({
     const html = previewRef.current?.innerHTML || editedHtml;
     return onSave(sectionPayload(content, html));
   };
-  const mergeComparedSection = (merge) => {
-    const body = previewRef.current;
-    if (!body) return;
-    const children = [...body.children];
-    const anchor = children.find(
-      (node) => merge.anchor && node.innerText.trim() === merge.anchor.trim(),
-    );
-    let marker = null;
-    if (merge.mode === "replace" && anchor) {
-      let cursor = anchor;
-      while (cursor) {
-        const next = cursor.nextElementSibling;
-        if (
-          cursor !== anchor &&
-          /^\d+(?:\.\d+)*(?:[\s.\-–—:]+|$)/.test(cursor.innerText.trim())
-        ) {
-          marker = cursor;
-          break;
-        }
-        cursor.remove();
-        cursor = next;
-      }
-    } else if (merge.mode === "insertAfter" && anchor)
-      marker = anchor.nextElementSibling;
-    else if (anchor) {
-      let cursor = anchor.nextElementSibling;
-      while (cursor) {
-        if (/^\d+(?:\.\d+)*(?:[\s.\-–—:]+|$)/.test(cursor.innerText.trim())) {
-          marker = cursor;
-          break;
-        }
-        cursor = cursor.nextElementSibling;
-      }
-    }
-    const fragment = document.createDocumentFragment();
-    if (merge.heading) {
-      const heading = document.createElement("p");
-      const strong = document.createElement("strong");
-      strong.innerText = merge.heading;
-      heading.appendChild(strong);
-      fragment.appendChild(heading);
-    }
-    merge.paragraphs.forEach((text) => {
-      const paragraph = document.createElement("p");
-      paragraph.innerText = text;
-      fragment.appendChild(paragraph);
-    });
-    if (marker) body.insertBefore(fragment, marker);
-    else body.appendChild(fragment);
-    const html = body.innerHTML,
-      content = body.innerText.trim();
-    recordEdit(html, content);
-    // Pendant la comparaison, on regroupe les enregistrements (copier-coller en rafale) au lieu d'envoyer tout le chapitre à chaque geste.
-    clearTimeout(mergePersistTimer.current);
-    mergePersistTimer.current = setTimeout(() => {
-      const node = previewRef.current;
-      if (node) persistSilently(node.innerText.trim(), node.innerHTML);
-    }, 1200);
+  // Comparaison : l'ancien CCTP s'ouvre à côté de la page. Un lot encore vide reçoit une page blanche, refermée si rien n'a été repris.
+  const openComparison = () => {
+    if (!hasPage) { comparisonBlank.current = true; setManualWriting(true); }
+    setComparisonOpen(true);
   };
-  const mergeComparedContent = (merge) => {
-    if (previewRef.current) return mergeComparedSection(merge);
-    const parts = [];
-    if (merge.heading)
-      parts.push(`<p><strong>${escapeHtml(merge.heading)}</strong></p>`);
-    (merge.paragraphs || []).forEach((text) =>
-      parts.push(`<p>${escapeHtml(text)}</p>`),
-    );
-    // Chapitre pas encore affiché : les parties ajoutées s'accumulent (la précédente n'est plus écrasée)
-    // et l'aperçu garde la mise en forme (titre en gras) dès la première partie.
-    const html = (editHistory.current.current || editedHtml || "") + parts.join("");
-    const content = [
-      generated,
-      merge.heading,
-      ...(merge.paragraphs || []),
-    ]
-      .filter(Boolean)
-      .join("\n\n");
-    setEditedHtml(html);
-    recordEdit(html, content);
-    persistSilently(content, html);
+  const closeComparison = () => {
+    setComparisonOpen(false);
+    if (comparisonBlank.current && !previewRef.current?.innerText.trim()) setManualWriting(false);
+    comparisonBlank.current = false;
   };
   const recordEdit = (html, content) => {
     const history = editHistory.current;
@@ -1893,7 +1822,7 @@ export function AssistantPage({
   return (
     <main className="assistant-page">
       {passageNav}
-      <section style={assistantWidth && !emptyStart ? { "--assistant-width": `${assistantWidth}px` } : undefined} className={`assistant-layout assistant-workspace layout-work ${emptyStart && !freeTextChosen ? "start-choosing" : ""} ${(assistantHidden || dockActive) && !emptyStart ? "assistant-collapsed" : ""}`}>
+      <section style={assistantWidth && !emptyStart ? { "--assistant-width": `${assistantWidth}px` } : undefined} className={`assistant-layout assistant-workspace layout-work ${emptyStart && !freeTextChosen ? "start-choosing" : ""} ${(assistantHidden || dockActive) && !emptyStart ? "assistant-collapsed" : ""} ${comparisonOpen ? "is-comparing" : ""}`}>
         {assistantHidden && !dockActive && !emptyStart && <button type="button" className="assistant-reopen" data-assistant-open onClick={() => changeAssistantHidden(false)}><Bot size={15} /> Assistant</button>}
         <DockedPortal slot={dockActive ? dockSlot : null} offscreen={dockActive}><section ref={workbenchRef} className={`ai-workbench ${retouchMode && !emptyStart ? "is-retouch" : ""}`}>
           {retouchMode && !emptyStart && <div className="ai-resizer" role="separator" aria-orientation="vertical" aria-label="Ajuster la largeur de l’assistant" data-ai-resizer onPointerDown={startResize} />}
@@ -2181,7 +2110,7 @@ export function AssistantPage({
               {!emptyStart && (
                 <div className="editor-actions" data-editor-actions>
                   <button type="button" className="secondary" data-editor-questionnaire data-analyze-documents={files.length ? "" : undefined} onClick={openQuestionnaire} disabled={loading} title={files.length ? "Analyser les pièces et ouvrir le questionnaire" : "Ouvrir le questionnaire métier du chapitre"}>Modifier les réponses</button>
-                  <button type="button" className="preview-compare-button" data-editor-compare onClick={() => setComparisonOpen(true)} title={generated ? "Récupérer une partie d’un lot similaire, importé ou déjà créé" : "Commencer ce chapitre à partir d’un lot déjà importé ou rédigé"}>
+                  <button type="button" className="preview-compare-button" data-editor-compare onClick={openComparison} title={generated ? "Récupérer une partie d’un lot similaire, importé ou déjà créé" : "Commencer ce chapitre à partir d’un lot déjà importé ou rédigé"}>
                     <Files size={14} /> Comparer
                   </button>
                   <div className="row-more" ref={insertMenuRef}>
@@ -2416,7 +2345,7 @@ export function AssistantPage({
                 </div>
                 <button type="button" className="chapter-start-more-toggle" data-start-more aria-expanded={startMoreOpen} onClick={() => setStartMoreOpen((value) => !value)}>Autres méthodes <ChevronDown size={15} style={{ transform: startMoreOpen ? "rotate(180deg)" : "none" }} /></button>
                 <div className={`chapter-start-options chapter-start-secondary ${startMoreOpen ? "open" : ""}`} data-start-secondary>
-                  <button type="button" className="chapter-start-card" onClick={() => setComparisonOpen(true)}>
+                  <button type="button" className="chapter-start-card" onClick={openComparison}>
                     <span><Files size={22} /></span>
                     <strong>Repartir d’un lot déjà écrit</strong>
                     <small>Reprenez tout ou partie d’un lot d’un autre CCTP, importé ou créé, puis adaptez-le.</small>
@@ -2474,9 +2403,11 @@ export function AssistantPage({
           cctpId={projectId}
           chapterId={chapter.id}
           chapterTitle={chapter.title}
-          currentText={previewRef.current?.innerText || generated}
-          onClose={() => setComparisonOpen(false)}
-          onMerge={mergeComparedContent}
+          chapterNumber={chapterNumber}
+          getRoot={() => previewRef.current}
+          onChange={() => recordEdit(previewRef.current.innerHTML, previewRef.current.innerText.trim())}
+          onUndo={() => travelHistory("undo")}
+          onClose={closeComparison}
         />
       )}
     </main>
