@@ -75,3 +75,51 @@
 .est-header h4 { margin: 0; }
 .est-current { margin: 0; font-size: 15px; }
 .est-clean .est-sub.warn { color: #9a5b00; }
+
+/* Notice : actions groupées, statut séparé des boutons, menu d'export ancré sous son bouton */
+.notice-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; flex-wrap: wrap; }
+.notice-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.notice-actions .notice-export { position: relative; }
+.notice-actions .row-menu-list { top: calc(100% + 6px); right: 0; left: auto; max-width: calc(100vw - 32px); }
+.notice-btn { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
+.notice-export > summary.notice-btn { padding: 8px 14px; border-radius: 8px; }
+.notice-export > summary::-webkit-details-marker { display: none; }
+.notice-export[open] > summary { filter: brightness(.95); }
+.notice-toolbar { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 8px; }
+.notice-uptodate { font-size: 13px; color: #3d6b50; background: #eaf3ee; padding: 3px 10px; border-radius: 999px; }
+.notice-tools { display: inline-flex; gap: 8px; flex-wrap: wrap; }
+.notice-export-hint { flex-basis: 100%; }
+
+/* Notice éditable directement : le document garde son apparence, un clic rend le paragraphe modifiable */
+.notice-live { border-radius: 8px; cursor: text; transition: background .15s, box-shadow .15s; }
+.notice-live:hover { background: #f7f9f4; box-shadow: 0 0 0 4px #f7f9f4; }
+.notice-inline-textarea { width: 100%; box-sizing: border-box; font: inherit; line-height: 1.55; border: 1px solid #b9cfc2; border-radius: 8px; padding: 8px 10px; background: #fff; resize: vertical; outline: none; box-shadow: 0 0 0 3px rgba(61,107,80,.12); }
+.notice-savestate { font-size: 13px; color: #5b6b62; }
+.notice-savestate[data-notice-save-state="saved"] { color: #3d6b50; }
+.notice-savestate[data-notice-save-state="error"] { color: #b3402a; }
+
+/* SG05I9g0 : le crayon ne s'étire plus sur toute la largeur du champ (il était un enfant de la grille du label) ; il se place à droite du libellé et seul lui réagit au survol */
+.canon-card label { position: relative; }
+.canon-card label > .inline-pencil { position: absolute; top: -4px; right: 0; width: auto; justify-self: auto; line-height: 0; }
+/* Le survol du libellé/champ ne doit pas allumer le crayon : seul le survol réel du crayon (data-hot) le met en évidence. */
+.canon-card label > .inline-pencil:hover:not([data-hot]) { background: transparent; border-color: transparent; box-shadow: none; opacity: .45; }
+.canon-card label > .inline-pencil[data-hot], .canon-card label > .inline-pencil:focus-visible { opacity: 1; background: #eef3ef; border-color: #cfd9d4; box-shadow: 0 0 0 2px #cfe0d5; }
+
+/* 1017 : questions de la Faisabilité aérées — chaque question est une unité lisible (label/champ 8 px, questions 20 px, groupes 32 px), sans cartes lourdes */
+.canon-card { gap: 22px; }
+.canon-card label { gap: 8px; }
+.canon-card label > span, .canon-card label > b { line-height: 1.35; }
+.canon-row { gap: 22px 20px; }
+.canon-row > label { flex: 1 1 220px; }
+.canon-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 22px 20px; }
+.canon-card fieldset { margin: 0; padding: 0; border: 0; display: grid; gap: 14px; }
+.canon-card fieldset + fieldset { margin-top: 10px; padding-top: 26px; border-top: 1px solid #eef1ee; }
+.canon-card fieldset > legend { padding: 0; margin-bottom: 14px; font-weight: 600; font-size: 14px; }
+.canon-row > label select, .canon-row > label input:not([type=checkbox]):not([type=radio]), .canon-grid > label select, .canon-grid > label input:not([type=checkbox]):not([type=radio]) { min-height: 44px; padding: 8px 12px; border-radius: 10px; box-sizing: border-box; }
+.canon-card label > .inline-pencil { top: -2px; }
+@media (max-width: 760px) { .canon-card { gap: 20px; } .canon-row, .canon-grid { gap: 20px 16px; } .canon-grid { grid-template-columns: 1fr; } }
+
+/* 1027 : compléments du cadrage */
+[data-canon-complements] .canon-sub { display: block; margin: 14px 0 6px; font-size: 13px; color: #45564f; }
+[data-canon-complements] label.wide { grid-column: 1 / -1; }
+[data-canon-complements] textarea { width: 100%; min-height: 64px; }

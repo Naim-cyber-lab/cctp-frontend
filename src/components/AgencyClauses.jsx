@@ -19,7 +19,7 @@ export function AgencyClauses({ canPropose, canPublish, userEmail, query = "", i
   const shown = items.filter((item) => (lot === "all" || item.lotId === lot) && (!query.trim() || `${item.label} ${item.text} ${(item.tags || []).join(" ")} ${item.workFamily}`.toLowerCase().includes(query.trim().toLowerCase())));
   const mine = (item) => item.author === userEmail;
   return <section className="settings-section agency-clauses" data-agency-clauses>
-    <header className="clauses-head"><div><h2>Clauses agence</h2>
+    <header className="clauses-head"><div><h3>Clauses libres <small className="muted">({items.length})</small></h3>
       <p>Textes contractuels validés par l’agence, réutilisables dans tous ses CCTP. <small>Une clause est un texte ; un modèle d’ouvrage regroupe des réponses au questionnaire : ce sont deux objets différents.</small></p></div>
       {canPropose && <button type="button" className="primary" data-clause-new onClick={() => setEditor({ mode: "create" })}><Plus size={15} /> {canPublish ? "Ajouter une clause" : "Proposer une clause"}</button>}</header>
     {error && <div className="login-error" role="alert">{error}</div>}
@@ -31,7 +31,7 @@ export function AgencyClauses({ canPropose, canPublish, userEmail, query = "", i
     {shown.length === 0 ? <p className="panel-empty" data-clause-empty>{items.length === 0 ? "Aucune clause pour l’instant : proposez la première." : "Aucune clause ne correspond."}</p> : <ul className="clause-list" data-clause-list>
       {shown.map((item) => <li key={item.id} data-clause={item.id} data-clause-status={item.workflowStatus} className={item.archived ? "archived" : ""}>
         <div className="clause-main">
-          <b>{item.label || item.text.slice(0, 60)}</b>
+          <b>{item.label || item.text.slice(0, 60)}</b> <span className="canon-badge agency" data-writing-kind-badge="clause" style={{ fontSize: 11 }}>Clause libre · Agence</span>
           <small className="clause-meta">{clauseMeta(item)}</small>
           {item.trigger?.questionId && <small className="clause-reco-flag" data-clause-has-trigger>Recommandée selon le questionnaire ({item.trigger.questionId}{(item.trigger.values || []).length ? ` = ${item.trigger.values.join(" / ")}` : ""})</small>}
           <small className="clause-status"><span className={`clause-badge s-${item.workflowStatus}`} data-clause-badge>{WORKFLOW[item.workflowStatus]}</span> Version {item.version}{item.pendingVersions > 0 && canPublish ? ` · ${item.pendingVersions} modification${item.pendingVersions > 1 ? "s" : ""} proposée${item.pendingVersions > 1 ? "s" : ""}` : ""} · {item.author || "—"}</small>

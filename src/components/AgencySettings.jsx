@@ -5,6 +5,7 @@ import {
   myWorkspaceRequests, rejectWorkspaceRequest, removeOrganizationMember, removeWorkspaceDomain, renameOrganization, setWorkspaceDomainPolicy, updateOrganizationMember, verifyWorkspaceDomain,
 } from "../api/client";
 import { useWorkspaces } from "../hooks/useWorkspaces";
+import { resetCountryContext, useCountryContext } from "../hooks/useCountryContext";
 
 export const ROLE_LABEL = { admin: "Administrateur", member: "Membre", viewer: "Lecteur" };
 const SECTIONS = [["info", "Informations", Building2], ["members", "Membres", Users], ["invitations", "Invitations", MailPlus], ["roles", "Rôles et permissions", BadgeCheck], ["domain", "Domaine professionnel", Globe2], ["security", "Sécurité", ShieldCheck]];
@@ -24,6 +25,8 @@ export function AgencySettings({ user }) {
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
   const [name, setName] = useState("");
+  const [country, setCountry] = useState("");
+  const countryContext = useCountryContext();
   const [info, setInfo] = useState({ name: "", address: "", logo: "" });
   const [invite, setInvite] = useState({ email: "", role: "member", library: false });
   const [domain, setDomain] = useState(null);
@@ -56,8 +59,16 @@ export function AgencySettings({ user }) {
       <section className="settings-section" data-team-create>
         <h2><Building2 size={19} /> Vous travaillez dans votre espace personnel</h2>
         <p>Créez l’espace de votre agence : vous en serez l’administrateur. Les CCTP, DPGF, consultations, tâches, dossiers, la bibliothèque et la discussion y sont communs à tous ses membres.{team.publicDomain ? ` Votre adresse (@${team.emailDomain}) est une adresse grand public : elle ne rejoint jamais une agence automatiquement.` : ""}</p>
-        <form onSubmit={(event) => { event.preventDefault(); act(async () => { await createOrganization(name); setName(""); }); }}>
-          <div className="grid-2"><label>Nom de l’agence<input value={name} onChange={(event) => setName(event.target.value)} placeholder="Ex. Batipro Études" minLength={2} required aria-label="Nom de l’agence" /></label><label>&nbsp;<button className="primary" disabled={busy || name.trim().length < 2}>Créer mon agence</button></label></div>
+        <form onSubmit={(event) => { event.preventDefault(); act(async () => { await createOrganization(name, { country }); resetCountryContext(); setName(""); setCountry(""); }); }}>
+          <label>Nom de l’agence<input value={name} onChange={(event) => setName(event.target.value)} placeholder="Ex. Batipro Études" minLength={2} required aria-label="Nom de l’agence" /></label>
+          <fieldset className="country-choice" data-country-choice>
+            <legend>Dans quel pays exercez-vous principalement ?</legend>
+            <p className="muted">Calepin adaptera les référentiels, les documents et les outils métier à votre pays.</p>
+            <div role="radiogroup" aria-label="Pays d’exercice" className="country-cards">
+              {countryContext.countries.filter((item) => item.available).map((item) => <button key={item.code} type="button" role="radio" aria-checked={country === item.code} className={country === item.code ? "country-card selected" : "country-card"} data-country-option={item.code} onClick={() => setCountry(item.code)}><span className="flag" aria-hidden="true">{item.flag}</span><b>{item.label}</b></button>)}
+            </div>
+          </fieldset>
+          <p><button className="primary" data-country-continue disabled={busy || name.trim().length < 2 || !country}>Créer mon agence</button></p>
         </form>
         {mine.length > 0 && <div className="settings-notice" data-my-requests>Demande en attente : {mine.map((item) => item.workspaceName).join(", ")} — un administrateur doit l’accepter.</div>}
         {error && <div className="login-error">{error}</div>}
@@ -87,6 +98,7 @@ export function AgencySettings({ user }) {
           </div>
           {isAdmin ? <p><button className="primary" disabled={busy}>Enregistrer</button></p> : <p className="settings-readonly">Seul un administrateur modifie ces informations.</p>}
         </form>
+        <p data-agency-country>Pays d’exercice : <b>{countryContext.countries.find((item) => item.code === (organization.country || "FR"))?.label || "France"}</b> · défini à la création de l’agence.</p>
         <p>Votre rôle : <b>{ROLE_LABEL[team.role]}</b> · {team.seats} membre{team.seats > 1 ? "s" : ""}.</p>
       </section>}
 

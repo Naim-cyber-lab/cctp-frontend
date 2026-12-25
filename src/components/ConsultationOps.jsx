@@ -4,6 +4,7 @@ import { Download, LoaderCircle, Send } from "lucide-react";
 import { apiFetch } from "../api/client";
 import { OfferImport, ReferencesFeed } from "./ConsultationDpgf";
 import { Analysis } from "./ConsultationAnalysis";
+import { ThreadButton, useThreadSummary } from "./ProjectThreads";
 
 const money = new Intl.NumberFormat("fr-FR", { style: "currency", currency: "EUR" });
 const dateTime = new Intl.DateTimeFormat("fr-FR", { dateStyle: "medium", timeStyle: "short" });
@@ -19,9 +20,9 @@ const AUDIT = {
   "offer.document_viewed": "Document d'offre consulté", "question.asked": "Question reçue", "question.answered": "Réponse du MOE", "clarification.asked": "Précision demandée", "clarification.answered": "Précision fournie",
   "clarification.decision": "Décision notée", "award.decided": "Lot attribué", "planning.added": "Ajouté au planning", "deadline.approaching": "Date limite proche", "email.sent": "E-mail envoyé", "email.failed": "E-mail non envoyé",
 };
-// Quatre entrées au premier niveau : Suivi | Analyse (comparatif → attribution) | Échanges | Plus ▾ (planning, indices, notes, journal, export)
-const ANALYSIS = [["compare", "Comparatif"], ["award", "Attribution"]];
-const MORE = [["settings", "Paramètres de consultation"], ["planning", "Planning"], ["revisions", "Indices"], ["notes", "Notes"], ["audit", "Journal"], ["export", "Export"]];
+// CONSULT-02/03 : trois onglets métier — Suivi | Analyse (un seul écran : comparaison, points de vigilance, puis décision du MOE) | Échanges — et un menu ⋯ pour les fonctions occasionnelles.
+// Le Planning n'a plus d'entrée ici (module Planning du projet).
+const MORE = [["settings", "Paramètres"], ["revisions", "Historique des versions du DCE"], ["notes", "Notes"], ["audit", "Historique"], ["export", "Exporter"]];
 
 async function download(path, name) {
   const response = await fetch(`${API}${path}`, { credentials: "include" });
@@ -30,8 +31,9 @@ async function download(path, name) {
   const link = document.createElement("a"); link.href = url; link.download = name; link.click(); URL.revokeObjectURL(url);
 }
 
-export function ConsultationOps({ data, id, project, run, setLinks, onError, tab: forcedTab }) {
+export function ConsultationOps({ data, id, project, run, setLinks, onError, tab: forcedTab, onTabChange }) {
   const [tab, setTab] = useState(forcedTab || "tracking");
+  useEffect(() => { onTabChange?.(tab); }, [tab]); // eslint-disable-line react-hooks/exhaustive-deps
   const [revision, setRevision] = useState(0);
   const [moreOpen, setMoreOpen] = useState(false);
   const inAnalysis = ["compare", "award"].includes(tab);
@@ -39,8 +41,10 @@ export function ConsultationOps({ data, id, project, run, setLinks, onError, tab
   useEffect(() => {
     if (!moreOpen) return undefined;
     const close = (event) => { if (!event.target.closest(".ops-more")) setMoreOpen(false); };
+    const escape = (event) => { if (event.key === "Escape") setMoreOpen(false); };
     document.addEventListener("pointerdown", close);
-    return () => document.removeEventListener("pointerdown", close);
+    document.addEventListener("keydown", escape);
+    return () => { document.removeEventListener("pointerdown", close); document.removeEventListener("keydown", escape); };
   }, [moreOpen]);
   const bump = () => setRevision((n) => n + 1);
   const shared = { data, id, run: async (fn) => { await run(fn); bump(); }, setLinks, onError, revision, goTo: setTab };
@@ -50,15 +54,13 @@ export function ConsultationOps({ data, id, project, run, setLinks, onError, tab
         <li><button className={tab === "tracking" ? "active" : ""} data-ops-tab="tracking" onClick={() => setTab("tracking")}>Suivi</button></li>
         <li><button className={inAnalysis ? "active" : ""} data-ops-group="analysis" onClick={() => !inAnalysis && setTab("compare")}>Analyse</button></li>
         <li><button className={tab === "exchanges" ? "active" : ""} data-ops-tab="exchanges" onClick={() => setTab("exchanges")}>Échanges</button></li>
-        <li className="ops-more"><button className={inMore ? "active" : ""} data-ops-more aria-haspopup="menu" aria-expanded={moreOpen} onClick={() => setMoreOpen((value) => !value)}>{inMore ? MORE.find(([key]) => key === tab)[1] : "Plus"} ▾</button>
+        <li className="ops-more"><button className={inMore ? "active" : ""} data-ops-more aria-haspopup="menu" aria-expanded={moreOpen} aria-label={inMore ? MORE.find(([key]) => key === tab)[1] : "Autres fonctions de la consultation"} title="Paramètres, historique, notes, export" onClick={() => setMoreOpen((value) => !value)}>{inMore ? MORE.find(([key]) => key === tab)[1] : "⋯"}</button>
           {moreOpen && <div className="sel-bar-menu ops-more-menu" role="menu" data-ops-menu>{MORE.map(([key, label]) => <button key={key} type="button" role="menuitem" data-ops-tab={key} onClick={() => { setTab(key); setMoreOpen(false); }}>{label}</button>)}</div>}</li>
       </nav>
-      {inAnalysis && <nav className="ops-secondary-tabs" data-ops-secondary aria-label="Analyse">{ANALYSIS.map(([key, label]) => <button key={key} type="button" className={tab === key ? "active" : ""} data-ops-tab={key} onClick={() => setTab(key)}>{label}</button>)}</nav>}
       {tab === "tracking" && <Tracking {...shared} />}
-      {tab === "compare" && <Analysis {...shared} />}
+      {inAnalysis && <><Analysis {...shared} /><h3 data-ops-decision-heading style={{ margin: "18px 0 6px" }}>Décision du MOE</h3><Award {...shared} /></>}
       {tab === "settings" && <Settings {...shared} />}
       {tab === "exchanges" && <Exchanges {...shared} />}
-      {tab === "award" && <Award {...shared} />}
       {tab === "planning" && <Planning {...shared} />}
       {tab === "revisions" && <Revisions {...shared} />}
       {tab === "notes" && <Notes {...shared} />}
@@ -85,12 +87,25 @@ function Tracking({ id, data, revision, run, setLinks, goTo, onError }) {
   const [t, error, load] = useLoad(`/consultations/${id}/tracking`, [revision]);
   const [offer, setOffer] = useState(null);
   const [importing, setImporting] = useState(null);
+  const threadSummaryData = useThreadSummary(data.cctpId);   // pastilles 💬 des entreprises / offres (COLLAB)
   if (!t) return <Loading error={error} />;
   const remind = (companyIds) => run(async () => { const result = await apiFetch(`/consultations/${id}/remind`, { method: "POST", body: JSON.stringify({ companyIds }) }); setLinks(result.invitations); load(); });
   const open = async (companyId, lotId) => { try { setOffer({ ...(await apiFetch(`/consultations/${id}/offers/${companyId}/${lotId}`)), companyId }); } catch (e) { onError(e.message); } };
   const kpi = t.kpi;
   return (
     <section data-ops-panel="tracking">
+      {(() => {
+        // SRNOZf3v : le dossier envoyé reste consultable en lecture ; l’état clos / attribué est dit clairement
+        const sent = (data.revisions || []).find((r) => r.active) || (data.revisions || [])[data.revisions.length - 1];
+        const winners = (data.awards || []).filter((a) => a.company);
+        const closed = ["CLOSED", "AWARDED"].includes(t.status);
+        if (!sent && !closed) return null;
+        return <aside className="consult-card" data-ops-sent-summary data-ops-state={t.status}>
+          {closed && <b data-ops-closed-banner>{t.status === "AWARDED" ? "Consultation attribuée" : "Consultation clôturée"}{winners.length ? ` · Entreprise retenue : ${winners.map((a) => `${a.company} (lot ${a.lotId})`).join(", ")}` : ""}</b>}
+          {sent && <p style={{ margin: "4px 0" }} data-ops-sent-line>Version envoyée : indice {sent.index}{sent.createdAt ? ` · envoyée le ${dateTime.format(new Date(sent.createdAt))}` : ""} · {kpi.invited} entreprise{kpi.invited > 1 ? "s" : ""}</p>}
+          {sent && <button type="button" className="secondary" data-ops-view-sent onClick={() => download(`/consultations/${id}/dce.pdf?revision=${sent.index}`, `DCE-${sent.index}.pdf`).catch(() => {})}><Download size={13} /> Voir le dossier envoyé</button>}
+        </aside>;
+      })()}
       <div className="kpi-row" data-ops-kpi>
         <span><b>{kpi.invited}</b> invitée{kpi.invited > 1 ? "s" : ""}</span><span><b>{kpi.opened}</b> ont ouvert</span><span><b>{kpi.submitted}</b> réponse{kpi.submitted > 1 ? "s" : ""}</span>
         <span><b>{kpi.declined}</b> déclin{kpi.declined > 1 ? "s" : ""}</span><span><b>{kpi.pending}</b> en attente</span>
@@ -101,7 +116,7 @@ function Tracking({ id, data, revision, run, setLinks, goTo, onError }) {
           <h3>Lot {lot.lotId} · {lot.title} <button type="button" data-offer-import-open onClick={() => setImporting({ lot, companyId: null })}>Importer une offre reçue</button></h3>
           <p className="consult-hint">Estimation MOE : <b>{lot.estimateAmount ? money.format(lot.estimateAmount) : "—"}</b> (confidentielle)</p>
           <table className="consult-table compact"><thead><tr><th>Entreprise</th><th>État</th><th>Offre</th><th>Origine</th><th /></tr></thead><tbody>
-            {lot.companies.map((c) => <tr key={c.companyId} data-ops-company={c.companyId}><td><b>{c.name}</b></td><td><span className={`company-status c-${c.status}`} data-offer-status={offerStatusLabel(c.status)} title={offerStatusDetail(c.status)}>{offerStatusLabel(c.status)}</span></td>
+            {lot.companies.map((c) => <tr key={c.companyId} data-ops-company={c.companyId}><td><b>{c.name}</b> <ThreadButton projectId={data.cctpId} summary={threadSummaryData} module="CONSULTATION" entityType={c.hasOffer ? "OFFER" : "COMPANY"} entityId={`${id}:${lot.lotId}:${c.companyId}`} label={`${c.name}${c.hasOffer ? " — offre" : ""} (lot ${lot.lotId})`} /></td><td><span className={`company-status c-${c.status}`} data-offer-status={offerStatusLabel(c.status)} title={offerStatusDetail(c.status)}>{offerStatusLabel(c.status)}</span></td>
               <td>{c.offerTotal !== null ? <b>{money.format(c.offerTotal)}</b> : "—"}{c.version > 0 ? <small data-tracking-version> V{c.version}</small> : null}</td>
               <td data-offer-source>{c.hasOffer ? (SOURCE[c.sourceType] || SOURCE.COMPANY_PORTAL) : "—"}</td>
               <td>{c.hasOffer && <button data-ops-open-offer onClick={() => open(c.companyId, lot.lotId)}>Ouvrir offre</button>}

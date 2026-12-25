@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { chatSocketUrl, getOrganization, listConversations } from '../api/client';
+import { chatSocketUrl, getOrganization, listConversations, listDiscussionProjects } from '../api/client';
 
 // Connexion WebSocket unique de l'application au chat d'équipe : reconnexion automatique (délai croissant),
 // diffusion des événements aux écrans qui s'y abonnent, et pastille « à traiter » de l'onglet Profil
@@ -46,13 +46,15 @@ export function useTeamRealtime(user, options = {}) {
     badgeRunning.current = true;
     try {
       const team = await getOrganization();
-      if (!team.organization) { setBadge(0); setChatUnread(0); setLibraryPending(0); }
+      // COLLAB : les messages non lus des fils (DPGF, Planning…) comptent dans la pastille Discussion, même pour un invité sans agence
+      const threadUnread = await listDiscussionProjects().then((data) => (data.projects || []).reduce((sum, item) => sum + (item.thread_unread || 0), 0)).catch(() => 0);
+      if (!team.organization) { setBadge(threadUnread); setChatUnread(threadUnread); setLibraryPending(0); }
       else {
         const conversations = await listConversations();
         const unreadMessages = conversations.reduce((sum, item) => sum + (item.unread || 0), 0);
-        setChatUnread(unreadMessages);
+        setChatUnread(unreadMessages + threadUnread);
         setLibraryPending(team.pendingQuestionChanges || 0);
-        setBadge(unreadMessages + (team.pendingRequests || 0) + (team.pendingQuestionChanges || 0));
+        setBadge(unreadMessages + threadUnread + (team.pendingRequests || 0) + (team.pendingQuestionChanges || 0));
       }
     } catch {
       /* la pastille est un confort : pas d'erreur affichée */
@@ -68,6 +70,7 @@ export function useTeamRealtime(user, options = {}) {
     clearTimeout(badgeTimer.current);
     badgeTimer.current = setTimeout(computeBadge, 250);
   }, [computeBadge]);
+  useEffect(() => { window.addEventListener("calepin:threads-changed", refreshBadge); return () => window.removeEventListener("calepin:threads-changed", refreshBadge); }, [refreshBadge]);
 
   useEffect(() => {
     if (!user) return undefined;

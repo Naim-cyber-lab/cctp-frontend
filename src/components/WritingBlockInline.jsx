@@ -1,0 +1,209 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import { ClipboardList, Pencil, X } from "lucide-react";
+import { getOrganization, getQuestionnaireCatalog, setProjectWritingBlock, getWritingBlocks, previewWritingBlockOverride, publishWritingBlockOverride, restoreWritingBlock, saveWritingBlockOverride } from "../api/client";
+import { useWorkspaces } from "../hooks/useWorkspaces";
+import { openLibraryAt } from "./InlinePersonalization";
+
+const norm = (value) => String(value || "").replace(/\s+/g, " ").trim();
+// Le HTML reste une donnée technique : l'utilisateur voit et modifie des paragraphes, jamais des balises.
+const hasHtml = (value) => /<\/?[a-z][^>]*>/i.test(String(value || ""));
+const ENTITIES = { "&amp;": "&", "&lt;": "<", "&gt;": ">", "&quot;": "\"", "&#39;": "'", "&nbsp;": " ", "&apos;": "'" };
+const toPlain = (value) => hasHtml(value) ? String(value).replace(/<\s*br\s*\/?>/gi, "\n").replace(/<\/(p|div|li|h[1-6])\s*>/gi, "\n").replace(/<li[^>]*>/gi, "• ").replace(/<[^>]+>/g, "").replace(/&(amp|lt|gt|quot|#39|nbsp|apos);/g, (m) => ENTITIES[m]).replace(/\n{3,}/g, "\n\n").trim() : String(value || "");
+const escapeHtml = (value) => String(value).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+const toStored = (plain, like) => hasHtml(like) ? String(plain || "").split(/\n+/).map((line) => line.trim()).filter(Boolean).map((line) => `<p>${escapeHtml(line)}</p>`).join("") : plain;
+const cut = (value, size = 70) => { const text = norm(toPlain(value)); return text.length > size ? `${text.slice(0, size)}…` : text; };
+const MODES = [["REPLACE", "Remplacer le texte Standard"], ["COMPLETE", "Ajouter un texte complémentaire"], ["DISABLE", "Ne plus utiliser pour mon agence"]];
+
+/** CCTP-INLINE-WRITING-BLOCK-PERSONALIZATION-V1 : un crayon discret à côté de chaque paragraphe du CCTP qui provient d'un bloc de rédaction traçable.
+ *  Le bloc est retrouvé par correspondance EXACTE du texte avec le catalogue (jamais par similarité) ; les crayons sont dessinés dans une couche à part : ils ne sont jamais écrits dans le HTML du chapitre. */
+export function WritingBlockPencils({ rootRef, projectId, signature, document = "cctp", onEditSource }) {
+  const [blocks, setBlocks] = useState([]), [marks, setMarks] = useState([]), [openId, setOpenId] = useState(null);
+  // CCTP-GENERATED-TEXT-01 : gabarits dont les variables viennent du questionnaire (le serveur donne variable -> question) ; un paragraphe qui en est issu n'est pas éditable ici.
+  const [generated, setGenerated] = useState([]), [labels, setLabels] = useState({}), [sourceOpen, setSourceOpen] = useState(null);
+  useEffect(() => { let live = true; getWritingBlocks({ document }).then((result) => {
+    if (!live) return;
+    setBlocks((result.blocks || []).filter((block) => block.editable && norm(block.standardText || block.text).length >= 30));
+    setGenerated((result.blocks || []).filter((block) => block.kind === "template" && Object.keys(block.variableSources || {}).length).map((block) => {
+      const parts = norm(toPlain(block.standardText || block.text)).split(/\{[A-Za-z_]\w*\}/).map((part) => part.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+      return { id: block.id, re: new RegExp(`^${parts.join("(.+?)")}$`), questions: [...new Set(Object.values(block.variableSources))] };
+    }));
+  }).catch(() => {}); return () => { live = false; }; }, [document]);
+  useEffect(() => { if (!generated.length) return; getQuestionnaireCatalog().then((catalog) => setLabels(Object.fromEntries((catalog.questions || []).map((q) => [q.id, q.label])))).catch(() => {}); }, [generated.length]);
+  const timer = useRef(null);
+  const compute = useCallback(() => {
+    const root = rootRef.current;
+    if (!root) { setMarks([]); return; }
+    // Zone visible : le plus petit cadre défilant qui contient le chapitre (jamais la page entière), pour que les crayons ne passent pas sous/sur l'en-tête.
+    let scroller = root.parentElement;
+    const pageBody = window.document.body;
+    while (scroller && scroller !== pageBody) { const { overflowY } = window.getComputedStyle(scroller); if (/(auto|scroll)/.test(overflowY) && scroller.scrollHeight > scroller.clientHeight + 1) break; scroller = scroller.parentElement; }
+    const own = root.getBoundingClientRect(), box = scroller && scroller !== pageBody ? scroller.getBoundingClientRect() : { top: 0, bottom: window.innerHeight, right: window.innerWidth };
+    const frame = { top: Math.max(own.top, box.top, 0), bottom: Math.min(own.bottom, box.bottom, window.innerHeight) };
+    const found = [], used = new Set();
+    // PB9qbHD8 : tout passage issu du questionnaire (surligné par « Voir mes réponses ») reçoit le même petit cahier, jamais un crayon ni une surbrillance permanente.
+    const traced = [];
+    try { const ranges = window.CSS?.highlights?.get?.("answer-trace"); if (ranges) for (const range of ranges) { const node = range.startContainer; if (node && node.nodeType === 1 && root.contains(node)) traced.push(node); } } catch { /* API de surbrillance indisponible */ }
+    traced.forEach((block) => {
+      const rect = block.getBoundingClientRect();
+      if (rect.top < frame.top || rect.top + 34 > frame.bottom || rect.height === 0) return;
+      found.push({ id: null, source: ["trace"], el: block, traced: true, key: `trace:${found.length}`, top: rect.top + 2, left: Math.min(rect.right + 6, window.innerWidth - 34) });
+    });
+    // Paragraphes : p, li, et les div « feuilles » (le chapitre généré écrit souvent ses paragraphes en div).
+    root.querySelectorAll("p, li, div").forEach((element) => {
+      if (element.tagName === "DIV" && element.querySelector("p, li, div, table, ul, ol, h1, h2, h3, h4, h5, h6")) return;
+      if (element.closest("table, [data-writing-block-pencils]")) return;
+      if (traced.some((block) => block === element || block.contains(element))) return;   // déjà couvert par le cahier du passage tracé
+      const isNotice = document === "notice";
+      const text = isNotice ? norm(element.textContent).replace(/\.$/, "") : norm(element.textContent);   // Notice : une puce se termine par un point ajouté à l'assemblage
+      if (text.length < 30) return;
+      const block = blocks.find((item) => (isNotice || !used.has(item.id)) && (isNotice ? [text, norm(element.textContent)].some((candidate) => norm(item.text) === candidate || norm(item.standardText) === candidate) : (norm(item.text) === text || norm(item.standardText) === text)));   // Notice : le même texte revient pour chaque ouvrage, chaque occurrence a son crayon
+      const rect = element.getBoundingClientRect();
+      const fromQuestionnaire = generated.find((item) => item.re.test(norm(element.textContent)));
+      if (fromQuestionnaire && !(rect.top < frame.top || rect.top + 34 > frame.bottom || rect.height === 0)) { found.push({ id: null, source: fromQuestionnaire.questions, el: element, key: `source:${fromQuestionnaire.id}:${found.length}`, top: rect.top + 2, left: Math.min(rect.right + 6, window.innerWidth - 34) }); return; }
+      if (fromQuestionnaire) return;
+      if (rect.top < frame.top || rect.top + 34 > frame.bottom || rect.height === 0) return;   // le crayon (30 px + marge) doit tenir entièrement dans la zone visible
+      // Sans bloc exact : le crayon reste visible et ouvre le volet « Pourquoi ce paragraphe ? » (le serveur retrouve le bloc par proximité, ou dit qu'il n'y en a pas).
+      if (block) used.add(block.id);
+      found.push({ id: block ? block.id : null, el: element, text: block ? "" : element.innerText.trim(), key: `${block ? block.id : "passage"}:${found.length}`, top: rect.top + 2, left: Math.min(rect.right + 6, window.innerWidth - 34) });
+    });
+    setMarks(found);
+  }, [blocks, generated, rootRef, document]);
+  const schedule = useCallback(() => { window.clearTimeout(timer.current); timer.current = window.setTimeout(compute, 250); }, [compute]);
+  useEffect(() => {
+    schedule();
+    const root = rootRef.current;
+    const observer = root && typeof MutationObserver !== "undefined" ? new MutationObserver(schedule) : null;
+    observer?.observe(root, { childList: true, subtree: true, characterData: true });
+    // Défilement : recalcul à chaque image (les crayons suivent leur paragraphe sans décalage) ; le reste est temporisé.
+    let frameId = 0;
+    const follow = () => { if (frameId) return; frameId = window.requestAnimationFrame(() => { frameId = 0; compute(); }); };
+    window.addEventListener("scroll", follow, true); window.addEventListener("resize", schedule);
+    return () => { observer?.disconnect(); window.removeEventListener("scroll", follow, true); window.removeEventListener("resize", schedule); window.clearTimeout(timer.current); if (frameId) window.cancelAnimationFrame(frameId); };
+  }, [schedule, signature, rootRef]);
+  // Le petit cahier ouvre la fenêtre « D'où vient ce passage ? » (celle de la surbrillance) : on rejoue le clic sur le paragraphe, sans seconde fenêtre.
+  // Repli (traçabilité indisponible, aucune fenêtre ouverte) : l'ancien bloc « Généré depuis le questionnaire ».
+  const openTrace = (mark) => {
+    if (sourceOpen?.key === mark.key) { setSourceOpen(null); return; }
+    window.getSelection()?.removeAllRanges();
+    mark.el?.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
+    window.setTimeout(() => { if (!mark.traced && !window.document.querySelector("[data-answer-trace-popover]")) setSourceOpen(mark); }, 80);
+  };
+  return <>
+    <div className="wb-pencil-layer" data-writing-block-pencils aria-hidden={false}>{marks.map((mark) => mark.source ? <button key={mark.key} type="button" className="inline-pencil wb-pencil wb-source" data-writing-block-source={mark.source.join(",")} title={mark.traced ? "D’où vient ce passage ?" : `Généré depuis le questionnaire — ${mark.source.map((id) => labels[id] || id).join(" · ")}`} aria-label="Généré depuis le questionnaire : voir les réponses sources" style={{ position: "fixed", top: mark.top, left: mark.left, zIndex: 30 }} onMouseDown={(event) => event.preventDefault()} onPointerEnter={() => mark.el?.setAttribute("data-trace-hover", "")} onPointerLeave={() => mark.el?.removeAttribute("data-trace-hover")} onClick={() => openTrace(mark)}><ClipboardList size={14} /></button> : <button key={mark.key || mark.id} type="button" className="inline-pencil wb-pencil" data-writing-block-pencil={mark.id || "passage"} title={mark.id ? "Personnaliser ce texte pour mon agence" : "Voir d’où vient ce paragraphe"} aria-label={mark.id ? "Personnaliser ce texte pour mon agence" : "Voir d’où vient ce paragraphe"} style={{ position: "fixed", top: mark.top, left: mark.left, zIndex: 30 }} onMouseDown={(event) => event.preventDefault()} onPointerEnter={() => mark.el?.setAttribute("data-trace-hover", "")} onPointerLeave={() => mark.el?.removeAttribute("data-trace-hover")} onClick={() => { if (!mark.id) { window.dispatchEvent(new CustomEvent("calepin:passage-edit", { detail: { text: mark.text } })); return; } setOpenId(mark.id); window.dispatchEvent(new CustomEvent("calepin:writing-block", { detail: { id: mark.id } })); }}><Pencil size={14} /></button>)}</div>
+    {sourceOpen && <div className="wb-source-popover" data-writing-block-source-popover role="dialog" aria-label="Texte généré depuis le questionnaire" style={{ position: "fixed", top: Math.min(sourceOpen.top + 34, window.innerHeight - 190), left: Math.max(12, Math.min(sourceOpen.left - 290, window.innerWidth - 310)), zIndex: 40 }}>
+      <b>Généré depuis le questionnaire</b>
+      <small>Ce texte se calcule à partir de vos réponses : pour le changer, modifiez la réponse source, le CCTP sera recalculé.</small>
+      {sourceOpen.source.map((id) => <button key={id} type="button" className="secondary" data-writing-block-source-edit={id} onClick={() => { setSourceOpen(null); onEditSource?.(id); }}>Modifier la réponse source : {labels[id] || id}</button>)}
+      <button type="button" className="link-button" onClick={() => setSourceOpen(null)}>Fermer</button></div>}
+    {openId && <WritingBlockDrawer blockId={openId} projectId={projectId} onClose={() => setOpenId(null)} />}
+  </>;
+}
+
+export function WritingBlockDrawer({ blockId, projectId, onClose }) {
+  const { isAgency } = useWorkspaces();
+  const [block, setBlock] = useState(null), [error, setError] = useState(""), [notice, setNotice] = useState(""), [busy, setBusy] = useState(false);
+  const [mode, setMode] = useState("REPLACE"), [text, setText] = useState(""), [preview, setPreview] = useState(null), [canPublish, setCanPublish] = useState(!isAgency), [readOnly, setReadOnly] = useState(false);
+  const [published, setPublished] = useState(false), [sectionOnly, setSectionOnly] = useState(false);
+  const [scope, setScope] = useState("agency");   // NOTICE-DOC-002/003 : « Ce projet » (surcharge locale) ou « Mon agence » (brouillon puis publication)
+  const [neighbours, setNeighbours] = useState({ before: null, after: null }), [questionSearch, setQuestionSearch] = useState("");
+  const [questions, setQuestions] = useState([]), [conds, setConds] = useState([]), [condOp, setCondOp] = useState("AND"), [families, setFamilies] = useState([]);
+  const condQ = conds[0]?.q || "", condValues = conds[0]?.values || [];   // première condition : lue et écrite comme avant ; les suivantes s'ajoutent avec « Ajouter une condition »
+  const setCondQ = (q) => setConds((current) => (q ? [{ q, values: current[0]?.q === q ? current[0].values : [] }, ...current.slice(1)] : []));
+  const setCondValues = (values) => setConds((current) => (current.length ? [{ ...current[0], values }, ...current.slice(1)] : current));
+  useEffect(() => { getQuestionnaireCatalog().then((catalog) => setQuestions((catalog.questions || []).filter((q) => String(q.options || "").includes(";")))).catch(() => {}); }, []);
+  const load = useCallback(() => getWritingBlocks({ document: String(blockId).startsWith("NOTICE.") ? "notice" : "cctp" }).then((result) => { const found = (result.blocks || []).find((item) => item.id === blockId); if (!found) { setError("Ce texte n’est pas modifiable depuis le CCTP."); return; } setBlock(found); const same = (result.blocks || []).filter((item) => item.sectionKey === found.sectionKey), at = same.findIndex((item) => item.id === blockId); setNeighbours({ before: at > 0 ? same[at - 1] : null, after: at >= 0 && at < same.length - 1 ? same[at + 1] : null }); const saved = found.draft || found.override; setConds(((saved?.condition?.items || []).length ? saved.condition.items : saved?.condition?.questionId ? [saved.condition] : []).map((item) => ({ q: item.questionId, values: item.values || [] }))); setCondOp(saved?.condition?.operator === "OR" ? "OR" : "AND"); setFamilies(saved?.scope?.families || []); setSectionOnly(Boolean(saved?.scope?.sections?.length)); setMode(found.draft?.mode || found.override?.mode || "REPLACE"); setText(toPlain(found.draft ? found.draft.text : (found.override && found.override.mode !== "REPLACE" ? "" : found.text))); }).catch((reason) => setError(reason?.message || "Texte indisponible")), [blockId]);
+  useEffect(() => { load(); }, [load]);
+  useEffect(() => { if (isAgency) getOrganization().then((team) => { setCanPublish(Boolean(team?.canManageLibrary)); setReadOnly(team?.role === "viewer"); }).catch(() => {}); }, [isAgency]);
+  const act = async (fn, done) => { setBusy(true); setError(""); setNotice(""); try { await fn(); await load(); setNotice(done); } catch (reason) { setError(reason?.detail?.message || reason?.message || "Action impossible."); } finally { setBusy(false); } };
+  const after = mode === "DISABLE" ? "Ce texte ne sera plus écrit pour votre agence." : mode === "COMPLETE" ? `${toPlain(block?.standardText)}\n${text}` : text;
+  const FAMILY = { cloison: "Cloisons", doublage: "Doublages", plafond: "Plafonds" };
+  const questionLabel = (id) => questions.find((q) => q.id === id)?.label || id;
+  const saved = block?.draft || block?.override;
+  const describe = (list, op) => (list.length ? list.map((c) => `${questionLabel(c.q)} = ${c.values.join(" ou ") || "…"}`).join(op === "OR" ? " OU " : " ET ") : "Toujours");
+  const savedConds = ((saved?.condition?.items || []).length ? saved.condition.items : saved?.condition?.questionId ? [saved.condition] : []).map((item) => ({ q: item.questionId, values: item.values || [] }));
+  const conditionPayload = conds.length > 1 ? { operator: condOp, items: conds.map((c) => ({ questionId: c.q, values: c.values })) } : conds.length ? { questionId: conds[0].q, values: conds[0].values } : null;
+  const prettyVar = (name) => { const s = String(name).replace(/_/g, " ").toLowerCase(); return s.charAt(0).toUpperCase() + s.slice(1); };
+  const missingVars = block?.kind === "template" && mode === "REPLACE" ? (block.variables || []).filter((v) => !text.includes(`{${v}}`)) : [];
+  const diff = block ? [
+    mode !== "DISABLE" && text.trim() !== toPlain(saved?.text || block.standardText || "").trim() && "Texte modifié",
+    mode === "DISABLE" && "Ce paragraphe ne sera plus écrit pour votre agence",
+    describe(conds, condOp) !== describe(savedConds, saved?.condition?.operator === "OR" ? "OR" : "AND") && `Condition : ${describe(conds, condOp)}`,
+    JSON.stringify([...families].sort()) !== JSON.stringify([...(saved?.scope?.families || [])].sort()) && `Périmètre : ${families.length ? families.map((f) => FAMILY[f] || f).join(", ") : "tous les ouvrages"}`,
+  ].filter(Boolean) : [];
+  const valid = block && conds.every((c) => c.values.length > 0) && (mode === "DISABLE" || (mode === "REPLACE" ? text.trim().length >= 20 && text.trim() !== toPlain(block.standardText || "").trim() : text.trim().length >= 5));
+  // Fermeture par la croix, un clic à l'extérieur ou Échap ; une modification non enregistrée demande confirmation.
+  const dirty = diff.length > 0;
+  const requestClose = () => { if (dirty && !window.confirm("Des modifications n’ont pas été enregistrées.\nQuitter sans enregistrer ?")) return; onClose(); };
+  const closeRef = useRef(requestClose); closeRef.current = requestClose;
+  useEffect(() => { const onKey = (event) => { if (event.key === "Escape") closeRef.current(); }; document.addEventListener("keydown", onKey); return () => document.removeEventListener("keydown", onKey); }, []);
+  return <><div data-writing-block-backdrop aria-hidden="true" onClick={requestClose} style={{ position: "fixed", inset: 0, background: "rgba(20,30,25,.28)", zIndex: 1299 }} /><aside className="inline-drawer" role="dialog" aria-label="Personnaliser ce bloc" data-writing-block-drawer style={{ position: "fixed", top: 0, right: 0, bottom: 0, width: "min(480px, 100vw)", boxSizing: "border-box", background: "var(--paper, #fff)", boxShadow: "-4px 0 24px rgba(0,0,0,.18)", padding: 16, overflowY: "auto", zIndex: 1300, display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: 10, alignContent: "start" }}>
+    <header style={{ position: "sticky", top: -16, background: "var(--paper, #fff)", margin: "-16px -16px 0", padding: "16px 16px 8px", zIndex: 2, display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 8 }}><div style={{ minWidth: 0 }}><small className="eyebrow">{readOnly ? "Voir le bloc" : "Modifier le bloc"}</small><h3 style={{ margin: "2px 0" }}>{block?.section || "Texte du CCTP"}</h3>{block && <span className={`canon-badge ${block.origin === "AGENCY" ? "agency" : ""}`} data-writing-block-origin style={{ fontSize: 11 }}>{block.origin === "AGENCY" ? "Version agence" : block.origin === "PROJECT" ? "Version projet" : "Standard Calepin"}</span>}
+      {block && !readOnly && projectId && <span role="radiogroup" aria-label="Portée de la modification" data-writing-block-scope style={{ display: "inline-flex", gap: 4, marginLeft: 8 }}>{[["project", "Ce projet"], ["agency", "Mon agence"]].map(([value, label]) => <label key={value} className={scope === value ? "primary" : "secondary"} style={{ cursor: "pointer", padding: "2px 10px", borderRadius: 8, border: "1px solid #cfd9d4" }}><input type="radio" name="wb-scope" data-writing-block-scope-option={value} checked={scope === value} onChange={() => setScope(value)} style={{ display: "none" }} />{label}</label>)}</span>}</div>
+      <button type="button" className="secondary" aria-label="Fermer" data-writing-block-drawer-close onClick={requestClose} style={{ flex: "0 0 auto", width: 34, height: 34, padding: 0, display: "grid", placeItems: "center" }}><X size={16} /></button></header>
+    {error && <div className="err" role="alert" data-writing-block-drawer-error>{error}</div>}
+    {notice && <p className="ok" role="status" data-writing-block-drawer-notice>{notice}</p>}
+    {block && <>
+      {block.standardChanged && <p className="err" data-writing-block-standard-changed>Le texte Standard a évolué depuis votre adaptation : relisez-la.</p>}
+      <details data-writing-block-details className="inline-details"><summary>Voir les détails</summary><div style={{ display: "grid", gap: 8, marginTop: 6 }}>
+      <section data-writing-block-why><b>Pourquoi ce texte apparaît-il ?</b>
+        <dl style={{ display: "grid", gridTemplateColumns: "auto 1fr", gap: "2px 12px", margin: "4px 0" }}><dt className="muted">Section</dt><dd style={{ margin: 0 }}>{block.section}</dd><dt className="muted">Apparaît</dt><dd style={{ margin: 0 }}>{block.activationLabel}</dd><dt className="muted">Origine</dt><dd style={{ margin: 0 }}>{block.originLabel} · version {block.version}</dd></dl>{(block.blockData || []).length > 0 && <p className="muted" data-writing-block-sources style={{ margin: 0 }}>Alimenté par : {block.blockData.join(" ; ")}{(block.blockQids || []).length > 0 && <> · <small>{block.blockQids.join(", ")}</small></>}</p>}</section>
+      <section><b>Standard Calepin</b><p className="muted" style={{ margin: "4px 0" }} data-writing-block-standard style={{ whiteSpace: "pre-line" }}>{toPlain(block.standardText)}</p></section>
+      
+      <small className="muted">Cette modification concerne la Bibliothèque de votre agence : les futurs CCTP. Pour modifier ce CCTP seulement, écrivez directement dans le texte.</small>
+      <button type="button" className="link-button" data-writing-block-library onClick={() => { onClose(); openLibraryAt(projectId, { section: "clauses", focus: block.id }); }}>Voir dans la Bibliothèque</button></div></details>
+      <section data-writing-block-modebar style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}><b>{mode === "DISABLE" ? "Bloc masqué" : mode === "COMPLETE" ? "Texte ajouté après le bloc" : "Modifier le texte"}</b>
+        <details data-writing-block-more className="row-menu" style={{ position: "relative" }}><summary aria-label="Autres actions" style={{ cursor: "pointer", listStyle: "none", padding: "2px 10px" }}>…</summary>
+          <fieldset data-writing-block-mode role="menu" style={{ position: "absolute", right: 0, zIndex: 5, background: "#fff", border: "1px solid #cfd9d4", borderRadius: 8, padding: 6, display: "grid", gap: 4, minWidth: 220 }}>{[["REPLACE", "Modifier le texte"], ["COMPLETE", "Ajouter un bloc après"], ["DISABLE", "Masquer ce bloc dans ce projet"]].map(([value, label]) => <label key={value} className="inline-check"><input type="radio" name="wb-mode" data-writing-block-mode-option={value} checked={mode === value} disabled={readOnly} onChange={() => { setMode(value); setPreview(null); if (value === "REPLACE" && !text) setText(block.text); }} /> {label}</label>)}
+            {scope === "agency" && block.origin === "AGENCY" && canPublish && <button type="button" className="link-button" data-writing-block-restore disabled={busy} onClick={() => act(() => restoreWritingBlock(block.id), "Standard Calepin rétabli pour ce texte.")}>Restaurer le standard</button>}
+            {scope === "project" && <button type="button" className="link-button" data-writing-block-project-restore disabled={busy} onClick={() => act(() => setProjectWritingBlock(projectId, block.id, "STANDARD", ""), "Ce projet revient au Standard (ou à la version de l’agence) à la prochaine rédaction.")}>Revenir au Standard pour ce projet</button>}</fieldset></details></section>
+      {mode === "DISABLE" && <p className="muted" data-writing-block-hide-note style={{ margin: 0 }}>Ce bloc ne sera plus généré dans les futurs CCTP de l’agence.</p>}
+      <section data-writing-block-position style={{ fontSize: 13, border: "1px solid #dde5df", borderRadius: 10, padding: "8px 12px", background: "#f8faf7" }}><b>Où apparaît ce bloc ?</b>
+        <div data-writing-block-path style={{ margin: "4px 0" }}>Lot Plâtrerie › {block.section}{!families.length ? "" : ` › ${families.map((f) => FAMILY[f] || f).join(", ")}`}</div>
+        {(neighbours.before || neighbours.after) && <div className="muted" data-writing-block-neighbours>{neighbours.before && <>Après « {cut(neighbours.before.text)} »<br /></>}{neighbours.after && <>Avant « {cut(neighbours.after.text)} »</>}</div>}
+        <button type="button" className="link-button" data-writing-block-view-cctp onClick={() => { const target = norm(toPlain(block.text)); onClose(); window.setTimeout(() => { const node = [...document.querySelectorAll("p, li")].find((el) => norm(el.textContent) === target); node?.scrollIntoView({ behavior: "smooth", block: "center" }); }, 120); }}>Voir dans le CCTP</button></section>
+      {mode !== "DISABLE" && <label style={{ display: "grid", gap: 4 }}><b>Version de mon agence</b><textarea rows={6} style={{ whiteSpace: "pre-wrap", font: "inherit", lineHeight: 1.5 }} data-writing-block-text readOnly={readOnly} value={text} onChange={(event) => { setText(event.target.value); setPreview(null); }} /></label>}
+      <section data-writing-block-condition style={{ display: "grid", gap: 4 }}><b>Dans quels cas ?</b>
+        <label className="inline-check"><input type="radio" name="wb-cond" data-writing-block-always checked={!condQ} disabled={readOnly} onChange={() => { setCondQ(""); setCondValues([]); }} /> Dans tous les cas</label>
+        <label className="inline-check"><input type="radio" name="wb-cond" data-writing-block-conditional checked={Boolean(condQ)} disabled={readOnly || !questions.length} onChange={() => setCondQ(condQ || questions[0]?.id || "")} /> Seulement selon une réponse du questionnaire</label>
+        {condQ && <><input type="search" data-writing-block-question-search placeholder="🔍 Rechercher une question…" aria-label="Rechercher une question du questionnaire" value={questionSearch} disabled={readOnly} onChange={(event) => setQuestionSearch(event.target.value)} />
+          <select data-writing-block-condition-question value={condQ} disabled={readOnly} onChange={(event) => { setCondQ(event.target.value); setCondValues([]); }}>{questions.filter((q) => q.id === condQ || !questionSearch.trim() || norm(`${q.label} ${q.id}`).toLowerCase().includes(norm(questionSearch).toLowerCase())).map((q) => <option key={q.id} value={q.id}>{q.label}</option>)}</select>
+          <div data-writing-block-condition-values style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>{String(questions.find((q) => q.id === condQ)?.options || "").split(";").map((o) => o.trim()).filter(Boolean).map((option) => <label key={option} className="inline-check"><input type="checkbox" disabled={readOnly} checked={condValues.includes(option)} onChange={(event) => setCondValues(event.target.checked ? [...condValues, option] : condValues.filter((v) => v !== option))} /> {option}</label>)}</div>
+          {!condValues.length && <small className="err">Cochez au moins une réponse.</small>}
+          {conds.slice(1).map((cond, offset) => { const at = offset + 1; return <div key={at} data-writing-block-condition-extra={at} style={{ display: "grid", gap: 4, border: "1px solid #eef0ec", borderRadius: 8, padding: 8 }}>
+            <span style={{ fontSize: 12 }}><b>{condOp === "OR" ? "OU" : "ET"}</b></span>
+            <select aria-label="Question de la condition" value={cond.q} disabled={readOnly} onChange={(event) => setConds(conds.map((c, i) => (i === at ? { q: event.target.value, values: [] } : c)))}>{questions.filter((q) => q.id === cond.q || !conds.some((c) => c.q === q.id)).map((q) => <option key={q.id} value={q.id}>{q.label}</option>)}</select>
+            <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>{String(questions.find((q) => q.id === cond.q)?.options || "").split(";").map((o) => o.trim()).filter(Boolean).map((option) => <label key={option} className="inline-check"><input type="checkbox" disabled={readOnly} checked={cond.values.includes(option)} onChange={(event) => setConds(conds.map((c, i) => (i === at ? { ...c, values: event.target.checked ? [...c.values, option] : c.values.filter((v) => v !== option) } : c)))} /> {option}</label>)}</div>
+            {!cond.values.length && <small className="err">Cochez au moins une réponse.</small>}
+            {!readOnly && <button type="button" className="link-button" data-writing-block-condition-remove onClick={() => setConds(conds.filter((_, i) => i !== at))} style={{ justifySelf: "start" }}>Retirer cette condition</button>}</div>; })}
+          {!readOnly && conds.length < 6 && questions.some((q) => !conds.some((c) => c.q === q.id)) && <button type="button" className="secondary" data-writing-block-condition-add onClick={() => setConds([...conds, { q: questions.find((q) => !conds.some((c) => c.q === q.id)).id, values: [] }])} style={{ justifySelf: "start" }}>+ Ajouter une condition</button>}
+          {conds.length > 1 && <label>Les conditions sont liées par <select data-writing-block-condition-operator value={condOp} disabled={readOnly} onChange={(event) => setCondOp(event.target.value)}><option value="AND">ET (toutes)</option><option value="OR">OU (au moins une)</option></select></label>}</>}
+        <b style={{ marginTop: 6 }}>Pour quels ouvrages ?</b>
+        <div data-writing-block-families style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>{[["cloison", "Cloisons"], ["doublage", "Doublages"], ["plafond", "Plafonds"]].map(([value, label]) => <label key={value} className="inline-check"><input type="checkbox" disabled={readOnly} checked={families.includes(value)} onChange={(event) => setFamilies(event.target.checked ? [...families, value] : families.filter((v) => v !== value))} /> {label}</label>)}</div>
+        <label className="inline-check"><input type="checkbox" data-writing-block-section-only disabled={readOnly} checked={sectionOnly} onChange={(event) => setSectionOnly(event.target.checked)} /> Uniquement dans la section « {block.section} »</label>
+        <small className="muted">{families.length ? "Uniquement si le projet comporte ces ouvrages." : "Aucune case cochée : tous les ouvrages du projet."}</small></section>
+      {block.kind === "template" && <p className="muted" data-writing-block-variables style={{ fontSize: 13, margin: 0 }}>Informations du projet insérées automatiquement : {(block.variables || []).map((v) => <b key={v} style={{ marginRight: 6 }}>{prettyVar(v)}</b>)}. Changez la formulation, gardez ces informations.{missingVars.length > 0 && <span className="err" data-writing-block-variables-missing> Attention : « {missingVars.map(prettyVar).join(", ")} » n’apparaît plus dans votre texte ; l’enregistrement sera refusé tant que vous ne la remettez pas.</span>}</p>}
+      <section data-writing-block-summary style={{ fontSize: 13, border: "1px solid #cfe0d5", borderRadius: 10, padding: "8px 12px", background: "#eef5f0" }}><b>Résumé de la règle</b>
+        <p style={{ margin: "4px 0 0" }}>{mode === "DISABLE" ? "Ce paragraphe ne sera plus écrit" : mode === "COMPLETE" ? "Ce texte sera ajouté après le paragraphe" : "Ce texte remplacera le paragraphe Standard"} dans « {block.section} »{families.length ? ` pour ${families.map((f) => (FAMILY[f] || f).toLowerCase()).join(", ")}` : ""}{conds.length ? ` lorsque ${describe(conds, condOp)}` : " dans tous les cas"}{sectionOnly ? ", uniquement dans cette section" : ""}.</p></section>
+      <section data-writing-block-rules style={{ fontSize: 13 }}><b>Règles associées</b>
+        <ul style={{ margin: "4px 0", paddingLeft: 18 }}>
+          <li>{savedConds.length ? <>{describe(savedConds, saved?.condition?.operator === "OR" ? "OR" : "AND")} → afficher ce texte</> : "Aucune condition : ce texte est proposé dans tous les cas où le Standard l’est."}</li>
+          <li>{saved?.scope?.families?.length ? <>Ouvrages : {saved.scope.families.map((f) => FAMILY[f] || f).join(", ")}</> : "Tous les ouvrages du lot Plâtrerie."}</li></ul>
+        {!readOnly && <small className="muted" data-writing-block-edit-hint style={{ display: "block" }}>Pour modifier cette règle, changez directement « Dans quels cas ? » et « Pour quels ouvrages ? » ci-dessus : le résumé se met à jour au fur et à mesure.</small>}</section>
+      {diff.length > 0 && <section data-writing-block-changes style={{ fontSize: 13 }}><b>Ce qui change par rapport à la version enregistrée</b><ul style={{ margin: "4px 0", paddingLeft: 18 }}>{diff.map((line) => <li key={line}>{line}</li>)}</ul></section>}
+      <details data-writing-block-compare><summary>Voir les différences</summary><section data-writing-block-diff style={{ fontSize: 13, display: "grid", gap: 4 }}><div><b>AVANT</b><p style={{ margin: 0, whiteSpace: "pre-line" }} className="muted">{toPlain(block.text)}</p></div><div><b>APRÈS</b><p style={{ margin: 0, whiteSpace: "pre-line" }}>{after || "…"}</p></div></section></details>
+      {projectId && <div>
+        {preview && <p className="muted" data-writing-block-project-preview-result style={{ fontSize: 13 }}>{preview.message} {preview.changed ? <>Avant : {(preview.before || []).join(" / ") || "—"} · Après : {(preview.after || []).join(" / ") || "—"}</> : null} {preview.impact?.text}</p>}</div>}
+      <p className="muted" style={{ fontSize: 12, margin: 0 }}>S’applique aux chapitres que vous (re)générez ; les CCTP déjà rédigés et les projets gelés ne changent pas.</p>
+      {block.draft && <p data-writing-block-draft><b>Brouillon en cours</b> (version {block.draft.version}) : pas encore appliqué.</p>}
+      <p className="muted" data-writing-block-scope-note style={{ fontSize: 12, margin: 0 }}><b>Modifier ce texte sur ce projet</b> : écrivez directement dans le CCTP. <b>Ce crayon</b> : personnalise le bloc pour les futurs CCTP de votre agence.</p>
+      <footer style={{ display: "flex", gap: 8, flexWrap: "wrap", position: "sticky", bottom: 0, background: "var(--paper, #fff)", padding: "8px 0" }}>
+        <button type="button" className="link-button" data-writing-block-cancel onClick={requestClose}>Annuler</button>
+        {projectId && <button type="button" className="secondary" data-writing-block-project-preview disabled={busy || !valid} onClick={() => act(async () => { setPreview(await previewWritingBlockOverride(block.id, { project_id: projectId, mode, text: toStored(text, block.standardText) })); }, "Aperçu calculé : rien n’est enregistré.")}>Tester</button>}
+        {!readOnly && scope === "project" && <button type="button" className="primary" data-writing-block-project-save disabled={busy || !valid} onClick={() => act(() => setProjectWritingBlock(projectId, block.id, mode, mode === "DISABLE" ? "" : toStored(text, block.standardText)), "Enregistré pour ce projet : utilisé à la prochaine rédaction du chapitre. Rien ne change pour les autres projets.")}>Enregistrer pour ce projet</button>}
+        {!readOnly && scope === "agency" && <button type="button" className="primary" data-writing-block-save disabled={busy || !valid} onClick={() => act(() => saveWritingBlockOverride(block.id, mode === "DISABLE" ? "" : toStored(text, block.standardText), mode, conditionPayload, families.length || sectionOnly ? { ...(families.length ? { families } : {}), ...(sectionOnly ? { sections: [block.sectionKey] } : {}) } : null), "Brouillon enregistré. Relisez-le puis publiez-le pour votre agence.")}>Enregistrer en brouillon</button>}
+        {!readOnly && scope === "agency" && block.draft && canPublish && <button type="button" className="secondary" data-writing-block-publish disabled={busy} onClick={() => act(async () => { await publishWritingBlockOverride(block.id); setPublished(true); }, "Publié pour votre agence. Les CCTP déjà rédigés ne sont pas modifiés.")}>Publier</button>}
+        {published && projectId && <button type="button" className="secondary" data-writing-block-apply-project disabled={busy} onClick={() => { if (window.confirm("Appliquer aussi cette version à ce projet ? Elle sera utilisée à la prochaine rédaction du chapitre ; le texte déjà rédigé ne change pas.")) act(() => setProjectWritingBlock(projectId, block.id, mode, mode === "DISABLE" ? "" : toStored(text, block.standardText)), "Appliqué à ce projet, à la prochaine rédaction du chapitre."); }}>Appliquer aussi à ce projet</button>}
+        </footer>
+    </>}
+  </aside></>;
+}

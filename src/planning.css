@@ -201,5 +201,57 @@
 .pln-detail-actions::-webkit-scrollbar { display: none; }
 .pln-detail-actions > button { white-space: nowrap; flex: none; }
 
-/* PLN-UX-004 : le détail de fiabilité est secondaire (replié) */
-.pln-fiability summary{cursor:pointer;font-size:12px;color:#5d6b64;list-style:none}.pln-fiability[open] summary{margin-bottom:4px}
+/* ===== Tickets Trello PLANNING (UX) ===== */
+/* PLANNING-ADD-ACTIONS-UX-01 / TOPBAR-ACTIONS-REDESIGN-01 : barre d'actions en deux familles ; « Utiliser des documents » est un popover ancre (la barre ne se deplace jamais) */
+.pln-head-compact { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; flex-wrap: wrap; }
+.pln-actions-left, .pln-head-compact > .pln-actions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.pln-actions-left { padding-right: 12px; border-right: 1px solid var(--line); }
+.pln-actions-left .use-documents { position: relative; }
+.pln-actions-left .use-documents-panel { position: absolute; top: calc(100% + 6px); left: 0; z-index: 60; min-width: 320px; max-width: 420px; padding: 12px; background: #fff; border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 8px 24px rgba(23, 44, 39, .16); }
+.pln-menu[open] > summary { background: #eef2ee; border-color: #9fb6ab; }
+.pln-menu { position: relative; }
+.pln-menu > .row-menu-list { position: absolute; top: calc(100% + 6px); right: 0; z-index: 60; min-width: 220px; padding: 8px; background: #fff; border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 8px 24px rgba(23, 44, 39, .16); display: grid; gap: 4px; }
+/* PLANNING-TASK-DETAIL-UX-SIMPLIFY-02 */
+.pln-why { margin: 10px 0; padding: 12px 14px; border: 1px solid #cfe0d6; border-left: 4px solid #2f6b52; border-radius: 8px; background: #f3f8f5; }
+.pln-why h4 { margin: 0 0 4px; font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: #2f6b52; }
+.pln-why p { margin: 0 0 4px; }
+.pln-advanced { margin: 6px 0; font-size: 12px; color: var(--muted); }
+.pln-personalize { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--line); display: grid; gap: 6px; justify-items: start; }
+/* PLANNING-TASK-DEPENDENCIES-UX-01 */
+.pln-deps { margin-top: 12px; display: grid; gap: 8px; }
+.pln-deps-title { font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
+.pln-deps ul { margin: 4px 0 0; padding: 0; list-style: none; display: grid; gap: 4px; }
+.pln-deps li { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.pln-dep-add { border: 1px dashed var(--line); border-radius: 8px; padding: 8px 10px; display: grid; gap: 6px; }
+.pln-dep-add legend { font-weight: 600; padding: 0 6px; }
+/* PLANNING-GANTT-TARGET-END-DATE-01 */
+.pln-target-line { position: absolute; top: 0; bottom: 0; width: 0; border-left: 2px dashed #1f6fb2; z-index: 40; pointer-events: auto; }
+.pln-target-line.over { border-left-color: #c0392b; }
+.pln-target-label { position: absolute; top: 2px; left: 4px; padding: 1px 6px; font-size: 10px; font-weight: 700; color: #fff; background: #1f6fb2; border-radius: 4px; white-space: nowrap; }
+.pln-target-line.over .pln-target-label { background: #c0392b; }
+
+.pln-delete-btn{opacity:.55;padding:0 4px}.pln-delete-btn:hover{opacity:1}.pln-axis-days span{overflow:visible;white-space:nowrap}
+
+.pln-model h4{margin:0 0 4px;font-size:.8rem;color:#6b7280}.pln-recommend{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap}.pln-recommend strong{font-size:1.25rem}.pln-help>summary{cursor:pointer;list-style:none;color:#6b7280}.pln-help small{display:block}.pln-agency{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:8px 0}.pln-obs-list{list-style:none;margin:6px 0;padding:0;display:flex;flex-direction:column;gap:4px}.pln-obs{display:flex;justify-content:space-between;align-items:center;border:1px solid #eef0f2;border-radius:8px;padding:6px 10px}.pln-obs-menu{position:relative}.pln-obs-menu>summary{cursor:pointer;list-style:none;padding:0 8px}.pln-obs-actions{position:absolute;right:0;z-index:5;background:#fff;border:1px solid #e5e7eb;border-radius:8px;box-shadow:0 6px 18px rgba(0,0,0,.1);padding:6px;display:flex;flex-direction:column;gap:4px;min-width:230px}.pln-others>summary{cursor:pointer;color:#6b7280;font-size:.85rem}
+.pln-axis-2{display:block!important}.pln-axis-2 .pln-axis-row{display:flex;white-space:nowrap}.pln-axis-2 .pln-axis-cell{flex:none;box-sizing:border-box;overflow:hidden;text-overflow:clip;white-space:nowrap;text-align:center;padding:3px 0;line-height:14px;border-left:1px solid #eceee9;font-size:10px}.pln-axis-2 .pln-axis-cell.period{font-weight:700;color:var(--ink);background:#f4f6f1;border-bottom:1px solid #eceee9}.pln-axis-2 .pln-axis-cell.day.off{background:#ecefe9}.pln-axis-2 .pln-axis-cell.day.week{font-weight:700;color:var(--ink)}
+
+/* PLANNING-HEADER-OVERLAP-01 : le Gantt (z-index internes 15 a 40) forme son propre calque : il ne passe plus jamais au-dessus de la barre du haut ni de la navigation du projet. */
+.pln-gantt { position: relative; isolation: isolate; z-index: 0; }
+
+/* PLANNING-LIB-CUSTOMIZE-02 : panneau « Personnaliser » d'une tache type : volet lateral, sections en cartes, pied fixe. */
+.pln-customize { position: fixed; top: 84px; right: 12px; bottom: 12px; width: min(560px, calc(100vw - 24px)); z-index: 60; display: flex; flex-direction: column; gap: 0; padding: 0; background: #fff; border: 1px solid var(--line, #d9e3dd); border-radius: 14px; box-shadow: 0 18px 50px rgba(20, 44, 36, .28); overflow: hidden; }
+.pln-customize-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; padding: 14px 16px; border-bottom: 1px solid #e8ece8; background: #fff; }
+.pln-customize-body { flex: 1 1 auto; overflow-y: auto; padding: 14px 16px; display: grid; gap: 12px; align-content: start; }
+.pln-customize-card { border: 1px solid #e2e6dd; border-radius: 12px; padding: 12px 14px; display: grid; gap: 10px; background: #fbfdfb; }
+.pln-customize-card h4 { margin: 0; font-size: 14px; }
+.pln-customize-card label { display: grid; gap: 4px; font-size: 13px; }
+.pln-customize-card input:not([type="checkbox"]), .pln-customize-card select { width: 100%; max-width: 100%; box-sizing: border-box; min-height: 36px; border: 1px solid #cfd9d4; border-radius: 8px; padding: 6px 10px; background: #fff; font-size: 13px; }
+.pln-customize-card select[multiple] { min-height: 110px; }
+.pln-customize-standard { background: #f4f6f0; }
+.pln-customize-standard ul { margin: 6px 0; padding-left: 18px; }
+.pln-customize-preview { display: grid; gap: 8px; border-top: 1px dashed #d4ddd7; padding-top: 10px; }
+.pln-customize-foot { display: flex; justify-content: flex-end; gap: 8px; padding: 12px 16px; border-top: 1px solid #e8ece8; background: #fff; }
+
+.pln-customize-policies { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.pln-customize-policies li { border: 1px solid #e2e6dd; border-radius: 10px; padding: 8px 10px; background: #fff; font-size: 13px; }
+.pln-customize-policies li[data-selected="true"] { border-color: #315f51; background: #f4f9f5; }

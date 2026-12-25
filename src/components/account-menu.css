@@ -1,0 +1,21 @@
+/* 1040 — header : À faire, Discussion, Notifications, agence, Déconnexion. Mêmes hauteur, rayon, espacement et survol pour tous.
+   « Bibliothèque agence » (.mobile-only-menu) n'existe que dans le menu mobile : elle est exclue ici pour ne jamais réapparaître sur ordinateur. */
+@media (min-width:768px) {
+  .topbar .account-area > :is(.topbar-burger,.mobile-only-menu){display:none}
+  .topbar .account-area :is(.topbar-function:not(.mobile-only-menu),.workspace-switcher-button,.notification-bell>button,.logout-button){
+    display:inline-flex;align-items:center;justify-content:center;gap:6px;min-width:40px;height:40px;margin:0;
+    box-sizing:border-box;border:1px solid var(--line);border-radius:11px;cursor:pointer;
+  }
+  .topbar .account-area .logout-button{padding:0 11px;background:#fff;color:#51615a;font-size:12px;font-weight:700;opacity:1;white-space:nowrap}
+  .topbar .account-area .logout-button .logout-label{display:inline;text-align:left}
+  .topbar .account-area :is(.topbar-function:not(.active),.workspace-switcher-button,.notification-bell>button,.logout-button):hover,
+  .topbar .account-area .workspace-menu button:hover{background:#edf4ef;color:#143f33}
+}
+@media (min-width:768px) and (max-width:1250px) {
+  .topbar .account-area .logout-button{padding:0}
+  .topbar .account-area .logout-button .logout-label{display:none}
+}
+@media (max-width:767px){
+  .topbar .account-area.is-open button.logout-button{display:flex;align-items:center;color:#923e36}
+  .topbar .account-area.is-open button.logout-button .logout-label{display:inline}
+}

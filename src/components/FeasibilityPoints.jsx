@@ -1,5 +1,9 @@
 import { useEffect, useRef, useState } from "react";
 import { FeasibilityRulesBanner, WhyPoint } from "./FeasibilityRulesLibrary";
+import { InlinePersonalizationTrigger } from "./InlinePersonalization";
+import { PointRuleDrawer, setAt } from "./PointRuleDrawer";
+import { ThreadView, useThreadSummary } from "./ProjectThreads";
+import { MessageCircle } from "lucide-react";
 import { actOnFeasibilityConsistency, actOnFeasibilityIssue, getFeasibilityChecklist, patchFeasibilityChecklist, refreshFeasibilityChecklist, uploadAttachment } from "../api/client";
 
 // Points à traiter (FEAS V2.4) : UNE liste pour ce qui s'appelait « Analyse » et « Études & actions ». Un point = une carte (raison, impact, état, responsable, actions) ; jamais deux lignes pour le même sujet.
@@ -14,9 +18,33 @@ const fold = (text) => String(text || "").normalize("NFKD").replace(/[̀-ͯ]/g, 
 const subjectsOf = (text) => SUBJECTS.filter(([, re]) => re.test(fold(text))).map(([key]) => key);
 const errorText = (reason) => reason?.detail?.message || reason?.message || "Une erreur est survenue";
 
-export function PointsToTreat({ legacy, state, update }) {
+/** 1073 : commentaires d'un point à traiter, dans le fil de discussion du projet (système collaboratif existant, droits du projet).
+ *  Un commentaire ne change ni le statut du point ni les réponses, et n'apparaît dans aucun livrable ; la conclusion technique passe par « Renseigner la conclusion ». */
+function PointComments({ projectId, summary, entityId, label }) {
+  const [open, setOpen] = useState(false);
+  const entry = summary?.byEntity?.[`FEASIBILITY:FEAS_POINT:${entityId}`];
+  const count = entry?.messages || 0;
+  return <details className="feas-comments" data-point-comments open={open} onToggle={(event) => setOpen(event.currentTarget.open)}>
+    <summary data-thread-btn={`FEASIBILITY:FEAS_POINT:${entityId}`} aria-label={count ? `${count} commentaire${count > 1 ? "s" : ""}` : "Commenter"}><MessageCircle size={14} />{count > 0 ? <em data-point-comments-count>{count}</em> : <span>Commenter</span>}</summary>
+    {open && <>
+      <small className="muted" data-point-comments-scope>Visible par les personnes ayant accès au projet, et retrouvable dans les discussions du projet. Un commentaire ne modifie ni le statut du point, ni les réponses, et n’apparaît dans aucun livrable.</small>
+      <ThreadView inline target={{ projectId, module: "FEASIBILITY", entityType: "FEAS_POINT", entityId, label, fromProject: true }} onBack={() => setOpen(false)} />
+    </>}
+  </details>;
+}
+
+/** 1083 : la règle qui a créé le point (moteur du cadrage ou analyse) ; null pour un point saisi à la main. */
+const ruleOf = (inv) => inv.rule_id || (inv.legacy_key && inv.rule_key ? `ANA-${inv.rule_key}` : null);
+const scopeOf = (inv) => (/^FIC-SCOPE-(.+)$/.exec(inv.rule_id || "") || [])[1] || null;
+
+export function PointsToTreat({ legacy, state, update, settle, refresh }) {
   const { data, id, editable, run, goTab } = legacy;
-  const [checklist, setChecklist] = useState(null), [showClosed, setShowClosed] = useState(false), [note, setNote] = useState({}), [fail, setFail] = useState("");
+  const [checklist, setChecklist] = useState(null), [showClosed, setShowClosed] = useState(false), [note, setNote] = useState({}), [fail, setFail] = useState(""), [concl, setConcl] = useState({});   // 1072 : conclusion obligatoire pour résoudre une investigation
+  const threadSummaryData = useThreadSummary(id);   // pastilles 💬 des points (COLLAB)
+  const [ruleFor, setRuleFor] = useState(null);   // 1085 : la modale vit dans cet écran ; en sortir la ferme et rien ne reste sélectionné
+  useEffect(() => setRuleFor(null), [id]);
+  const rulePoint = ruleFor ? (state.investigations || []).find((inv) => inv.id === ruleFor) : null;
+  const openRule = (inv) => { setRuleFor(inv.id); window.dispatchEvent(new CustomEvent("calepin:inline-personalize", { detail: { entityType: "feas_issue", entityId: ruleOf(inv), projectId: id, noHost: true } })); };
   const fileInput = useRef(null), uploadFor = useRef(null);
   useEffect(() => { getFeasibilityChecklist(id).then(setChecklist).catch(() => setChecklist({ items: [], canEdit: false })); }, [id, data.updatedAt]);
 
@@ -68,31 +96,35 @@ export function PointsToTreat({ legacy, state, update }) {
       const shown = cards.filter((card) => card.category === key && (showClosed || !card.closed));
       return <details key={key} className="feas-axis" data-points-category={key} open={shown.length > 0}><summary><b>{label}</b><span className="feas-badge" data-points-count>{shown.length ? `${shown.length} point${shown.length > 1 ? "s" : ""}` : "Rien à signaler"}</span></summary>
         <FeasibilityRulesBanner id={id} editable={editable} onChanged={() => window.location.reload()} />
-        <ul className="feas-issues">{shown.map((card) => <li key={card.key} className={`feas-issue state-${card.stateKey}`} data-point={card.key} data-point-origin={card.origin} data-point-state={card.stateKey}
+        <ul className="feas-issues">{shown.map((card) => <li key={card.key} className={`feas-issue state-${card.stateKey}`} data-point={card.key} data-point-id={card.inv.id ?? undefined} data-point-rule={card.inv.rule_id ?? undefined} data-point-origin={card.origin} data-point-state={card.stateKey}
           {...(card.origin === "ANALYSIS" ? { "data-issue": card.inv.rule_key, "data-issue-state": card.stateKey } : {})}>
           <div className="feas-issue-main">
-            <div className="feas-issue-head"><b data-point-title>{card.title}</b><span className={`feas-badge st-${card.stateKey}`} data-point-state-label>{card.stateLabel}</span></div>
+            <div className="feas-issue-head"><b data-point-title>{card.title}</b>{ruleOf(card.inv) && <InlinePersonalizationTrigger onOpen={() => openRule(card.inv)} />}<span className={`feas-badge st-${card.stateKey}`} data-point-state-label>{card.stateLabel}</span></div>
             {card.reason && <p data-point-reason>{card.reason}</p>}
-            {card.inv.rule_id && <WhyPoint id={id} ruleId={card.inv.rule_id} />}
+            {ruleOf(card.inv) ? <WhyPoint id={id} ruleId={ruleOf(card.inv)} /> : <small className="muted" data-point-by-hand>Point ajouté à la main sur ce projet.</small>}
             {card.impact && <p className="muted" data-point-impact><b>Impact :</b> {card.impact}</p>}
             {card.inv.result_summary && card.inv.status === "AVAILABLE" && <small data-point-result>{card.inv.result_summary}</small>}
             {note[card.key] !== undefined && <div className="feas-edit"><textarea rows={2} value={note[card.key]} data-issue-note placeholder="Commentaire du MOE" onChange={(event) => setNote({ ...note, [card.key]: event.target.value })} />
               <button type="button" className="secondary" data-issue-note-save disabled={!note[card.key].trim()} onClick={() => { setCanon(card.index, { user_note: note[card.key].trim() }); const next = { ...note }; delete next[card.key]; setNote(next); }}>Enregistrer</button></div>}
             {card.inv.user_note && note[card.key] === undefined && <small className="muted" data-point-note>Note : {card.inv.user_note}</small>}
+            <PointComments projectId={id} summary={threadSummaryData} entityId={String(card.inv.id ?? card.key)} label={card.title} />
             <label className="feas-responsible">Responsable <select data-point-responsible disabled={!editable} value={card.inv.owner || ""} onChange={(event) => setCanon(card.index, { owner: event.target.value || null })}>
               <option value="">—</option>{RESPONSIBLES.map((name) => <option key={name}>{name}</option>)}</select></label>
           </div>
+          {editable && concl[card.key] !== undefined && <div className="feas-conclusion" data-point-conclusion={card.key}>
+            <label>{card.kind === "DOCUMENT" ? "Ce que dit le document obtenu" : "Conclusion de l’investigation"}<textarea rows={3} data-point-conclusion-text value={concl[card.key]} placeholder="Ex. Diagnostic amiante reçu le 12/01 : absence d’amiante dans les cloisons à démolir." onChange={(event) => setConcl({ ...concl, [card.key]: event.target.value })} /></label>
+            <small className="muted">Le point n’est marqué « Résolu » qu’avec une conclusion : elle est conservée dans le projet et consultable ensuite.</small>
+            <span className="feas-issue-actions"><button type="button" className="primary" data-point-conclusion-save disabled={concl[card.key].trim().length < 10} onClick={() => { setCanon(card.index, { status: "AVAILABLE", result_summary: concl[card.key].trim() }); const next = { ...concl }; delete next[card.key]; setConcl(next); }}>Enregistrer et résoudre</button><button type="button" onClick={() => { const next = { ...concl }; delete next[card.key]; setConcl(next); }}>Annuler</button></span></div>}
           {editable && <span className="feas-issue-actions">
             {(card.inv.legacy_actions || []).filter((action) => ["fill", "fix_framing", "choose_value", "add_hypothesis", "review_estimate"].includes(action.id)).map((action) => <button key={action.id} type="button" data-issue-action={action.id} onClick={() => handleLegacy(issueOf(card), action.id)}>{action.label}</button>)}
-            {(card.inv.legacy_actions || []).some((action) => action.id === "comment") && <button type="button" data-issue-action="comment" onClick={() => setNote({ ...note, [card.key]: note[card.key] ?? (card.inv.user_note || "") })}>Commenter</button>}
-            <button type="button" data-point-action="document" onClick={() => { uploadFor.current = card.origin === "ANALYSIS" ? { legacy: issueOf(card), index: card.index } : { index: card.index }; fileInput.current?.click(); }}>Ajouter le document</button>
             <button type="button" data-point-action="plan" onClick={() => setCanon(card.index, { status: "ORDERED" })}>Marquer comme prévu</button>
-            <button type="button" data-point-action="resolve" onClick={() => setCanon(card.index, { status: "AVAILABLE" })}>Résoudre</button>
-            <button type="button" data-point-action="na" onClick={() => setCanon(card.index, { status: "NOT_REQUIRED" })}>Non applicable</button>
-            {card.closed && <button type="button" data-point-action="reopen" onClick={() => setCanon(card.index, { status: "TO_DO" })}>Rouvrir</button>}</span>}
+            <button type="button" data-point-action="resolve" onClick={() => (scopeOf(card.inv) ? openRule(card.inv) : card.kind === "CONFIRM" ? setCanon(card.index, { status: "AVAILABLE" }) : setConcl({ ...concl, [card.key]: concl[card.key] ?? (card.inv.result_summary || "") }))}>{card.kind === "CONFIRM" ? "Confirmer" : "Renseigner la conclusion"}</button>
+            <button type="button" data-point-action="na" onClick={() => (scopeOf(card.inv) ? openRule(card.inv) : setCanon(card.index, { status: "NOT_REQUIRED" }))}>Non applicable</button>
+            {card.closed && <button type="button" data-point-action="reopen" onClick={() => (scopeOf(card.inv) ? update((s) => setAt(s, `project.cadrage_drivers.interventions.${scopeOf(card.inv)}`, "UNKNOWN")) : setCanon(card.index, { status: "TO_DO" }))}>Rouvrir</button>}</span>}
         </li>)}</ul>
         {!shown.length && <p className="feas-note" data-points-clear>Pas de point à traiter dans cette catégorie à ce stade.</p>}
       </details>;
     })}
+    {rulePoint && <PointRuleDrawer key={rulePoint.id} id={id} point={rulePoint} editable={editable} update={update} settle={settle} refresh={refresh} goTab={goTab} onClose={() => setRuleFor(null)} />}
   </section>;
 }

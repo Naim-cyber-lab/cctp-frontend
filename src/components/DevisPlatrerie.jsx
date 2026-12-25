@@ -1,6 +1,8 @@
-import { useEffect, useState } from "react";
-import { createPriceReference, getEconomicsLibrary, getPlanningProjection } from "../api/client";
+import { useEffect, useRef, useState } from "react";
+import { createPriceReference, deletePlanningTask, getEconomicsLibrary, getPlanningProjection } from "../api/client";
 import { CircleAlert, ExternalLink, Info, Plus, Trash2, X } from "lucide-react";
+import { PlanningUnmatchedLines } from "./PlanningUnmatchedLines";
+import { ThreadButton, useThreadSummary } from "./ProjectThreads";
 import { InlinePersonalizationDrawer, InlinePersonalizationTrigger } from "./InlinePersonalization";
 import "../devis-platrerie.css";
 
@@ -18,6 +20,17 @@ const TYPE_LABEL = { MAIN: "Ouvrage", ACCESSORY: "Accessoire", PLUS_VALUE: "Plus
 const asInput = (value) => (value === null || value === undefined ? "" : String(value));
 
 /** Colonnes communes à toutes les lignes du lot (générées et libres) : tout s'aligne sur la même grille. */
+/** Les trois statuts Planning d'une ligne : à définir (action) / associée (clic → Planning) / non planifiée (décision traitée). */
+function PlanningStatus({ entry, rowId, editable, fresh, onAssociate }) {
+  const goPlanning = () => document.querySelector('[data-project-section="planning"]')?.click();
+  const base = { display: "block", color: "#5b6157" };
+  if (entry.state === "UNMAPPED") return <small className="devis-planning-link" data-dpgf-planning="UNMAPPED" style={base}>⚠ Planning à définir{editable && <> <button type="button" className="link-button" data-dpgf-associate-planning={rowId} onClick={onAssociate}>{fresh ? "Associer maintenant" : "Associer au planning"}</button></>}</small>;
+  if (entry.state === "NO_TASK") return <small className="devis-planning-link" data-dpgf-planning="NO_TASK" title="Aucun besoin de tâche Planning pour cette ligne." style={base}>Planning : Non planifié{editable && <> <button type="button" className="link-button" data-dpgf-associate-planning={rowId} onClick={onAssociate}>Modifier</button></>}</small>;
+  const count = (entry.task_ids || []).length;
+  const label = entry.state === "INCLUDED" ? entry.text : `${count || 1} ${count > 1 ? "tâches associées" : "tâche associée"}`;
+  return <small className="devis-planning-link" data-dpgf-planning={entry.state} style={base}>✓ Planning : <button type="button" className="link-button" data-dpgf-planning-open={rowId} title="Voir dans le Planning" onClick={goPlanning}>{label}</button></small>;
+}
+
 function Columns() {
   return <colgroup><col className="c-num" /><col className="c-name" /><col className="c-desc" /><col className="c-unit" /><col className="c-qty" /><col className="c-price" /><col className="c-total" /><col className="c-status" /><col className="c-act" /></colgroup>;
 }
@@ -97,7 +110,7 @@ function SaveReferenceModal({ line, devis, onClose }) {
 }
 
 /** Fiche d'une ligne : d'où elle vient (ouvrage, questions, gabarit DPGF) et d'où viennent ses unité, quantité et prix : rien n'apparaît sans origine. */
-function LineOrigin({ line }) {
+function LineOrigin({ line, onOpenWork }) {
   const unitSource = line.unitSource === "MANUAL" ? "choisie par vous" : line.unitSource === "AGENCY_STANDARD" ? "standard de l'agence" : "règle DPGF du gabarit";
   const qty = line.quantity?.value;
   const priceSource = line.unitPriceInfo?.source || "NONE";
@@ -107,11 +120,20 @@ function LineOrigin({ line }) {
       <dl>
         <dt>Ouvrage</dt><dd>{line.workLabel || line.workId}</dd>
         <dt>Créée depuis</dt><dd>{(line.sources || []).length ? (line.sources || []).map((item) => <span key={item.id} className="src"><b>{item.id}</b> — {item.label}{item.answer ? <> · Réponse : <mark>{item.answer}</mark></> : null}</span>) : line.reason}</dd>
-        <dt>Type</dt><dd>{TYPE_LABEL[line.lineType]}</dd>
-        <dt>Référence DPGF</dt><dd>{line.templateCode}</dd>
-        {line.economicTreatment && <><dt>Traitement économique</dt><dd data-line-treatment>{TREATMENT_LABEL[line.economicTreatment] || line.economicTreatment}{line.parentStableKey && <small className="muted"> · rattachée à la ligne principale de l’ouvrage</small>}</dd></>}
-        {line.trace?.generationRuleId && <><dt>Règle de génération</dt><dd data-line-trace>{line.trace.generationRuleId} <small className="muted">· jeu de règles {line.trace.rulesetVersion}</small></dd></>}
+        <dt>Chiffrage</dt><dd data-line-treatment>{({ CREATE_MAIN_LINE: "Ligne séparée dans la DPGF", CREATE_ACCESSORY_LINE: "Ligne séparée dans la DPGF", CREATE_PLUS_VALUE: "Plus-value", CREATE_OPTION_LINE: "Option", CREATE_ADMIN_LINE: "Ligne administrative", INCLUDE_IN_MAIN: "Incluse dans l’ouvrage principal" })[line.economicTreatment] || ({ MAIN: "Ouvrage principal", PLUS_VALUE: "Plus-value", OPTION: "Option" })[line.lineType] || "Ligne séparée dans la DPGF"}{line.parentStableKey && <small className="muted"> · rattachée à l’ouvrage principal</small>}</dd>
+        {line.trace?.generationRuleId && <><dt>Règle DPGF</dt><dd data-line-rule>{line.trace.generationRuleId}</dd></>}
       </dl>
+      {onOpenWork && (line.workId || line.sourceQuestionIds?.[0]) && <p className="line-origin-links" data-line-links>
+        {line.sourceQuestionIds?.[0] && <button type="button" className="link-button" data-line-link-question onClick={() => onOpenWork({ workId: line.workId, questionId: line.sourceQuestionIds[0] })}>Voir la question source</button>}
+        {line.workId && <button type="button" className="link-button" data-line-link-work onClick={() => onOpenWork({ workId: line.workId })}>Voir l’ouvrage</button>}
+      </p>}
+      <details data-line-technical><summary className="muted">Détails techniques</summary>
+        <dl>
+          <dt>Type</dt><dd>{TYPE_LABEL[line.lineType]}</dd>
+          <dt>Référence DPGF</dt><dd>{line.templateCode}</dd>
+          {line.economicTreatment && <><dt>Traitement économique</dt><dd>{TREATMENT_LABEL[line.economicTreatment] || line.economicTreatment}</dd></>}
+          {line.trace?.generationRuleId && <><dt>Règle de génération</dt><dd data-line-trace>{line.trace.generationRuleId} <small className="muted">· jeu de règles {line.trace.rulesetVersion}</small></dd></>}
+        </dl></details>
     </section>
     <section data-line-pricing>
       <h5>Données de chiffrage</h5>
@@ -200,7 +222,16 @@ function PriceOrigin({ line, editable, devis }) {
     : !origin || origin === "MANUAL" ? "Prix projet" : origin === "AWARDED_OFFER" ? "Historique" : "Référence agence";
   const suggestion = agencyRefs.find((item) => Number(item.unitPrice) > 0 && Number(item.unitPrice) !== Number(line.unitPrice));
   const useSuggestion = (item) => devis.patchLine(line, { unitPrice: item.unitPrice, _provenance: provenance(item), _origin: item.sourceType === "AWARDED_OFFER" ? { kind: "AWARDED", project: item.project } : { kind: "LIBRARY", file: item.file, sheet: item.sheet, row: item.row } });
-  return <div className="price-origin" data-devis-price-origin={source}>
+  // Popover contextuelle : un clic ailleurs ou Échap la ferme ; un clic à l'intérieur ne la ferme pas ; pas d'overlay.
+  const wrap = useRef(null);
+  useEffect(() => {
+    if (!detail) return undefined;
+    const onDown = (event) => { if (wrap.current && !wrap.current.contains(event.target)) setDetail(false); };
+    const onKey = (event) => { if (event.key === "Escape") setDetail(false); };
+    document.addEventListener("mousedown", onDown, true); document.addEventListener("keydown", onKey);
+    return () => { document.removeEventListener("mousedown", onDown, true); document.removeEventListener("keydown", onKey); };
+  }, [detail]);
+  return <div className="price-origin" data-devis-price-origin={source} ref={wrap}>
     {line.priceProvenance && source === "CUSTOM"
       ? <span className="tag provenance" data-devis-price-provenance data-full-provenance={provenanceText({ sourceType: origin, file: line.priceProvenance.document, project: line.priceProvenance.project, date: line.priceProvenance.date, author: line.priceProvenance.author })} title={`D'où vient ce prix — ${provenanceText({ sourceType: origin, file: line.priceProvenance.document, project: line.priceProvenance.project, date: line.priceProvenance.date, author: line.priceProvenance.author })}`}>Repris de · {origin === "MANUAL" ? "Saisi manuellement" : SOURCE[origin] || "Devis importé"}</span>
       : <span className="price-source" data-devis-price-source={shortLabel}>{shortLabel}</span>}
@@ -297,7 +328,15 @@ const TODO_STATUS = ["A_COMPLETER", "PRET", "TECHNIQUE_MODIFIE"];   // lignes mo
 
 export function LotTable({ devis, lotId, engine, editable, onOpenWork, filter = "all" }) {
   const { data, patchLine, acknowledge, addManual, updateManual, removeManual } = devis;
-  const [explain, setExplain] = useState("");
+  const [explain, setExplain] = useState(""), [excludeFor, setExcludeFor] = useState(null), [deleteFor, setDeleteFor] = useState(null);
+  // lignes libres apparues depuis l'ouverture du tableau : « Associer maintenant » (sans modale, sans bloquer la saisie)
+  const knownIds = useRef(null), [freshIds, setFreshIds] = useState(() => new Set());
+  useEffect(() => {
+    const ids = (data.manualLines || []).map((row) => row.id);
+    if (knownIds.current === null) { knownIds.current = new Set(ids); return; }
+    const added = ids.filter((id) => !knownIds.current.has(id));
+    if (added.length) { added.forEach((id) => knownIds.current.add(id)); setFreshIds((current) => new Set([...current, ...added])); }
+  }, [data.manualLines]);
   const [libraryOpen, setLibraryOpen] = useState(false), [duplicate, setDuplicate] = useState(null), [inlineFor, setInlineFor] = useState(null);
   // « LIBRE » est le lot virtuel affiché lorsqu'aucun lot CCTP n'existe
   // encore. Les lignes importées depuis un document ont alors un lotId vide.
@@ -308,12 +347,14 @@ export function LotTable({ devis, lotId, engine, editable, onOpenWork, filter = 
   )).filter((row) => filter !== "todo" || row.amount === null || row.amount === undefined);
   // résultat de la projection Planning de chaque ligne (sans avoir à ouvrir le Planning) ; silencieux si le module Planning est désactivé ou pas encore généré
   const [projection, setProjection] = useState({});
+  const threadSummaryData = useThreadSummary(devis.cctpId);   // pastilles 💬 des lignes (COLLAB)
+  const [assocFor, setAssocFor] = useState(null), [projectionTick, setProjectionTick] = useState(0);   // « Associer au planning » : même moteur que « Traiter ces lignes » du Planning
   useEffect(() => {
     let live = true;
     if (!devis.cctpId || devis.saving) return undefined;
     getPlanningProjection(devis.cctpId).then((result) => { if (live) setProjection(result?.exists ? result.projection || {} : {}); }).catch(() => { if (live) setProjection({}); });
     return () => { live = false; };
-  }, [devis.cctpId, devis.saving, manual.length]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [devis.cctpId, devis.saving, manual.length, projectionTick]); // eslint-disable-line react-hooks/exhaustive-deps
   const groups = [];
   for (const line of engine ? data.lines : []) {
     if (filter === "todo" && !TODO_STATUS.includes(line.status)) continue;
@@ -324,18 +365,33 @@ export function LotTable({ devis, lotId, engine, editable, onOpenWork, filter = 
   }
   const colSpan = 9;
   return <div className="devis-table-wrap" data-devis-platrerie={engine ? "" : undefined}>
-    {inlineFor && <InlinePersonalizationDrawer target={{ entityType: "dpgf_line", entityId: inlineFor, projectId: devis.cctpId }} onClose={() => setInlineFor(null)} onViewCctp={() => { const line = data.lines.find((l) => l.stableKey === inlineFor); setInlineFor(null); onOpenWork?.({ workId: line?.workId, questionId: line?.sourceQuestionIds?.[0] }); }} />}
-    <table className="devis-table">
+    {inlineFor && <InlinePersonalizationDrawer target={{ entityType: "dpgf_line", entityId: inlineFor, projectId: devis.cctpId }} onClose={() => setInlineFor(null)} onViewWhy={() => { const key = inlineFor; setInlineFor(null); setExplain(key); }} onViewCctp={() => { const line = data.lines.find((l) => l.stableKey === inlineFor); setInlineFor(null); onOpenWork?.({ workId: line?.workId, questionId: line?.sourceQuestionIds?.[0] }); }} />}
+    {deleteFor && <div role="alertdialog" aria-label="Supprimer une ligne associée au planning" data-dpgf-delete-dialog style={{ margin: "8px 0", padding: "12px 14px", background: "#fff7e0", border: "1px solid #ecd9a0", borderRadius: 12 }}>
+      <b>Cette ligne DPGF est associée à {deleteFor.taskIds.length > 1 ? "des tâches" : "une tâche"} du planning.</b>
+      <p style={{ margin: "6px 0" }}>« {deleteFor.row.designation || "Ligne sans désignation"} » : la tâche n’est pas supprimée sans votre accord.</p>
+      <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+        <button type="button" data-dpgf-delete-line-only onClick={() => { removeManual(deleteFor.row.id); setDeleteFor(null); setProjectionTick((n) => n + 1); }}>Supprimer uniquement la ligne DPGF</button>
+        <button type="button" data-dpgf-delete-line-and-task onClick={async () => { const { row, taskIds } = deleteFor; setDeleteFor(null); try { for (const id of taskIds) await deletePlanningTask(devis.cctpId, id); } catch { /* la tâche reste visible dans le Planning */ } removeManual(row.id); setProjectionTick((n) => n + 1); }}>Supprimer également la tâche Planning</button>
+        <button type="button" data-dpgf-delete-cancel onClick={() => setDeleteFor(null)}>Annuler</button></div></div>}
+    {excludeFor && <div role="alertdialog" aria-label="Retirer cette ligne du DPGF" data-devis-exclude-dialog style={{ margin: "8px 0", padding: "12px 14px", background: "#fff7e0", border: "1px solid #ecd9a0", borderRadius: 12 }}>
+      <b>Cette ligne est générée automatiquement depuis le CCTP.</b>
+      <p style={{ margin: "6px 0" }}>« {excludeFor.designation} » — la retirer du DPGF ne modifiera ni la réponse ni la règle qui l’a générée. Elle ne comptera plus dans le chiffrage, le total ni l’export, et ne reviendra pas toute seule : vous pourrez la restaurer.</p>
+      <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+        <button type="button" className="primary" data-devis-exclude-confirm onClick={() => { devis.setExcluded(excludeFor.stableKey, true); setExcludeFor(null); }}>Masquer cette ligne du DPGF</button>
+        <button type="button" data-devis-exclude-source onClick={() => { const line = excludeFor; setExcludeFor(null); onOpenWork?.({ workId: line.workId, questionId: line.sourceQuestionIds?.[0] }); }}>Modifier la réponse source</button>
+        <button type="button" data-devis-exclude-why onClick={() => { setExplain(excludeFor.stableKey); setExcludeFor(null); }}>Voir pourquoi cette ligne existe</button>
+        <button type="button" data-devis-exclude-cancel onClick={() => setExcludeFor(null)}>Annuler</button></div></div>}
+    <table className="devis-table" data-devis-main>
       <Columns />
       <thead><tr>
         <th>N°</th><th>Désignation</th><th>Description</th><th>Unité</th>
-        <th className="num" title="Quantité">Qté</th><th className="num">PU HT</th><th className="num">Total HT</th><th>Statut</th><th />
+        <th className="num" title="Quantité">Qté</th><th className="num">PU HT</th><th className="num">Total HT</th><th>Statut</th><th className="num">Actions</th>
       </tr></thead>
       <tbody>
         {groups.map((group, groupIndex) => [
           <tr key={`g-${group.key}`} className="devis-group"><td colSpan={colSpan}>{group.label}</td></tr>,
           ...group.lines.flatMap((line, index) => {
-            const row = <tr key={line.stableKey} data-devis-line={line.stableKey} data-devis-status={line.status} className={`devis-row devis-pl-${line.lineType.toLowerCase()}`}>
+            const row = <tr key={line.stableKey} data-devis-line={line.stableKey} data-devis-work={line.workId} data-devis-status={line.status} className={`devis-row devis-pl-${line.lineType.toLowerCase()}`}>
               <td className="muted">{groupIndex + 1}.{index + 1}</td>
               <td className="name"><b>{line.designation}</b><small>{TYPE_LABEL[line.lineType]} · {line.templateCode}</small>
                 {line.rule && <RuleTag line={line} editable={editable} devis={devis} />}</td>
@@ -351,15 +407,17 @@ export function LotTable({ devis, lotId, engine, editable, onOpenWork, filter = 
               </td>
               <td className="num total" data-devis-amount>{line.amount === null || line.amount === undefined ? "—" : money.format(line.amount)}</td>
               <td><span className={`devis-pl-status ${STATUS[line.status]?.[1]}`}>{STATUS[line.status]?.[0] || line.status}</span></td>
-              <td className="act">
+              <td className="act"><div className="row-actions" data-devis-row-actions>
+                {devis.cctpId && <ThreadButton projectId={devis.cctpId} summary={threadSummaryData} module="DPGF" entityType="DPGF_LINE" entityId={String(line.stableKey)} label={line.designation} />}
+                {editable && <button type="button" title="Retirer cette ligne du DPGF" aria-label="Retirer cette ligne du DPGF" data-devis-exclude={line.stableKey} onClick={() => setExcludeFor(line)}><Trash2 size={15} /></button>}
                 <button type="button" title="Voir l'ouvrage CCTP" data-devis-goto onClick={() => onOpenWork?.({ workId: line.workId, questionId: line.sourceQuestionIds?.[0] })}><ExternalLink size={15} /></button>
                 <button type="button" title="Pourquoi cet élément existe-t-il ?" data-devis-why aria-expanded={explain === line.stableKey} onClick={() => setExplain(explain === line.stableKey ? "" : line.stableKey)}><Info size={15} /></button>
-                {engine && line.origin !== "MANUAL" && <InlinePersonalizationTrigger onOpen={() => setInlineFor(line.stableKey)} />}
-              </td>
+                {engine && line.origin !== "MANUAL" && <InlinePersonalizationTrigger label="Modifier cette ligne" onOpen={() => { window.dispatchEvent(new CustomEvent("calepin:inline-personalize", { detail: { entityType: "dpgf_line", entityId: line.stableKey, label: line.designation, projectId: devis.cctpId, noHost: true } })); setInlineFor(line.stableKey); }} />}
+              </div></td>
             </tr>;
             const extra = [];
             if (line.status === "TECHNIQUE_MODIFIE") extra.push(<tr key={`${line.stableKey}-warn`} className="devis-note warn" data-devis-changed><td colSpan={colSpan}><CircleAlert size={14} /> La prescription technique a changé depuis le dernier prix. Vérifiez ou recalculez le prix.{editable && <button type="button" data-devis-ack onClick={() => acknowledge(line)}>Prix vérifié</button>}</td></tr>);
-            if (explain === line.stableKey) extra.push(<tr key={`${line.stableKey}-why`} className="devis-note devis-origin" data-devis-why-row><td colSpan={colSpan}><LineOrigin line={line} /></td></tr>);
+            if (explain === line.stableKey) extra.push(<tr key={`${line.stableKey}-why`} className="devis-note devis-origin" data-devis-why-row><td colSpan={colSpan}><LineOrigin line={line} onOpenWork={onOpenWork} /></td></tr>);
             return [row, ...extra];
           }),
         ])}
@@ -367,14 +425,15 @@ export function LotTable({ devis, lotId, engine, editable, onOpenWork, filter = 
         {manual.map((row, index) => <tr key={row.id} className="devis-row devis-manual-row" data-devis-manual-line data-devis-line-id={row.id}>
           <td className="muted">{index + 1}</td>
           <td><input value={row.designation} placeholder="Désignation" disabled={!editable} data-devis-manual-designation onChange={(event) => updateManual(row.id, { designation: event.target.value })} />
-            {projection[row.id] && <small className="devis-planning-link" data-dpgf-planning={projection[row.id].state} style={{ display: "block", color: "#5b6157" }}>Planning : {projection[row.id].text}</small>}</td>
+            {projection[row.id] && <PlanningStatus entry={projection[row.id]} rowId={row.id} editable={editable} fresh={freshIds.has(row.id)} onAssociate={() => setAssocFor(row.id)} />}
+            {assocFor === row.id && <PlanningUnmatchedLines projectId={devis.cctpId} revision={0} onlyKey={row.id} onClose={() => setAssocFor(null)} onChanged={() => setProjectionTick((n) => n + 1)} />}</td>
           <td><input value={row.shortDescription || row.description || ""} placeholder="Description (facultatif)" disabled={!editable} onChange={(event) => updateManual(row.id, { shortDescription: event.target.value })} /></td>
           <td><select value={row.unit} disabled={!editable} onChange={(event) => updateManual(row.id, { unit: event.target.value })}>{[...new Set([row.unit, ...UNITS])].filter(Boolean).map((unit) => <option key={unit}>{unit}</option>)}</select></td>
           <td className="num"><input type="number" min="0" step="any" value={asInput(row.quantity?.value)} disabled={!editable} placeholder="—" data-devis-manual-qty onChange={(event) => updateManual(row.id, { quantity: { value: event.target.value } })} /></td>
           <td className="num"><input type="number" min="0" step="any" value={asInput(row.unitPrice)} disabled={!editable} placeholder="—" data-devis-manual-price onChange={(event) => updateManual(row.id, { unitPrice: event.target.value })} /></td>
           <td className="num total" data-devis-manual-amount>{row.amount === null || row.amount === undefined ? "—" : money.format(row.amount)}</td>
           <td>{row.itemKey || row.origin === "LIBRARY" || row.sourceOrigin === "LIBRARY" ? <span className="devis-pl-status library" data-devis-origin="LIBRARY_ADDED" title="Ajouté depuis la bibliothèque">Bibliothèque</span> : <span className="devis-pl-status manual" data-devis-origin="MANUAL">Manuel</span>}</td>
-          <td className="act">{editable && <button type="button" title="Supprimer l'élément" onClick={() => removeManual(row.id)}><Trash2 size={15} /></button>}</td>
+          <td className="act"><div className="row-actions" data-devis-row-actions>{devis.cctpId && <ThreadButton projectId={devis.cctpId} summary={threadSummaryData} module="DPGF" entityType="DPGF_LINE" entityId={String(row.id)} label={row.designation} />}{editable && <button type="button" title="Supprimer cette ligne du DPGF" aria-label="Supprimer cette ligne du DPGF" onClick={() => { const taskIds = projection[row.id]?.state === "TASK" ? projection[row.id].task_ids || [] : []; if (taskIds.length) { setDeleteFor({ row, taskIds }); return; } if (window.confirm(`Supprimer cette ligne du DPGF ?\n\n« ${row.designation || "Ligne sans désignation"} »\n\nCette ligne a été ajoutée manuellement : elle sera supprimée du DPGF.`)) removeManual(row.id); }}><Trash2 size={15} /></button>}</div></td>
         </tr>)}
         {editable && <tr className="devis-add-row"><td colSpan={colSpan}><button type="button" className="devis-add" data-devis-add onClick={() => addManual(lotId)}><Plus size={14} /> Ajouter un élément</button>
           <button type="button" className="devis-add" data-devis-add-library aria-expanded={libraryOpen} onClick={() => setLibraryOpen(!libraryOpen)}><Plus size={14} /> Ajouter depuis la bibliothèque</button>

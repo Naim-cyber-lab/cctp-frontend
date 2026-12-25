@@ -4,7 +4,7 @@ const CLOSED = new Set(["CLOSED", "AWARDED", "CANCELLED", "ARCHIVED"]);
 const clamp = (value) => Math.max(0, Math.min(100, Math.round(value || 0)));
 const plural = (count, one, many) => (count > 1 ? many : one);
 
-export function summarizeProject({ project, progress = 0, estimate = null, consultations = [], documents = [], feasibility = null }) {
+export function summarizeProject({ project, progress = 0, estimate = null, consultations = [], documents = [], feasibility = null, planning = null }) {
   const cctpTotal = project.selected?.length || 0;
   const cctpReady = Math.min(cctpTotal, Math.round(cctpTotal * clamp(progress) / 100));
   const estimateTotal = estimate?.total || 0;
@@ -35,15 +35,60 @@ export function summarizeProject({ project, progress = 0, estimate = null, consu
     estimate: estimateTotal === 0 && consultationTotal === 0 && cctpTotal > 0 && missingLots === 0 ? { label: "Préparer le DPGF", detail: "CCTP prêt" } : missingLines > 0 && estimateDone === 0 && missingLots === 0 ? { label: "Préparer le DPGF", detail: `${missingLines} ligne${plural(missingLines, "", "s")} à chiffrer` } : missingLines > 0 ? { label: "Compléter le DPGF", detail: `${missingLines} ligne${plural(missingLines, "", "s")} sans quantité` } : null,
     consultation: toReview > 0 ? { label: "Analyser les offres", detail: `${toReview} offre${plural(toReview, "", "s")} reçue${plural(toReview, "", "s")}` } : null,
   };
+  const feasibilityPart = feasibilityLine(feasibility), planningPart = planningLine(planning);
+  const consultationPct = consultationMilestone(consultations);
+  const planningPct = planningPart.total ? planningPart.planned / planningPart.total * 100 : 0;
+  const parts = [
+    { key: "feasibility", label: "Faisabilité", weight: 15, pct: feasibilityPart.pct || 0 },
+    { key: "cctp", label: "CCTP", weight: 35, pct: cctpTotal ? cctpReady / cctpTotal * 100 : 0 },
+    { key: "estimate", label: "DPGF", weight: 25, pct: estimateTotal ? estimateDone / estimateTotal * 100 : 0 },
+    { key: "planning", label: "Planning", weight: 15, pct: planningPct },
+    { key: "consultation", label: "Consultation", weight: 10, pct: consultationPct },
+  ];
   return {
     next, bricks,
+    preparation: preparationScore(parts),
     cctp: { ready: cctpReady, total: cctpTotal, pct: cctpTotal ? cctpReady / cctpTotal * 100 : 0 },
     estimate: { done: estimateDone, total: estimateTotal, pct: estimateTotal ? estimateDone / estimateTotal * 100 : 0, documentImported: estimate?.documentImported || 0 },
     consultations: { open: open.length, received, toReview, total: consultations.length },
     documents: documents.length,
     feasibility: feasibilityLine(feasibility),
+    planning: planningLine(planning),
     points, attention: points.reduce((sum, point) => sum + point.count, 0),
   };
+}
+
+/** Jalon de la consultation la plus avancée du projet : 0 aucune · 25 préparée · 50 dossier prêt · 65 envoyée · 80 offres reçues · 90 en analyse · 100 clôturée/attribuée. Annulée = ignorée. */
+const MILESTONE = { DRAFT: 25, READY: 50, PUBLISHED: 65, IN_PROGRESS: 65, ANALYSIS: 90, CLOSED: 100, AWARDED: 100 };
+export function consultationMilestone(consultations = []) {
+  return consultations.filter((item) => item.status !== "CANCELLED").reduce((best, item) => {
+    let value = MILESTONE[item.status] ?? 0;
+    if ((item.submitted || 0) > 0 && value >= 65 && value < 80) value = 80; // des offres sont reçues
+    return Math.max(best, value);
+  }, 0);
+}
+
+/** « Préparation du projet » : chaque module a son score 0–100, puis moyenne pondérée (Faisabilité 15 · CCTP 35 · DPGF 25 · Planning 15 · Consultation 10).
+ *  Un module marqué non applicable (`applicable: false`) sort du calcul et les poids restants sont renormalisés ; un module non commencé vaut 0.
+ *  Les « points à traiter » ne changent jamais le score. */
+export function preparationScore(parts) {
+  const used = parts.filter((part) => part.applicable !== false);
+  const totalWeight = used.reduce((sum, part) => sum + part.weight, 0) || 1;
+  const pct = Math.round(used.reduce((sum, part) => sum + clamp(part.pct) * part.weight, 0) / totalWeight);
+  return { pct, parts: parts.map((part) => ({ ...part, pct: clamp(part.pct), share: part.applicable === false ? 0 : Math.round(part.weight / totalWeight * 100) })) };
+}
+
+/** Ligne « Planning » d'un projet : état du planning (non commencé, activités à compléter, prérequis à confirmer, prêt), déterministe. */
+export function planningLine(planning) {
+  if (!planning) return { loaded: false, exists: false, label: "…" };
+  if (!planning.exists) return { loaded: true, exists: false, label: "Non commencé", action: "Créer le planning" };
+  const tasks = (planning.rows || []).filter((row) => row.row_type === "TASK");
+  if (!tasks.length) return { loaded: true, exists: true, label: "Non commencé", action: "Compléter le planning" };
+  const planned = tasks.filter((row) => row.start || row.finish || Number(row.duration_team_days) > 0).length;
+  const toConfirm = (planning.holdpoints || []).filter((item) => item.status !== "RESOLVED").length;
+  const label = planned < tasks.length ? `${planned} / ${tasks.length} activité${tasks.length > 1 ? "s" : ""} planifiée${tasks.length > 1 ? "s" : ""}` : toConfirm > 0 ? `${toConfirm} prérequis à confirmer` : "Prêt";
+  const action = planned < tasks.length ? "Compléter le planning" : toConfirm > 0 ? "Confirmer les prérequis" : "";
+  return { loaded: true, exists: true, label, planned, total: tasks.length, toConfirm, action };
 }
 
 /** Ligne « Faisabilité » d'un projet : état de l'étude (ou invitation à la créer), données à confirmer, conflits. */

@@ -94,3 +94,6 @@
 .dp-file-row{cursor:pointer}.dp-add-files{cursor:pointer;display:inline-flex;width:fit-content;padding:7px 14px;border:1px dashed #9db4a7;border-radius:8px;color:#17372e;background:#f7faf8}
 .dp-useful{display:grid;gap:9px;padding:18px 20px}.dp-useful>b{font:700 14px Manrope;color:#17372e}.dp-useful ul{margin:0;gap:7px}.dp-useful li{padding:7px 9px;border-radius:8px;background:#f6f8f6;color:#30463d}.dp-more{width:fit-content;display:inline-flex;align-items:center;gap:8px;border:1px solid #bfd0c6;background:#edf5f0;color:#285f4c;border-radius:999px;padding:7px 11px;font-size:11px;font-weight:800}.dp-more svg{transition:transform .15s}.dp-more[aria-expanded="true"] svg{transform:rotate(90deg)}.dp-useful>[data-dp-optional]{display:block;padding-top:9px;border-top:1px solid #e5eae7;color:#738078;line-height:1.45}
 .ai-workbench:not(.is-retouch) .ai-workbench-composer{margin-top:28px}.ai-workbench:not(.is-retouch){justify-content:flex-start}.assistant-tools{margin-top:4px}
+
+/* 1075 : lignes du bandeau du questionnaire Plâtrerie alignées sur les encadrés voisins */
+.pl-questionnaire .pl-demo-works,.pl-questionnaire .pl-demo-summary{margin:8px 0;padding:8px 14px;border:1px solid #dce3de;border-radius:12px;background:#f7faf8;font-size:14px;overflow-wrap:anywhere}

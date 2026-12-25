@@ -1,4 +1,4 @@
-const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:8001/api';
+const API_URL = import.meta.env.VITE_API_URL || (import.meta.env.DEV ? 'http://localhost:8001/api' : '/api');
 
 // Desktop build only (Tauri or Electron): the app talks to a remotely-hosted API from
 // its own origin (a custom webview scheme, or file:// for Electron), where the httpOnly
@@ -38,6 +38,7 @@ export async function getDevisSummary(cctpId){return apiFetch(`/cctps/${cctpId}/
 export async function saveDpgf(cctpId,payload){return apiFetch(`/cctps/${cctpId}/dpgf`,{method:'PUT',body:JSON.stringify(payload)})}
 export async function findSimilarPassages(cctpId,payload){return apiFetch(`/cctps/${cctpId}/similar-passages`,{method:'POST',body:JSON.stringify(payload)})}
 export async function getRuleHistory(questionId){return apiFetch(`/account/rule-overrides/history?question_id=${encodeURIComponent(questionId)}`)}
+export async function getQuestionUsage(){return apiFetch('/personalization/question-usage')}
 export async function getRuleDefault(payload){return apiFetch('/account/rule-overrides/default',{method:'POST',body:JSON.stringify(payload)})}
 export async function downloadDevis(cctpId,name='Devis',canonical=false){const response=await fetch(`${API_URL}/cctps/${cctpId}/dpgf/devis/export.xlsx${canonical?'?canonical=true':''}`,{credentials:'include',headers:authHeaders()});if(!response.ok)throw new Error('Impossible de générer le devis');const blob=await response.blob();const url=URL.createObjectURL(blob);const link=document.createElement('a');link.href=url;link.download=`${name}${canonical?' - DCE':''}.xlsx`;document.body.appendChild(link);link.click();link.remove();URL.revokeObjectURL(url)}
 export async function getPushKey(){return apiFetch('/push/key')}
@@ -122,15 +123,17 @@ export async function deleteOrganizationTask(id){return apiFetch(`/organization/
 export async function listOrganizationTaskColumns(){return apiFetch('/organization/tasks/columns')}
 export async function createOrganizationTaskColumn(name){return apiFetch('/organization/tasks/columns',{method:'POST',body:JSON.stringify({name})})}
 export async function renameOrganizationTaskColumn(id,name){return apiFetch(`/organization/tasks/columns/${id}`,{method:'PATCH',body:JSON.stringify({name})})}
+export async function reorderOrganizationTaskColumns(order){return apiFetch('/organization/tasks/columns/order',{method:'PUT',body:JSON.stringify({order})})}
 export async function deleteOrganizationTaskColumn(id,moveTo){return apiFetch(`/organization/tasks/columns/${id}?move_to=${encodeURIComponent(moveTo)}`,{method:'DELETE'})}
 export async function listTeamClauses(archived=false){return apiFetch(`/organization/clauses${archived?'?archived=true':''}`)}
 export async function getQuestionnaireCatalog(){return apiFetch('/catalog/questionnaires/platrerie-06')}
 export async function getDpgfStructure(q=''){return apiFetch(`/economics/dpgf-structure?q=${encodeURIComponent(q)}`)}
 export async function setPlanningDurationReference(payload){return apiFetch('/planning-v1/duration-references',{method:'PUT',body:JSON.stringify(payload)})}
 export async function deletePlanningDurationReference(canonicalId){return apiFetch(`/planning-v1/duration-references/${encodeURIComponent(canonicalId)}`,{method:'DELETE'})}
-export async function getWritingBlocks({q='',section='',origin='',activation=''}={}){const query=[q?`q=${encodeURIComponent(q)}`:'',section?`section=${encodeURIComponent(section)}`:'',origin?`origin=${encodeURIComponent(origin)}`:'',activation?`activation=${encodeURIComponent(activation)}`:''].filter(Boolean).join('&');return apiFetch(`/writing-blocks${query?`?${query}`:''}`)}
-export async function saveWritingBlockOverride(id,text,mode='REPLACE'){return apiFetch(`/writing-blocks/${encodeURIComponent(id)}/override`,{method:'PUT',body:JSON.stringify({text,mode})})}
+export async function getWritingBlocks({q='',section='',origin='',activation='',document=''}={}){const query=[document&&document!=='cctp'?`document=${encodeURIComponent(document)}`:'',q?`q=${encodeURIComponent(q)}`:'',section?`section=${encodeURIComponent(section)}`:'',origin?`origin=${encodeURIComponent(origin)}`:'',activation?`activation=${encodeURIComponent(activation)}`:''].filter(Boolean).join('&');return apiFetch(`/writing-blocks${query?`?${query}`:''}`)}
+export async function saveWritingBlockOverride(id,text,mode='REPLACE',condition=null,scope=null){return apiFetch(`/writing-blocks/${encodeURIComponent(id)}/override`,{method:'PUT',body:JSON.stringify({text,mode,condition,scope})})}
 export async function publishWritingBlockOverride(id){return apiFetch(`/writing-blocks/${encodeURIComponent(id)}/override/publish`,{method:'POST',body:JSON.stringify({})})}
+export async function setProjectWritingBlock(projectId,id,mode,text=''){return apiFetch(`/cctps/${encodeURIComponent(projectId)}/writing-blocks/${encodeURIComponent(id)}/override`,{method:'PUT',body:JSON.stringify({mode,text})})}
 export async function restoreWritingBlock(id){return apiFetch(`/writing-blocks/${encodeURIComponent(id)}/override`,{method:'DELETE'})}
 export async function setDpgfRuleOverride(cctpId,ruleKey,skip){return apiFetch(`/cctps/${cctpId}/dpgf/devis/rule-overrides`,{method:'POST',body:JSON.stringify({rule_key:ruleKey,skip})})}
 export async function getDpgfCatalog(){return apiFetch('/dpgf-catalog')}
@@ -181,8 +184,8 @@ export async function listNotifications(){return apiFetch('/notifications')}
 export async function markNotificationsRead(ids){return apiFetch('/notifications/read',{method:'POST',body:JSON.stringify({ids:ids||null})})}
 export async function listSnapshots(cctpId){return apiFetch(`/cctps/${cctpId}/snapshots`)}
 export async function createSnapshot(cctpId,name){return apiFetch(`/cctps/${cctpId}/snapshots`,{method:'POST',body:JSON.stringify({name})})}
-export async function compareSnapshot(cctpId,snapshotId){return apiFetch(`/cctps/${cctpId}/snapshots/${snapshotId}/compare`)}
-export async function restoreSnapshot(cctpId,snapshotId){return apiFetch(`/cctps/${cctpId}/snapshots/${snapshotId}/restore`,{method:'POST'})}
+export async function compareSnapshot(cctpId,snapshotId,against){return apiFetch(`/cctps/${cctpId}/snapshots/${snapshotId}/compare${against?`?against=${against}`:''}`)}
+export async function restoreSnapshot(cctpId,snapshotId,lot){return apiFetch(`/cctps/${cctpId}/snapshots/${snapshotId}/restore${lot?`?lot=${encodeURIComponent(lot)}`:''}`,{method:'POST'})}
 export async function deleteSnapshot(cctpId,snapshotId){return apiFetch(`/cctps/${cctpId}/snapshots/${snapshotId}`,{method:'DELETE'})}
 export async function listCctpChat(cctpId){return apiFetch(`/cctps/${cctpId}/chat`)}
 export async function sendCctpChat(cctpId,body,replyToId=null,quote=null){return apiFetch(`/cctps/${cctpId}/chat`,{method:'POST',body:JSON.stringify({body,replyToId,quote})})}
@@ -195,6 +198,13 @@ export async function editCctpChat(cctpId,messageId,body){return apiFetch(`/cctp
 export async function deleteCctpChat(cctpId,messageId){return apiFetch(`/cctps/${cctpId}/chat/messages/${messageId}`,{method:'DELETE'})}
 export async function reactCctpChat(cctpId,messageId,emoji){return apiFetch(`/cctps/${cctpId}/chat/messages/${messageId}/reactions`,{method:'POST',body:JSON.stringify({emoji})})}
 export async function listDiscussionProjects(q=''){return apiFetch(`/discussions/projects${q?`?q=${encodeURIComponent(q)}`:''}`)}
+export async function listThreads(cctpId,{module='',status='',mine=false}={}){const q=new URLSearchParams();if(module)q.set('module',module);if(status)q.set('status',status);if(mine)q.set('mine','true');const s=q.toString();return apiFetch(`/cctps/${cctpId}/threads${s?`?${s}`:''}`)}
+export async function threadSummary(cctpId){return apiFetch(`/cctps/${cctpId}/threads/summary`)}
+export async function openThread(cctpId,payload){return apiFetch(`/cctps/${cctpId}/threads`,{method:'POST',body:JSON.stringify(payload)})}
+export async function readThread(cctpId,threadId){return apiFetch(`/cctps/${cctpId}/threads/${threadId}`)}
+export async function replyThread(cctpId,threadId,body){return apiFetch(`/cctps/${cctpId}/threads/${threadId}/messages`,{method:'POST',body:JSON.stringify({body})})}
+export async function setThreadStatus(cctpId,threadId,action){return apiFetch(`/cctps/${cctpId}/threads/${threadId}/${action}`,{method:'POST',body:'{}'})}
+export async function markThreadRead(cctpId,threadId){return apiFetch(`/cctps/${cctpId}/threads/${threadId}/read`,{method:'POST',body:'{}'})}
 export async function listComments(cctpId){return apiFetch(`/cctps/${cctpId}/comments`)}
 export async function createComment(cctpId,payload){return apiFetch(`/cctps/${cctpId}/comments`,{method:'POST',body:JSON.stringify(payload)})}
 export async function updateComment(cctpId,commentId,changes){return apiFetch(`/cctps/${cctpId}/comments/${commentId}`,{method:'PATCH',body:JSON.stringify(changes)})}
@@ -409,7 +419,8 @@ export const listSharedStandards = (params = {}) => apiFetch(`/economics/standar
 export const getEconomicsLibrary = (params = {}) => apiFetch(`/economics/library?${new URLSearchParams(params)}`);
 export const listEconomySheets = (params = {}) => apiFetch(`/economics/sheets?${new URLSearchParams(params)}`);
 export const associateAttachment = (cctpId, attachmentId, module, lot = null) => apiFetch(`/cctps/${cctpId}/attachments/${attachmentId}/associations`, { method: 'POST', body: JSON.stringify({ module, lot }) });
-export const getPlanningProjection = (cctpId) => apiFetch(`/cctps/${cctpId}/planning/dpgf-projection`);
+export const deletePlanningTask = (cctpId, taskId) => apiFetch(`/cctps/${cctpId}/planning/tasks/${encodeURIComponent(taskId)}`, { method: "DELETE" });
+export const getPlanningProjection =(cctpId) => apiFetch(`/cctps/${cctpId}/planning/dpgf-projection`);
 export async function downloadCanonicalNotice(id, format, name = 'notice-de-faisabilite') { const response = await fetch(`${API_URL}/cctps/${id}/feasibility/canonical/notice.${format}`, { credentials: 'include', headers: authHeaders() }); if (!response.ok) throw new Error('Impossible de générer le document'); const blob = await response.blob(); const url = URL.createObjectURL(blob); const link = document.createElement('a'); link.href = url; link.download = `${name}.${format}`; document.body.appendChild(link); link.click(); link.remove(); URL.revokeObjectURL(url); }
 export const dissociateAttachment = (cctpId, attachmentId, module, lot = null) => apiFetch(`/cctps/${cctpId}/attachments/${attachmentId}/associations?module=${encodeURIComponent(module)}${lot ? `&lot=${encodeURIComponent(lot)}` : ''}`, { method: 'DELETE' });
 
@@ -430,3 +441,4 @@ export const dismissDpgfRuleCandidate = (id) => apiFetch(`/dpgf-rule-candidates/
 
 export const freezeDevis = (cctpId, reason = '') => apiFetch(`/cctps/${cctpId}/dpgf/devis/freeze`, { method: 'POST', body: JSON.stringify({ reason }) });
 export const unfreezeDevis = (cctpId, reason = '') => apiFetch(`/cctps/${cctpId}/dpgf/devis/unfreeze`, { method: 'POST', body: JSON.stringify({ reason }) });
+export async function getCountryContext(){return apiFetch('/organization/country')}

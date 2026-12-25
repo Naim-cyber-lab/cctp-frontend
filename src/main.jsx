@@ -2,6 +2,17 @@ import { PageErrorBoundary } from './components/PageErrorBoundary';
 import { VoiceProvider } from './hooks/VoiceContext';
 import './page-recovery.css';
 import ReactDOM from 'react-dom/client';
+import { installMenuBehavior } from './menuBehavior';
+installMenuBehavior();
+// Nouvelle version du site publiée pendant qu'un onglet reste ouvert : les anciens fichiers n'existent plus.
+// On recharge la page une seule fois (garde 1 min) pour récupérer la version à jour.
+window.addEventListener('vite:preloadError', (event) => {
+  event.preventDefault();
+  const last = Number(sessionStorage.getItem('calepin-reload-at') || 0);
+  if (Date.now() - last < 60000) return;
+  sessionStorage.setItem('calepin-reload-at', String(Date.now()));
+  window.location.reload();
+});
 import { App } from './App';
 import { AuthProvider } from './auth/AuthContext';
 import './styles.css';
@@ -62,6 +73,8 @@ import './chapter-start.css';
 import './collaboration.css';
 import './project-centric.css';
 import './site-assistant.css';
+import './premium.css';
+import './mobile.css';
 
 // StrictMode remonte volontairement tous les composants deux fois en développement.
 // Sur de gros CCTP cela doublait les appels API, les scans orthographiques et le rendu.

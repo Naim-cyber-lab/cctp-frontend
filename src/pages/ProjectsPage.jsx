@@ -18,6 +18,7 @@ import {
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { ShareCctpModal } from "../components/ShareCctpModal";
+import { ReferenceCctpLibrary } from "../components/ReferenceCctpLibrary";
 import { ProjectMembers } from "../components/ProjectMembers";
 import { chapters as lotCatalog } from "../data/chapters";
 import { useWorkspaces } from "../hooks/useWorkspaces";
@@ -50,11 +51,30 @@ const ago = (value) => {
 /** Nom des lots d'un CCTP (recherche par lot) : catalogue + intitulé personnalisé quand les chapitres sont chargés. */
 const lotNames = (project) => (project.selected || []).map((id) => `${lotCatalog.find((item) => item.id === id)?.title || ""} ${project.sections?.[id]?.customTitle || ""}`).join(" ");
 
+/** 1050 — accueil sans projet : deux actions claires ; la reprise du style des anciens CCTP est une simple suggestion, jamais proposée aux collaborateurs invités. */
+function FirstSteps({ onNew, onDemo }) {
+  const { isAgency, isAdmin, canWrite, loading } = useWorkspaces();
+  const [busy, setBusy] = useState(false), [error, setError] = useState(""), [models, setModels] = useState(false);
+  const demo = async () => {
+    setBusy(true); setError("");
+    try { await onDemo(); } catch (reason) { setError(reason?.detail?.message || reason?.message || "Le projet de démonstration n’a pas pu être ouvert."); setBusy(false); }
+  };
+  return <>
+    <div className="first-steps">
+      {canWrite && <button className="primary" data-first-project disabled={busy} onClick={onNew}><Plus size={17} /> Créer mon premier projet</button>}
+      {onDemo && canWrite && <button type="button" className="secondary" data-first-demo disabled={busy} onClick={demo}>{busy ? "Ouverture…" : "Découvrir un projet de démonstration"}</button>}</div>
+    {error && <p className="err" role="alert">{error}</p>}
+    {onDemo && !loading && (!isAgency || isAdmin) && <p className="first-suggestion">Facultatif : <button type="button" className="link-button" data-first-models onClick={() => setModels(true)}>ajouter vos anciens CCTP comme modèles</button> pour que Calepin reprenne votre présentation et votre style.</p>}
+    {models && <ReferenceCctpLibrary onClose={() => setModels(false)} />}
+  </>;
+}
+
 export function ProjectsPage({
   projects,
   getProgress,
   portfolio = false,
   onNew,
+  onDemo,
   onOpen,
   onDelete,
   onArchive,
@@ -437,11 +457,7 @@ export function ProjectsPage({
                   ? "Les documents archivés apparaîtront ici et pourront être restaurés."
                   : "Donnez-lui un titre, définissez ses lots puis avancez du CCTP jusqu’à la consultation."}
               </p>
-              {!showArchived && (
-                <button className="primary" onClick={onNew}>
-                  <Plus size={17} /> Créer un projet
-                </button>
-              )}
+              {!showArchived && <FirstSteps onNew={onNew} onDemo={projects.length === 0 ? onDemo : null} />}
             </>
           )}
         </section>
@@ -482,6 +498,7 @@ export function ProjectsPage({
                     <span>
                       <FileText size={20} />
                     </span>
+                    {String(project.demoSeedKey || "").includes("_V3_") && <em className="project-new-badge" data-demo-badge>Démo</em>}
                     {project.isNew && <em className="project-new-badge" data-new-badge>Nouveau</em>}
                     <i
                       data-review-badge={project.reviewStatus || "brouillon"}
@@ -508,16 +525,18 @@ export function ProjectsPage({
                   </small>
                   {project.shared && <ProjectMembers project={project}/>}
                   {portfolio ? (() => {
-                    const pulse = summarizeProject({ project, progress, estimate: facts[project.id]?.estimate, consultations: facts[project.id]?.consultations || [], feasibility: facts[project.id]?.feasibility });
+                    const pulse = summarizeProject({ project, progress, estimate: facts[project.id]?.estimate, consultations: facts[project.id]?.consultations || [], feasibility: facts[project.id]?.feasibility, planning: facts[project.id]?.planning });
                     const loaded = Boolean(facts[project.id]) || project.archived;
                     return <ul className="project-bricks" data-project-bricks>
                       <li data-brick="feasibility"><b>Faisabilité</b><span>{loaded ? pulse.feasibility.label : "…"}</span></li>
                       <li data-brick="cctp"><b>CCTP</b><span>{pulse.cctp.ready} / {pulse.cctp.total} lot{pulse.cctp.total > 1 ? "s" : ""} prêt{pulse.cctp.ready > 1 ? "s" : ""}</span></li>
                       <li data-brick="estimate"><b>DPGF</b><span>{loaded ? (pulse.estimate.total ? `${pulse.estimate.documentImported ? `${pulse.estimate.documentImported} poste${pulse.estimate.documentImported > 1 ? "s" : ""} importé${pulse.estimate.documentImported > 1 ? "s" : ""} · ` : ""}${pulse.estimate.done} / ${pulse.estimate.total} chiffré${pulse.estimate.total > 1 ? "s" : ""}` : "Pas encore chiffrée") : "…"}</span></li>
+                      <li data-brick="planning"><b>Planning</b><span>{loaded ? pulse.planning.label : "…"}</span></li>
                       <li data-brick="consultation"><b>Consultation</b><span>{loaded ? (pulse.consultations.total ? `${pulse.consultations.open} ouverte${pulse.consultations.open > 1 ? "s" : ""} · ${pulse.consultations.received} offre${pulse.consultations.received > 1 ? "s" : ""} reçue${pulse.consultations.received > 1 ? "s" : ""}` : "Aucune consultation") : "…"}</span></li>
                       {loaded && pulse.attention > 0 && <li className="attention" data-brick-attention><b>{pulse.attention} point{pulse.attention > 1 ? "s" : ""} à traiter</b></li>}
                       {loaded && <li className="next" data-brick-next><b>Prochaine action</b><span>{pulse.next.label}</span></li>}
-                      <li className="project-bricks-progress"><div className="project-progress"><i><span style={{ width: `${progress}%` }} /></i><b>{progress}%</b></div></li>
+                      <li className="project-bricks-progress" data-project-preparation={loaded ? pulse.preparation.pct : ""}><details className="project-prep"><summary title="Préparation du projet : calculée à partir de l’état de chaque module"><span className="project-prep-label">Préparation du projet</span><div className="project-progress"><i><span style={{ width: `${loaded ? pulse.preparation.pct : progress}%` }} /></i><b>{loaded ? pulse.preparation.pct : progress}%</b></div></summary>
+                        {loaded && <ul className="project-prep-detail" data-project-preparation-detail>{pulse.preparation.parts.map((part) => <li key={part.key}><span>{part.label}</span><b>{part.pct} %</b><small>poids {part.share} %</small></li>)}<li className="muted"><small>Calcul basé sur l’état des modules du projet. Les points à traiter ne modifient pas ce pourcentage.</small></li></ul>}</details></li>
                     </ul>;
                   })() : <>
                   <p data-project-lots>

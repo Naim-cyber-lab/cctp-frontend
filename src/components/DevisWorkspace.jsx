@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { CompletionFilter } from "./CompletionFilter";
 import { freezeDevis, getDevisRegeneratePreview, previewDevisPrices, unfreezeDevis } from "../api/client";
 import { CheckCircle2, CircleAlert, Download, FileSpreadsheet, PenLine, Sparkles } from "lucide-react";
 import { LotTable, money } from "./DevisPlatrerie";
@@ -147,16 +148,19 @@ export function DevisByLot({ devis, lots: cctpLots, editable, onOpenWork, active
           {editable && <button type="button" className="devis-btn" data-devis-open-questionnaire onClick={() => onOpenWork?.({})}>Ouvrir le questionnaire Plâtrerie</button>}</div>
       </div>}
       {engineLot && figures.engine > 0 && <div className="devis-toolbar">
+        <CompletionFilter prefix="dpgf" allLabel="Toutes les lignes" count={figures.todo} value={filter} onChange={setFilter} data-dpgf-completeness={figures.todo > 0 ? "INCOMPLETE" : "COMPLETE"} />
         <span data-devis-engine-count>{figures.engine} élément{figures.engine > 1 ? "s" : ""} du DPGF généré{figures.engine > 1 ? "s" : ""} depuis votre questionnaire</span>
-        <div className="pln-segmented" role="tablist" aria-label="Filtre des lignes" data-dpgf-filters data-dpgf-completeness={figures.todo > 0 ? "INCOMPLETE" : "COMPLETE"}>
-          <button type="button" role="tab" className={filter === "all" ? "on" : ""} data-dpgf-filter="all" aria-selected={filter === "all"} onClick={() => setFilter("all")}>Toutes les lignes</button>
-          <button type="button" role="tab" className={filter === "todo" ? "on" : ""} data-dpgf-filter="todo" aria-selected={filter === "todo"} aria-label={`À compléter, ${figures.todo} élément${figures.todo > 1 ? "s" : ""}`} onClick={() => setFilter("todo")}>À compléter <span className={`pln-count ${figures.todo === 0 ? "zero" : ""}`} data-dpgf-todo-count>{figures.todo}</span></button></div>
         {figures.todo === 0 && <span className="ready" data-dpgf-complete><CheckCircle2 size={14} /> DPGF complète</span>}
         {editable && <ValidatePrices devis={devis} />}
         <small className="devis-indicators" data-dpgf-indicators>{(() => { const lines = devis.data.lines; const priced = lines.filter((l) => l.unitPrice !== null && l.unitPrice !== undefined).length; const suggested = lines.filter((l) => (l.unitPrice === null || l.unitPrice === undefined) && l.priceProposal?.kind === "PROPOSAL").length;
           return `${priced}/${lines.length} lignes avec PU retenu · ${suggested} avec suggestion · ${lines.length - priced - suggested} sans comparable`; })()}</small>
       </div>}
-      {engineLot && (devis.data.archivedLines || []).length > 0 && <p className="devis-archived" data-devis-archived>{devis.data.archivedLines.length} élément{devis.data.archivedLines.length > 1 ? "s" : ""} retiré{devis.data.archivedLines.length > 1 ? "s" : ""} du CCTP ne compte{devis.data.archivedLines.length > 1 ? "nt" : ""} plus dans le chiffrage : {devis.data.archivedLines.length > 1 ? "leurs saisies sont" : "sa saisie est"} conservée{devis.data.archivedLines.length > 1 ? "s" : ""} au cas où {devis.data.archivedLines.length > 1 ? "elles reviendraient" : "elle reviendrait"}.</p>}
+      {engineLot && (devis.data.archivedLines || []).length > 0 && <p className="devis-archived" data-devis-archived>{devis.data.archivedLines.length} prestation{devis.data.archivedLines.length > 1 ? "s" : ""} issue{devis.data.archivedLines.length > 1 ? "s" : ""} du CCTP n’{devis.data.archivedLines.length > 1 ? "sont" : "est"} plus applicable{devis.data.archivedLines.length > 1 ? "s" : ""} et {devis.data.archivedLines.length > 1 ? "ont" : "a"} été retirée{devis.data.archivedLines.length > 1 ? "s" : ""} automatiquement du chiffrage. Les valeurs précédemment saisies sont conservées si {devis.data.archivedLines.length > 1 ? "elles redeviennent" : "elle redevient"} applicable{devis.data.archivedLines.length > 1 ? "s" : ""}.</p>}
+      {engineLot && (devis.data.excludedLines || []).length > 0 && <details className="devis-archived" data-devis-excluded open={(devis.data.excludedLines || []).length <= 3}>
+        <summary><b>{devis.data.excludedLines.length} ligne{devis.data.excludedLines.length > 1 ? "s ont" : " a"} été retirée{devis.data.excludedLines.length > 1 ? "s" : ""} manuellement du DPGF.</b> Elle{devis.data.excludedLines.length > 1 ? "s ne comptent" : " ne compte"} plus dans le chiffrage. Voir / restaurer</summary>
+        {devis.data.excludedLines.map((line) => <div key={line.stableKey} data-devis-excluded-line={line.stableKey} style={{ display: "flex", gap: 12, alignItems: "center", padding: "6px 0" }}>
+          <span><b>{line.designation}</b><br /><small className="muted">Retirée manuellement{line.at ? ` le ${new Date(line.at).toLocaleDateString("fr-FR", { day: "numeric", month: "long", year: "numeric" })}` : ""}</small></span>
+          {editable && <button type="button" data-devis-restore={line.stableKey} onClick={() => devis.setExcluded(line.stableKey, false)}>Restaurer dans le DPGF</button>}</div>)}</details>}
       {filter === "todo" && figures.todo === 0 && <p className="pln-todo-empty" role="status" data-dpgf-todo-empty>Aucun élément à compléter. <button type="button" className="link-button" data-dpgf-todo-all onClick={() => setFilter("all")}>Voir toutes les lignes</button></p>}
       <LotTable devis={devis} lotId={lotId} engine={engineLot && figures.engine > 0} editable={editable} onOpenWork={onOpenWork} filter={filter} />
     </section>

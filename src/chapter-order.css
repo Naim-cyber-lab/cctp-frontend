@@ -69,3 +69,8 @@
 .draft-row > .row-quick-edit.row-delete:hover{background:#fff0ed;color:#a4473c}
 .draft-row-open{padding-right:88px}
 @media(max-width:650px){.draft-row > .row-quick-edit.row-delete{right:36px}.draft-row-open{padding-right:80px}}
+
+/* Menu « … » du lot : dans la ligne, à gauche du crayon, centré verticalement (ticket 989). */
+.draft-row > .row-more{position:absolute;right:44px;top:50%;transform:translateY(-50%);width:30px;height:30px;display:flex;align-items:center;justify-content:center}
+.draft-row > .row-more > .row-quick-edit{position:static;width:30px;height:30px;display:inline-flex;align-items:center;justify-content:center}
+@media(max-width:650px){.draft-row > .row-more{right:36px}}

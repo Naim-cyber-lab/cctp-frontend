@@ -1,0 +1,6 @@
+.ef-review-warning{color:#965411}
+.ef-impacts summary{cursor:pointer;font-weight:600}
+
+.ef-work-group{list-style:none;min-width:0}
+.ef-work-group>details>summary{cursor:pointer;padding:12px 14px;background:#edf4ef;color:#194639;font-weight:650;border-radius:10px;margin-bottom:8px}
+.ef-wic-items li{flex-wrap:wrap}

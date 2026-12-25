@@ -30,3 +30,8 @@
 .ai-workbench.is-retouch .ai-workbench-composer{position:sticky;bottom:0;z-index:3;background:#fff}
 
 .chapter-format-toolbar .toolbar-more-menu>button.toolbar-justify.active,.rich-toolbar .toolbar-more-menu>button.toolbar-justify.active{background:#e8f4ec;color:#256b45;border-color:#a9c9b6}
+
+/* TICcMEzu : le menu « Plus » reste dans la fenêtre et ne tronque plus ses libellés */
+.chapter-format-toolbar .toolbar-more-menu, .rich-toolbar .toolbar-more-menu, .toolbar-more-menu { width: min(320px, calc(100vw - 24px)); max-width: calc(100vw - 24px); box-sizing: border-box; right: 0; left: auto; max-height: calc(100vh - 120px); overflow-y: auto; overflow-x: hidden; }
+.chapter-format-toolbar .toolbar-more-menu>button, .rich-toolbar .toolbar-more-menu>button { flex-wrap: wrap; white-space: normal; overflow-wrap: anywhere; align-items: flex-start; }
+.chapter-format-toolbar .toolbar-more-menu>button::after, .rich-toolbar .toolbar-more-menu>button::after { flex: 1 0 100%; white-space: normal; color: #5b6862; font-size: 11px; line-height: 1.35; }

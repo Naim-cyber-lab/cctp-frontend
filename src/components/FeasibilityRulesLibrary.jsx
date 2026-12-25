@@ -1,3 +1,6 @@
+import { RuleCard } from "./RuleCard";
+import { StandardEmptyState } from "./StandardEmptyState";
+import { FloatingMenuList } from "./FloatingMenuList";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { apiFetch } from "../api/client";
 import "../feasibility-rules.css";
@@ -45,6 +48,12 @@ export function FeasibilityRulesLibrary({ canPublish = false, agencyName = "" })
   const [error, setError] = useState("");
   const load = useCallback(async () => { try { setData(await apiFetch("/feasibility-rules")); } catch (e) { setError(errorText(e)); } }, []);
   useEffect(() => { load(); }, [load]);
+  // FEAS-CADRAGE-005/006 : « Ajouter une règle sur ce champ » depuis le cadrage ouvre l'éditeur de la Bibliothèque, condition préremplie (mêmes objets, aucun second moteur)
+  useEffect(() => {
+    if (!data) return;
+    let preset = null; try { preset = JSON.parse(sessionStorage.getItem("calepin.feasRulePreset") || "null"); sessionStorage.removeItem("calepin.feasRulePreset"); } catch { preset = null; }
+    if (preset?.field) edit({ ...emptyRule(), name: `Nouvelle règle : ${preset.label}`, conditions: { operator: "AND", children: [{ field: preset.field, operator: "EQ", value: preset.code ? [preset.code] : [] }] } });
+  }, [Boolean(data)]); // eslint-disable-line react-hooks/exhaustive-deps
   const standardById = useMemo(() => Object.fromEntries((data?.standard || []).map((s) => [s.rule_id, s])), [data]);
   if (!data) return <section className="price-library" data-feasibility-rules>{error ? <div className="err" role="alert">{error}</div> : <p>Chargement…</p>}</section>;
   const fields = Object.fromEntries(data.vocabulary.fields.map((f) => [f.key, f]));
@@ -113,10 +122,14 @@ export function FeasibilityRulesLibrary({ canPublish = false, agencyName = "" })
     {!draft && <button type="button" className="primary" data-feasibility-rule-new onClick={() => edit(emptyRule())}>Nouvelle règle d’agence</button>}
 
     <h3>Règles de votre agence</h3>
-    {data.agency.length === 0 ? <p className="muted" data-feasibility-agency-empty>Aucune règle d’agence : le Standard Calepin s’applique.</p> : <ul className="frl-agency" data-feasibility-agency-list>{data.agency.map((r) => <li key={r.rule_key} data-feasibility-agency-rule={r.status}>
-      <b>{r.name}</b> <span className="frl-badge">{STATUS_LABEL[r.status]}</span> <small className="muted">v{r.version}{r.mode !== "ADD" ? ` · ${r.mode === "REPLACE" ? "remplace" : "désactive"} une règle Standard Calepin` : ""}</small>{" "}
-      <button type="button" className="link-button" onClick={() => edit(r)}>Modifier</button>{" "}
-      {r.status !== "ARCHIVED" && <button type="button" className="link-button" disabled={!canPublish} onClick={() => act(() => apiFetch(`/feasibility-rules/${r.rule_key}/archive`, { method: "POST", body: "{}" }), "Règle archivée : les nouveaux projets reviennent au Standard Calepin.")}>Archiver</button>}</li>)}</ul>}
+    {data.agency.length === 0 ? <StandardEmptyState data-feasibility-agency-empty subject="règle de faisabilité" standardSelector="[data-feasibility-standard-list]" createSelector="[data-feasibility-rule-new]" /> : <ul className="frl-agency" data-feasibility-agency-list style={{ display: "grid", gap: 12 }}>{data.agency.map((r) => <li key={r.rule_key} data-feasibility-agency-rule={r.status}>
+      <RuleCard name={r.name} badge={<><span className="frl-badge">{STATUS_LABEL[r.status]}</span> · v{r.version}</>} origin="Personnalisé par l’agence"
+        trigger="Le cadrage du projet (Faisabilité)" when={r.description || "Lorsque la condition de la règle est remplie dans le cadrage."}
+        does={r.mode === "REPLACE" ? "Remplace une règle du Standard Calepin" : r.mode === "DISABLE" ? "Désactive une règle du Standard Calepin" : "Ajoute une règle au Standard Calepin"}
+        result="Points à traiter, estimation ou Notice adaptés sur les nouveaux projets de votre agence ; les projets existants ne changent pas.">
+        <button type="button" className="link-button" onClick={() => edit(r)}>Modifier</button>
+        {r.status !== "ARCHIVED" && <button type="button" className="link-button" disabled={!canPublish} onClick={() => act(() => apiFetch(`/feasibility-rules/${r.rule_key}/archive`, { method: "POST", body: "{}" }), "Règle archivée : les nouveaux projets reviennent au Standard Calepin.")}>Archiver</button>}
+      </RuleCard></li>)}</ul>}
 
     <h3>Standard Calepin</h3>
     <div className="frl-table" role="table" aria-label="Standard Calepin" data-feasibility-standard-list>
@@ -130,10 +143,10 @@ export function FeasibilityRulesLibrary({ canPublish = false, agencyName = "" })
             ? <button type="button" className="secondary" data-feasibility-reactivate disabled={!canPublish} onClick={() => reactivate(s)}>Réactiver</button>
             : <button type="button" className="secondary" data-feasibility-customize onClick={() => startFrom(s, "REPLACE")}>{state === "custom" ? "Voir ma version" : "Modifier pour mon agence"}</button>}
           <span className="frl-menu"><button type="button" className="link-button" aria-label={`Autres actions pour ${s.name}`} aria-expanded={menu === s.rule_id} data-feasibility-menu onClick={() => setMenu(menu === s.rule_id ? null : s.rule_id)}>⋯</button>
-            {menu === s.rule_id && <span className="frl-menu-list" role="menu">
+            {menu === s.rule_id && <FloatingMenuList onClose={() => setMenu(null)}>
               <button type="button" role="menuitem" onClick={() => { setMenu(null); setDetail(s); }}>Voir le détail de la règle</button>
               {state === "active" && <button type="button" role="menuitem" data-feasibility-disable disabled={!canPublish} onClick={() => { setMenu(null); disableNow(s); }}>Désactiver pour mon agence</button>}
-              {state === "disabled" && <button type="button" role="menuitem" onClick={() => { setMenu(null); reactivate(s); }}>Réactiver</button>}</span>}</span></span></div>; })}
+              {state === "disabled" && <button type="button" role="menuitem" onClick={() => { setMenu(null); reactivate(s); }}>Réactiver</button>}</FloatingMenuList>}</span></span></div>; })}
     </div>
 
     {detail && !draft && <aside className="frl-drawer" role="dialog" aria-label="Détail de la règle" data-feasibility-detail>
@@ -232,6 +245,7 @@ export function WhyPoint({ id, ruleId }) {
   const [why, setWhy] = useState(null);
   const [open, setOpen] = useState(false);
   const toggle = async () => { setOpen(!open); if (!why) { try { setWhy(await apiFetch(`/cctps/${id}/feasibility/canonical/why?rule_id=${encodeURIComponent(ruleId)}`)); } catch { setWhy({ because: "Selon le cadrage.", name: "", origin: "UNKNOWN", actions: [] }); } } };
-  return <span data-why-point><button type="button" className="link-button" data-why-point-toggle aria-expanded={open} onClick={toggle}>Pourquoi ce point ?</button>
-    {open && why && <small className="muted" data-why-point-text style={{ display: "block" }}>{why.origin === "AGENCY" ? "Règle de votre agence" : "Règle Calepin"}{why.name ? ` — ${why.name}` : ""}. {why.because}</small>}</span>;
+  return <span data-why-point><button type="button" className="link-button" data-why-point-toggle aria-expanded={open} onClick={toggle}>Pourquoi faut-il traiter ce point ?</button>
+    {open && why && <small className="muted" data-why-point-text style={{ display: "block" }}>{why.because}
+      <details data-why-point-technical><summary>Détails techniques</summary>{why.origin === "AGENCY" ? "Règle de votre agence" : "Règle Calepin"}{why.name ? ` — ${why.name}` : ""}</details></small>}</span>;
 }

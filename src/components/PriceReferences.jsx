@@ -88,8 +88,10 @@ function AddReference({ onOpenObservations, onClose, onSaved }) {
       <div className="price-modal-row">
         <label>Prix unitaire HT<input required type="number" min="0.01" step="0.01" data-price-add-price value={form.unitPrice} onChange={(event) => setForm({ ...form, unitPrice: event.target.value })} /></label>
         <label>Unité<select data-price-add-unit value={form.unit} onChange={(event) => setForm({ ...form, unit: event.target.value })}>{UNITS.map((unit) => <option key={unit}>{unit}</option>)}</select></label>
-        <label>Source<select value={form.sourceType} onChange={(event) => setForm({ ...form, sourceType: event.target.value })}><option value="MANUAL">Manuel</option><option value="MOE_ESTIMATE">Estimation MOE</option></select></label>
       </div>
+      <label data-price-add-origin>Origine du prix <small className="muted">(facultatif)</small>
+        <select data-price-add-source value={form.sourceType} onChange={(event) => setForm({ ...form, sourceType: event.target.value })}><option value="MANUAL">Prix de référence choisi par mon agence</option><option value="MOE_ESTIMATE">Estimation MOE</option></select>
+        <small className="muted" data-price-add-origin-help>{form.sourceType === "MOE_ESTIMATE" ? "Prix estimé par le maître d’œuvre, pas issu d’un prix réellement observé." : "Laissez ce choix si ce prix est simplement celui que votre agence retient. Votre saisie est enregistrée automatiquement (auteur et date)."}</small></label>
       <p className="price-modal-actions"><button type="button" className="secondary" onClick={onClose}>Annuler</button><button className="primary" disabled={busy} data-price-add-save>Enregistrer</button></p>
     </form>
   </div>;

@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { ArrowLeft, ArrowRight, Check, File, FileUp, Info, LoaderCircle, Plus, Trash2, X } from "lucide-react";
 import { analyzeProjectDocuments, getRecommendedDocuments } from "../api/client";
 
-const FAMILIES = { cloison: "Cloison", doublage: "Doublage", plafond: "Plafond / faux-plafond", gaine: "Gaine / coffre", habillage: "Habillage", protection_feu: "Protection feu", acoustique: "Traitement acoustique", combles: "Combles / rampants", enduit: "Enduit / reprise" };
+const FAMILIES = { cloison: "Cloison", doublage: "Doublage", plafond: "Plafond / faux-plafond", gaine: "Gaine / coffre", habillage: "Habillage", protection_feu: "Protection feu", acoustique: "Traitement acoustique", combles: "Combles / rampants", enduit: "Enduit / reprise", installation_provisoire: "Installation provisoire", demolition_depose: "Démolition / dépose" };
 const SOURCE_TYPE = { PLAN: "Plan", NOTICE: "Notice", CCTP: "CCTP", STUDY: "Étude", TECHNICAL_DOCUMENT: "Document technique", OTHER: "Autre pièce" };
 
 /**
@@ -56,7 +56,7 @@ export function DocumentPrefill({ projectId, chapterId, chapterTitle, files, upl
   const addWork = () => {
     const label = adding.label.trim();
     if (!label) return;
-    const prefix = { cloison: "CLO", doublage: "DOU", plafond: "PLF", gaine: "GAI", habillage: "HAB", protection_feu: "PFI", acoustique: "ACO", combles: "COM", enduit: "END" }[adding.family] || "OUV";
+    const prefix = { cloison: "CLO", doublage: "DOU", plafond: "PLF", gaine: "GAI", habillage: "HAB", protection_feu: "PFI", acoustique: "ACO", combles: "COM", enduit: "END", installation_provisoire: "INP", demolition_depose: "DEP" }[adding.family] || "OUV";
     const taken = new Set(works.map((work) => work.id));
     let index = 1;
     while (taken.has(`${prefix}-${String(index).padStart(2, "0")}`)) index += 1;

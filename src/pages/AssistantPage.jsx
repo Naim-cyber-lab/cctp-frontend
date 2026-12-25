@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
+import { useDockTab } from "../assistantDock";
 import { GenerationReport, MissingDataPrompt, reportMessage } from "../components/MissingDataPrompt";
 import {
   AlignCenter,
@@ -48,8 +50,13 @@ import {
   uploadAttachment,
   updateAttachment,
 } from "../api/client";
+import { clearLive, publishLive } from "../utils/questionnaireLive";
+import { findPassage, parkModal } from "../utils/cctpPassage";
 import { PlatrerieQuestionnaire, questionnaireStats } from "../components/PlatrerieQuestionnaire";
 import { DocumentPrefill } from "../components/DocumentPrefill";
+import { WritingBlockDrawer, WritingBlockPencils } from "../components/WritingBlockInline";
+import { mergeRegeneration, plain as plainHtml, toText as htmlToText } from "../utils/regenerationMerge";
+import { RegenerationPanel } from "../components/RegenerationPanel";
 import { AnswerTrace, fillTemplate } from "../components/AnswerTrace";
 import { useChapterTrace } from "../utils/answerTraceState";
 import { keepListOnEnter } from "../utils/listEnter";
@@ -65,7 +72,7 @@ import { ClauseDrawer, ClauseProvenance, insertClauseAtCursor, sectionAtCursor }
 import { InlinePersonalizationDrawer, InlinePersonalizationTrigger } from "../components/InlinePersonalization";
 import { answersIndex } from "../utils/clauses";
 import { ClauseEditor } from "../components/AgencyClauses";
-import { formatChapter, getOrganization, getTeamClause, interpretStyle, contextualizeRequest, observeIntent } from "../api/client";
+import { apiFetch, formatChapter, getOrganization, getTeamClause, interpretStyle, contextualizeRequest, observeIntent } from "../api/client";
 import { parseStyleCommand, applyStyleCommands, describeStyles, isCompoundStyle, isEvidentStyle, MODEL_DOWN, STYLE_HELP, STYLE_LEXICON, UNSUPPORTED_LAYOUT, isUnsupportedLayout, blockKind, docMinDepth } from "../utils/styleCommand";
 import { ActionNav } from "../components/ActionNav";
 import { FrenchSpellcheckTooltip } from "../components/FrenchSpellcheckTooltip";
@@ -131,6 +138,9 @@ const answerBody = (content) => {
   const rest = lines.slice(start).join("\n").trim();
   return rest || String(content || "").trim();
 };
+
+/** Affiche son contenu dans l'emplacement de l'Assistant Calepin s'il y en a un, sinon à sa place normale dans la page. */
+function DockedPortal({ slot, offscreen, children }) { return slot ? createPortal(children, slot) : offscreen ? <div hidden data-assistant-offscreen>{children}</div> : children; }
 
 export function AssistantPage({
   projectId,
@@ -223,10 +233,16 @@ export function AssistantPage({
       : [];
     return { project, works };
   });
+  // 1044 : une réponse saisie est enregistrée toute seule (avant : seulement en quittant le questionnaire ou en générant)
+  const qStateRef = useRef(qState), [saveFailed, setSaveFailed] = useState(false);
+  useEffect(() => { if (qStateRef.current === qState) return; qStateRef.current = qState; setDocumentDirty(true); }, [qState]);
   const [candidates, setCandidates] = useState(
     existing?.questionnaire?.candidates || [],
   );
   const [docMode, setDocMode] = useState(existing?.questionnaire?.docMode || "cctp");
+  // NOTICE-DOC-006/007 : la version générée la dernière fois (par mode) sert de base pour ne jamais écraser un texte modifié à la main quand on régénère
+  const [baselines, setBaselines] = useState(() => existing?.questionnaire?.baselines || {});
+  const [regenReport, setRegenReport] = useState(null);
   // Un même lot peut exister en deux versions (notice descriptive et CCTP détaillé) issues des
   // mêmes réponses : générer l'une ne supprime jamais l'autre. La version affichée est celle de
   // `docMode` ; l'autre est conservée telle quelle dans `variants`.
@@ -241,6 +257,16 @@ export function AssistantPage({
   });
   const [modeCompareOpen, setModeCompareOpen] = useState(false);
   const [inlinePassage, setInlinePassage] = useState(null);
+  // CCTP-BLOCK-UX-001 : un passage qui vient d'un bloc de rédaction s'édite dans le MÊME panneau que la Bibliothèque (plus de radios Remplacer / Ajouter / Ne pas écrire)
+  const [inlineBlock, setInlineBlock] = useState(null);   // null = en cours de résolution · id du bloc · false = pas de bloc
+  useEffect(() => {
+    if (inlinePassage === null) { setInlineBlock(null); return undefined; }
+    if (inlinePassage.length < 25) { setInlineBlock(false); return undefined; }
+    let alive = true; setInlineBlock(null);
+    apiFetch("/personalization/resolve", { method: "POST", body: JSON.stringify({ entityType: "cctp_passage", entityId: inlinePassage.slice(0, 3000), projectId }) })
+      .then((result) => { if (alive) setInlineBlock(result?.entity?.entityId || false); }).catch(() => { if (alive) setInlineBlock(false); });
+    return () => { alive = false; };
+  }, [inlinePassage, projectId]);
   const [insertMenu, setInsertMenu] = useState(false), [clauseDrawer, setClauseDrawer] = useState(false), [clauseNode, setClauseNode] = useState(null), [specifyNode, setSpecifyNode] = useState(null), [nextPrompt, setNextPrompt] = useState(""), [proposal, setProposal] = useState(null), [applied, setApplied] = useState(null), [selectionText, setSelectionText] = useState(""), [clausePrompt, setClausePrompt] = useState(""), [selectionParagraphs, setSelectionParagraphs] = useState(0), [questionMode, setQuestionMode] = useState(false), [clauseSection, setClauseSection] = useState("");
   const [plusMenu, setPlusMenu] = useState(false), [changesOpen, setChangesOpen] = useState(false), [newReply, setNewReply] = useState(false);
   const threadRef = useRef(null), stickRef = useRef(true), scrollSaved = useRef(0), areaRef = useRef(null), workbenchRef = useRef(null);
@@ -274,7 +300,12 @@ export function AssistantPage({
     document.addEventListener("pointerdown", close);
     return () => document.removeEventListener("pointerdown", close);
   }, [editorMenu]);
-  const [reviewing, setReviewing] = useState(false);
+  // 1062 : un lot sans texte mais dont le questionnaire contient déjà des réponses ou des ouvrages (saisis, ou issus des Documents) s’ouvre directement sur le questionnaire — décidé sur les données enregistrées, pas sur un choix initial
+  const [reviewing, setReviewing] = useState(() => {
+    if (String(existing?.content || "").trim()) return false;
+    const filled = (v) => v !== "" && v != null && (!Array.isArray(v) || v.length);
+    return (qState.works || []).length > 0 || Object.values(qState.project || {}).some(filled);
+  });
   const [docPrefillOpen, setDocPrefillOpen] = useState(false);
   // Ref lue à l'enregistrement : le state ne serait à jour qu'au rendu suivant, et un enregistrement juste après une réponse
   // (retour, génération) écrirait un avancement en retard — d'où un pourcentage faux dans la liste des lots.
@@ -323,6 +354,12 @@ export function AssistantPage({
       .catch(() => setChatMessages([]));
     getAssistantFeedback(projectId, chapter.id).then((value) => setFeedback(value.items || {})).catch(() => setFeedback({}));
   }, [projectId, chapter.id]);
+  // Personnalisation d'une question / réponse / règle : le questionnaire affiché est recalculé tout de suite (pas de F5), les réponses saisies restent intactes.
+  useEffect(() => {
+    const refresh = () => { getPlatrerieQuestionnaire(projectId).then((loaded) => setManifest(loaded)).catch(() => {}); };
+    window.addEventListener("calepin:question-changed", refresh);
+    return () => window.removeEventListener("calepin:question-changed", refresh);
+  }, [projectId]);
   useEffect(() => {
     if (reviewing && !manifest)
       getPlatrerieQuestionnaire(projectId)
@@ -467,7 +504,9 @@ export function AssistantPage({
         // Les informations extraites d'un plan restent des propositions
         // sourcées : l'utilisateur doit les valider avant qu'elles modifient
         // le questionnaire.
-        autoApply: false,
+        // Les réponses sourcées apparaissent directement dans le questionnaire
+        // afin que le MOE les voie et les vérifie dans leur contexte.
+        autoApply: true,
         fromDocuments: true,
       });
       return;
@@ -481,6 +520,13 @@ export function AssistantPage({
   };
   // Arrivée depuis « Modifier ma réponse » dans l'aperçu du document : le questionnaire s'ouvre directement sur la question
   useEffect(() => { if (initialFocus) openQuestionnaire(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  // 1082 : lien vers une question alors que ce lot est déjà ouvert (la page n'est pas recréée) : on y va aussi
+  const seenFocus = useRef(initialFocus);
+  useEffect(() => {
+    if (!initialFocus || seenFocus.current === initialFocus) return;
+    seenFocus.current = initialFocus; setFocusQuestion({ ...initialFocus, at: Date.now() });
+    if (!reviewing) openQuestionnaire();
+  }, [initialFocus]); // eslint-disable-line react-hooks/exhaustive-deps
   const generateDirectly = async () => {
     const userMessage = message.trim();
     if (!userMessage || loading) return;
@@ -989,7 +1035,7 @@ export function AssistantPage({
         questionnaireManifest.questions.map((question) => [question.id, question.label]),
       );
       const lineFor = (id, value) =>
-        `${id} — ${labels[id] || id} : ${Array.isArray(value) ? value.join(" ; ") : value}`;
+        `${id} — ${labels[id] || id} : ${(Array.isArray(value) ? value.join(" ; ") : String(value)).replace(/\s*\n+\s*/g, " ; ")}`;   // une réponse sur plusieurs lignes tient sur une seule ligne du fichier transmis
       const answeredLines = (answersObject) =>
         Object.entries(answersObject)
           .filter(([, value]) => value !== "" && value != null)
@@ -1025,12 +1071,21 @@ export function AssistantPage({
             );
         },
       );
-      const finalContent = renumberChapterText(
+      let finalContent = renumberChapterText(
         result?.content || "",
         chapterNumber,
       );
       if (!finalContent) throw new Error("L’IA n’a retourné aucun contenu.");
-      const finalHtml = textToHtml(finalContent);
+      const generatedHtml = textToHtml(finalContent);   // version générée « pure » : nouvelle base de comparaison
+      let finalHtml = generatedHtml;
+      let regen = null;
+      if (baselines[mode] && snapshotHtml && contentMode === mode && plainHtml(snapshotHtml) !== plainHtml(baselines[mode])) {
+        const merged = mergeRegeneration({ baseHtml: baselines[mode], currentHtml: snapshotHtml, nextHtml: generatedHtml });
+        if (merged.changed) { finalHtml = merged.html; finalContent = htmlToText(merged.html); regen = merged; }   // les modifications manuelles survivent à la régénération
+      }
+      const nextBaselines = { ...baselines, [mode]: generatedHtml };
+      setBaselines(nextBaselines);
+      setRegenReport(regen && (regen.conflicts.length || regen.unplaced.length || regen.protectedCount) ? { ...regen, mode } : null);
       setGenerated(finalContent);
       setEditedHtml(finalHtml);
       addActivity({
@@ -1044,14 +1099,14 @@ export function AssistantPage({
       setDocMode(mode);
       setContentMode(mode);
       // Passer de « CCTP » à « Notice » (ou inversement) laisse sur la rédaction du lot ; seule la 1re génération ouvre l'aperçu
-      if (stayHere) {
+      if (stayHere || (regen && regen.changed)) {   // des modifications manuelles ont été protégées : on reste sur le chapitre pour que le MOE voie le panneau de régénération
         if (previewRef.current) previewRef.current.innerHTML = finalHtml;
         editHistory.current = { past: [], future: [], current: finalHtml };
         setGenerated(finalContent);
         setEditedHtml(finalHtml);
         setDocumentDirty(false);
-        await onSave(sectionPayload(finalContent, finalHtml, { docMode: mode, contentMode: mode, variants: nextVariants, traces: nextTraces }), { stay: true });
-      } else await (onGenerated || onSave)(sectionPayload(finalContent, finalHtml, { docMode: mode, contentMode: mode, variants: nextVariants, traces: nextTraces }));
+        await onSave(sectionPayload(finalContent, finalHtml, { docMode: mode, contentMode: mode, variants: nextVariants, traces: nextTraces, baselines: nextBaselines }), { stay: true });
+      } else await (onGenerated || onSave)(sectionPayload(finalContent, finalHtml, { docMode: mode, contentMode: mode, variants: nextVariants, traces: nextTraces, baselines: nextBaselines }));
     } catch (reason) {
       // Rien ne doit être perdu : on restaure la version qui était affichée.
       if (snapshotContent) {
@@ -1200,17 +1255,20 @@ export function AssistantPage({
   };
   const changeProvenance = (scope, questionId, patch) =>
     setQState((current) => ({ ...current, provenance: { ...(current.provenance || {}), [scope]: { ...((current.provenance || {})[scope] || {}), [questionId]: { ...(((current.provenance || {})[scope] || {})[questionId] || {}), ...patch } } } }));
-  const resolveConflict = (conflictId, candidate) =>
+  // 1051 : réponse à confirmer tranchée ici → l'information lue dans le document est validée elle aussi
+  const settleFact = (conflict, value) => { if (conflict?.kind === "to_confirm" && conflict.factId) apiFetch(`/cctps/${projectId}/facts/${conflict.factId}/settle`, { method: "POST", body: JSON.stringify({ answer: Array.isArray(value) ? value.join(" ; ") : String(value ?? ""), lot_id: chapter.id, work_id: conflict.workId }) }).catch(() => {}); };
+  const resolveConflict = (conflictId, candidate) => {
+    settleFact((qState.conflicts || []).find((item) => item.id === conflictId), candidate.value);
     setQState((current) => {
       const conflict = (current.conflicts || []).find((item) => item.id === conflictId);
       if (!conflict) return current;
       const next = { ...current, conflicts: current.conflicts.map((item) => (item.id === conflictId ? { ...item, resolved: true } : item)) };
       const entry = { status: "DOCUMENT_CONFIRMED", validation: "CONFIRMED_BY_USER", documentId: candidate.documentId || "", documentName: candidate.documentName || "Votre réponse", page: candidate.page ?? null, excerpt: candidate.excerpt || "", original: candidate.value };
       if (conflict.workId === "project") next.project = { ...current.project, [conflict.questionId]: candidate.value };
-      else next.works = current.works.map((work) => (work.id === conflict.workId ? { ...work, answers: { ...work.answers, [conflict.questionId]: candidate.value } } : work));
+      else next.works = current.works.map((work) => (work.id === conflict.workId ? { ...work, answers: { ...work.answers, ...Object.fromEntries(Object.entries(conflict.gates || {}).filter(([id]) => { const now = work.answers?.[id]; return !now || !now.length || Array.isArray(now) || /^à confirmer/i.test(String(now)); }).map(([id, value]) => { const now = work.answers?.[id]; return [id, Array.isArray(now) && Array.isArray(value) ? [...new Set([...now, ...value])] : value]; })), [conflict.questionId]: candidate.value } } : work));
       next.provenance = { ...(current.provenance || {}), [conflict.workId]: { ...((current.provenance || {})[conflict.workId] || {}), [conflict.questionId]: entry } };
       return next;
-    });
+    }); };
   // une valeur extraite puis modifiée par l'utilisateur garde la valeur d'origine ; saisir une valeur règle aussi un conflit en attente
   const afterAnswerEdit = (current, scope, questionId, value) => {
     const asText = (item) => (Array.isArray(item) ? item.join(" ; ") : String(item ?? ""));
@@ -1238,7 +1296,7 @@ export function AssistantPage({
     })),
     content,
     html,
-    questionnaire: { state: qState, candidates, docMode: target, progress: questionnaireProgressRef.current, traces: overrides.traces || traces },
+    questionnaire: { state: qState, candidates, docMode: target, progress: questionnaireProgressRef.current, traces: overrides.traces || traces, baselines: overrides.baselines || baselines },
     contentMode: mode,
     variants: content ? { ...base, [mode]: { content, html } } : base,
     summary: (message || lastSubmittedInstruction.current).slice(0, 92)
@@ -1247,12 +1305,14 @@ export function AssistantPage({
   };
   const hadContent = useRef(Boolean(initialContent && initialContent.trim()));
   const persistSilently = async (content, html) => {
-    const revision = ++autosaveRevision.current;
+    const revision = ++autosaveRevision.current, sent = qState;
     try {
       await onSave(sectionPayload(content, html), { stay: true });
-      if (revision === autosaveRevision.current) setDocumentDirty(false);
+      if (revision === autosaveRevision.current && qStateRef.current === sent) setDocumentDirty(false);   // une réponse saisie pendant l'envoi reste à enregistrer
+      setSaveFailed(false);
     } catch (reason) {
       if (revision === autosaveRevision.current) {
+        setSaveFailed(true);
         setDocumentDirty(true);
         setError(`Enregistrement automatique impossible : ${reason.message}`);
       }
@@ -1286,6 +1346,78 @@ export function AssistantPage({
       setError(reason.message);
     }
   };
+  // FEAS-MODULES-USE-001 : reprise explicite d'un point de la faisabilité dans le chapitre (bouton « Ajouter au CCTP » de la carte des points) : un paragraphe à la fin, modifiable et annulable
+  const feasibilityInsertRef = useRef(null);
+  feasibilityInsertRef.current = (detail) => {
+    const root = previewRef.current;
+    if (!root || !detail?.label) return false;
+    const paragraph = document.createElement("p");
+    paragraph.setAttribute(detail.questionRule ? "data-question-rule" : "data-feasibility-item", String(detail.id || ""));
+    const title = document.createElement("strong");
+    title.textContent = detail.label;
+    paragraph.appendChild(title);
+    if (detail.summary) paragraph.appendChild(document.createTextNode(` — ${detail.summary}`));
+    root.appendChild(paragraph);
+    recordEdit(root.innerHTML, root.innerText.trim());
+    setNotice("Point de la faisabilité ajouté à la fin du chapitre. Vous pouvez le déplacer ou le retoucher (Ctrl+Z pour annuler).");
+    return true;
+  };
+  useEffect(() => {
+    const onInsert = (event) => { if (event.detail && feasibilityInsertRef.current?.(event.detail)) event.detail.handled = true; };
+    window.addEventListener("calepin:cctp-insert", onInsert);
+    return () => window.removeEventListener("calepin:cctp-insert", onInsert);
+  }, []);
+  // 1028 : « Voir dans le CCTP » depuis l'impact métier d'une question → on quitte le questionnaire (après l'avoir enregistré) et on montre le passage.
+  const cctpGotoRef = useRef(null);
+  const [passageBar, setPassageBar] = useState(null);   // 1048 : { back: { questionId, workId } | null, message, generate }
+  cctpGotoRef.current = async ({ text, where, back = null }) => {
+    const chapterText = contentMode === "cctp" ? generated : variants.cctp?.content || "";
+    if (!chapterText.trim()) {   // rien n'est rédigé : on ne quitte pas l'écran pour une page de démarrage vide
+      setPassageBar({ back, message: "Ce lot n’est pas encore rédigé : ce passage y apparaîtra après la génération du CCTP.", generate: qState.works.length && manifest ? { text, where, back } : null });
+      return;
+    }
+    setPassageBar(back ? { back, message: "" } : null);
+    if (contentMode !== "cctp") await switchMode("cctp");
+    if (reviewing) {
+      try { await onSave(sectionPayload(generated, editedHtml), { stay: true }); } catch { /* le questionnaire reste en mémoire */ }
+      setReviewing(false);
+    }
+    let tries = 0;
+    const look = () => {
+      const node = findPassage(previewRef.current, text, where);
+      if (node) { node.scrollIntoView({ behavior: "smooth", block: "center" }); node.setAttribute("data-cctp-goto-hit", ""); node.style.transition = "background-color .6s"; node.style.backgroundColor = "#fff3c4"; setTimeout(() => { node.style.backgroundColor = ""; }, 2500); return; }
+      if (++tries < 20) { setTimeout(look, 150); return; }
+      setPassageBar({ back, message: "Ce passage n’apparaît pas dans le CCTP rédigé : il a été modifié à la main, ou le CCTP est à actualiser.", generate: qState.works.length ? { text, where, back } : null });
+    };
+    setTimeout(look, 100);
+  };
+  useEffect(() => {
+    const onGoto = (event) => cctpGotoRef.current?.(event.detail || {});
+    const onGenerate = (event) => passageGenerateRef.current?.(event.detail || {});
+    window.addEventListener("calepin:cctp-goto", onGoto); window.addEventListener("calepin:cctp-generate", onGenerate);
+    return () => { window.removeEventListener("calepin:cctp-goto", onGoto); window.removeEventListener("calepin:cctp-generate", onGenerate); parkModal("drop"); };
+  }, []);
+  const passageGenerateRef = useRef(null);
+  passageGenerateRef.current = async (detail) => {
+    setPassageBar(null);
+    try {
+      const questionnaire = manifest || (await getPlatrerieQuestionnaire(projectId));
+      setManifest(questionnaire);
+      await generateFromQuestionnaire("cctp", questionnaire, true);
+      setTimeout(() => cctpGotoRef.current?.(detail), 200);
+    } catch (reason) { setError(reason.message); }
+  };
+  const backToQuestion = () => {
+    const { back } = passageBar; setPassageBar(null);
+    setFocusQuestion({ ...back, at: Date.now() }); setReviewing(true);
+    setTimeout(() => parkModal("restore"), 350);
+  };
+  const closePassageBar = () => { setPassageBar(null); parkModal("drop"); };
+  const passageNav = passageBar && createPortal(<div className="goto-bar is-question" data-passage-bar>
+    {passageBar.message && <p role="alert" data-passage-missing>{passageBar.message}</p>}
+    {passageBar.generate && <button type="button" className="goto-back" data-passage-generate disabled={loading} onClick={() => passageGenerateRef.current(passageBar.generate)}>{generated.trim() ? "Actualiser le CCTP" : "Rédiger le CCTP"}</button>}
+    {passageBar.back && <button type="button" className="goto-back" data-back-to-question onClick={backToQuestion}>Retour à la question</button>}
+    <button type="button" className="goto-close" aria-label="Fermer" data-passage-close onClick={closePassageBar}><X size={16} aria-hidden="true" /></button></div>, document.body);
   // quitter l'éditeur pour la bibliothèque : on enregistre d'abord ce qui est en cours (rien ne se perd)
   const openLibraryFlushed = async (section) => {
     if (previewRef.current) await persistSilently(previewRef.current.innerText?.trim() || generated, previewRef.current.innerHTML || editedHtml);
@@ -1304,6 +1436,8 @@ export function AssistantPage({
     }, 800);
     return () => clearTimeout(timer);
   }, [documentDirty, generated, editedHtml, loading, comparisonOpen, qState]);
+  useEffect(() => { publishLive({ projectId, chapterText: contentMode === "cctp" ? generated : variants.cctp?.content || "", state: qState, saved: !documentDirty && qStateRef.current === qState, failed: saveFailed }); }, [projectId, qState, documentDirty, saveFailed, generated, contentMode, variants]);
+  useEffect(() => () => clearLive(projectId), [projectId]);
   const save = () => {
     const content = previewRef.current?.innerText?.trim() || generated;
     const html = previewRef.current?.innerHTML || editedHtml;
@@ -1437,6 +1571,7 @@ export function AssistantPage({
   };
   useEffect(() => {
     if (!pendingClause) return undefined;
+    if (!previewRef.current) setReviewing(false);   // le CCTP s'ouvre sur le questionnaire : pour insérer la clause, on ouvre d'abord le texte du lot
     let alive = true, tries = 0;
     const timer = setInterval(() => {
       tries += 1;
@@ -1451,6 +1586,33 @@ export function AssistantPage({
     const selection = window.getSelection();
     if (selection?.rangeCount)
       lastRange.current = selection.getRangeAt(0).cloneRange();
+  };
+  // CCTP-EDITOR-UX-001 : le crayon « modifier ce passage » apparaît à côté du texte sélectionné (plus dans la barre du haut)
+  const [selectionPencil, setSelectionPencil] = useState(null);
+  useEffect(() => {
+    const update = () => {
+      const live = window.getSelection(), root = previewRef.current;
+      if (!root || !live?.rangeCount || live.isCollapsed || !root.contains(live.getRangeAt(0).commonAncestorContainer)) { setSelectionPencil(null); return; }
+      const rect = live.getRangeAt(0).getBoundingClientRect();
+      if (!rect.width && !rect.height) { setSelectionPencil(null); return; }
+      setSelectionPencil({ top: Math.max(8, rect.top - 36), left: Math.min(rect.right + 4, window.innerWidth - 44) });
+    };
+    document.addEventListener("selectionchange", update); window.addEventListener("scroll", update, true); window.addEventListener("resize", update);
+    return () => { document.removeEventListener("selectionchange", update); window.removeEventListener("scroll", update, true); window.removeEventListener("resize", update); };
+  }, []);
+  // Crayon permanent d'un paragraphe sans bloc exact : ouvre le même volet que le crayon de la sélection.
+  useEffect(() => {
+    const open = (event) => { const text = String(event.detail?.text || "").trim(); setInlinePassage(text || " "); setSelectionPencil(null); };
+    window.addEventListener("calepin:passage-edit", open);
+    return () => window.removeEventListener("calepin:passage-edit", open);
+  }, []);
+  const personalizeSelection = () => {
+    const live = window.getSelection(); if (live?.rangeCount && previewRef.current?.contains(live.getRangeAt(0).startContainer)) lastRange.current = live.getRangeAt(0).cloneRange();
+    const node = lastRange.current?.startContainer, root = previewRef.current;
+    const element = node && root?.contains(node) ? (node.nodeType === 3 ? node.parentElement : node).closest("p, li, h1, h2, h3, h4, h5, div") : null;
+    const text = (element && element !== root ? element.innerText : "").trim();
+    setInlinePassage(text || " ");
+    setSelectionPencil(null);
   };
   // vrai quand le paragraphe du curseur est déjà justifié : le bouton « Justifier » l'indique au lieu de sembler ne rien faire
   const isJustified = () => {
@@ -1553,13 +1715,32 @@ export function AssistantPage({
   });
   activeTraceRef.current = activeTrace;
   const emptyStart = !generated && !loading && !retouchMode && !manualWriting;
+  // Un seul assistant : la rédaction du lot est l'onglet « Rédaction » de l'Assistant Calepin (hors écran de démarrage, qui reste au centre de la page)
+  const dockSlot = useDockTab("redaction", "Rédaction", !emptyStart);
+  const dockActive = !emptyStart;
+  // 1024 : l'Assistant ne s'ouvre jamais tout seul à l'arrivée dans l'éditeur ; l'onglet « Rédaction » est disponible dès que l'utilisateur l'ouvre.
+  // fermer puis rouvrir l'Assistant : la conversation de rédaction retrouve sa position de lecture
+  const savedThreadScroll = useRef(0);
+  useEffect(() => {
+    const onScroll = (event) => { if (event.target?.matches?.("[data-ai-thread]")) savedThreadScroll.current = event.target.scrollTop; };
+    document.addEventListener("scroll", onScroll, true);
+    return () => document.removeEventListener("scroll", onScroll, true);
+  }, []);
+  useEffect(() => {
+    if (!dockSlot) return undefined;
+    const restore = () => { const node = document.querySelector("[data-ai-thread]"); if (node && savedThreadScroll.current > 0) node.scrollTop = savedThreadScroll.current; };
+    const timers = [setTimeout(restore, 30), setTimeout(restore, 200)];
+    return () => timers.forEach(clearTimeout);
+  }, [dockSlot]);
   // Le fil reste calé sur le dernier message SEULEMENT si l'utilisateur est en bas : s'il relit un ancien message, on ne lui arrache pas le scroll (« ↓ Nouvelle réponse »)
   useEffect(() => {
     const node = threadRef.current;
     if (!node) return;
     if (stickRef.current) { node.scrollTop = node.scrollHeight; setNewReply(false); }
     else if (chatMessages.length) setNewReply(true);
-  }, [chatMessages.length, retouchMode, loading, proposal]);
+  }, [chatMessages.length, chatMessages[chatMessages.length - 1], retouchMode, loading, proposal]); // eslint-disable-line react-hooks/exhaustive-deps
+  // à l'ouverture du panneau ou au premier chargement des messages : toujours en bas, sur le dernier message
+  useEffect(() => { const node = threadRef.current; if (node && chatMessages.length) { stickRef.current = true; node.scrollTop = node.scrollHeight; } }, [chapter?.id]); // eslint-disable-line react-hooks/exhaustive-deps
   const onThreadScroll = () => {
     const node = threadRef.current;
     if (!node || !node.clientHeight) return; // panneau réduit (display:none) : on garde la dernière position lue
@@ -1626,6 +1807,7 @@ export function AssistantPage({
       );
     return (
       <main className="assistant-page">
+        {passageNav}
         <PlatrerieQuestionnaire
           focus={focusQuestion}
           manifest={manifest}
@@ -1710,9 +1892,10 @@ export function AssistantPage({
   }
   return (
     <main className="assistant-page">
-      <section style={assistantWidth && !emptyStart ? { "--assistant-width": `${assistantWidth}px` } : undefined} className={`assistant-layout assistant-workspace layout-work ${emptyStart && !freeTextChosen ? "start-choosing" : ""} ${assistantHidden && !emptyStart ? "assistant-collapsed" : ""}`}>
-        {assistantHidden && !emptyStart && <button type="button" className="assistant-reopen" data-assistant-open onClick={() => changeAssistantHidden(false)}><Bot size={15} /> Assistant</button>}
-        <section ref={workbenchRef} className={`ai-workbench ${retouchMode && !emptyStart ? "is-retouch" : ""}`}>
+      {passageNav}
+      <section style={assistantWidth && !emptyStart ? { "--assistant-width": `${assistantWidth}px` } : undefined} className={`assistant-layout assistant-workspace layout-work ${emptyStart && !freeTextChosen ? "start-choosing" : ""} ${(assistantHidden || dockActive) && !emptyStart ? "assistant-collapsed" : ""}`}>
+        {assistantHidden && !dockActive && !emptyStart && <button type="button" className="assistant-reopen" data-assistant-open onClick={() => changeAssistantHidden(false)}><Bot size={15} /> Assistant</button>}
+        <DockedPortal slot={dockActive ? dockSlot : null} offscreen={dockActive}><section ref={workbenchRef} className={`ai-workbench ${retouchMode && !emptyStart ? "is-retouch" : ""}`}>
           {retouchMode && !emptyStart && <div className="ai-resizer" role="separator" aria-orientation="vertical" aria-label="Ajuster la largeur de l’assistant" data-ai-resizer onPointerDown={startResize} />}
           <div className="ai-workbench-head">
             <span>
@@ -1721,7 +1904,7 @@ export function AssistantPage({
             <div>
               {!retouchMode && <small>ASSISTANT DE RÉDACTION</small>}
               <div className="assistant-identity">
-                <b>IA spécialisée</b>{retouchMode && <span className="assistant-chapter" data-assistant-chapter>{chapter.title}</span>}{!retouchMode && <b> · {chapter.title}</b>}
+                <b>Assistant Calepin</b>{retouchMode && <span className="assistant-chapter" data-assistant-chapter>{chapter.title}</span>}{!retouchMode && <b> · {chapter.title}</b>}
                 {/* « Prêt » et « Proposition prête » n'apprennent rien à l'utilisateur : seuls les états de travail ou d'attente sont affichés */}
                 {agentStatus.tone !== "idle" && agentStatus.tone !== "ready" && (
                   <span className={`agent-status ${agentStatus.tone}`}>
@@ -1740,6 +1923,8 @@ export function AssistantPage({
               <strong>{chapter.specialty}</strong>.
             </p>
           )}
+          {/* Fenêtres et volets : rendus hors de l'assistant, sinon ils disparaissent avec lui quand il est réduit (display:none). */}
+          {createPortal(<>
           {saveClause && (saveClause.text ? <ClauseEditor mode="create" initial={saveClause} canPublish={canPublishClause} onClose={() => setSaveClause(null)} onSaved={(mode, draft) => { setSaveClause(null); setClauseNotice(canPublishClause ? "Clause ajoutée à la bibliothèque agence." : "Clause proposée : un administrateur de la bibliothèque la validera."); setTimeout(() => setClauseNotice(""), 6000); }} />
             : <div className="confirm-backdrop" role="presentation" onMouseDown={() => setSaveClause(null)}><section className="estimate-documents" role="dialog" aria-modal="true" data-save-clause-empty><p>Sélectionnez d’abord un passage du chapitre, puis choisissez « Enregistrer la sélection comme clause agence ».</p><p className="price-modal-actions"><button type="button" className="primary" onClick={() => setSaveClause(null)}>Compris</button></p></section></div>)}
           {clauseNotice && <div className="price-message clause-notice" role="status" data-clause-notice>{clauseNotice}</div>}
@@ -1749,8 +1934,10 @@ export function AssistantPage({
             onOpenQuestion={(questionId) => { setFocusQuestion({ questionId, at: Date.now() }); openQuestionnaire(); }}
             onAsk={(text) => { setRetouchInstruction(text); requestAnimationFrame(() => document.querySelector(".retouch-composer textarea")?.focus()); }}
             onAttach={() => picker.current?.click()} />}
-          {inlinePassage !== null && <InlinePersonalizationDrawer target={{ entityType: "cctp_passage", entityId: inlinePassage.length < 25 ? "Placez le curseur dans un paragraphe du CCTP avant de cliquer sur le crayon." : inlinePassage.slice(0, 3000), projectId }} onClose={() => setInlinePassage(null)} />}
+          {inlinePassage !== null && typeof inlineBlock === "string" && <WritingBlockDrawer blockId={inlineBlock} projectId={projectId} onClose={() => setInlinePassage(null)} />}
+          {inlinePassage !== null && inlineBlock === false && <InlinePersonalizationDrawer target={{ entityType: "cctp_passage", entityId: inlinePassage.length < 25 ? "Placez le curseur dans un paragraphe du CCTP avant de cliquer sur le crayon." : inlinePassage.slice(0, 3000), projectId }} onClose={() => setInlinePassage(null)} />}
           {clauseNode && <ClauseProvenance node={clauseNode} root={previewRef.current} onOpenLibrary={() => openLibraryFlushed("clauses")} onClose={() => setClauseNode(null)} />}
+          </>, document.body)}
           <input
             ref={picker}
             type="file"
@@ -1939,7 +2126,7 @@ export function AssistantPage({
               </div>
             </div>
           )}
-        </section>
+        </section></DockedPortal>
         <section className={`chapter-preview-panel ${modifying ? "is-modifying" : ""}`}>
           <header>
             <div>
@@ -1993,18 +2180,10 @@ export function AssistantPage({
               )}
               {!emptyStart && (
                 <div className="editor-actions" data-editor-actions>
-                  <button type="button" className="secondary" data-editor-questionnaire data-analyze-documents={files.length ? "" : undefined} onClick={openQuestionnaire} disabled={loading} title={files.length ? "Analyser les pièces et ouvrir le questionnaire" : "Ouvrir le questionnaire métier du chapitre"}>Questionnaire</button>
+                  <button type="button" className="secondary" data-editor-questionnaire data-analyze-documents={files.length ? "" : undefined} onClick={openQuestionnaire} disabled={loading} title={files.length ? "Analyser les pièces et ouvrir le questionnaire" : "Ouvrir le questionnaire métier du chapitre"}>Modifier les réponses</button>
                   <button type="button" className="preview-compare-button" data-editor-compare onClick={() => setComparisonOpen(true)} title={generated ? "Récupérer une partie d’un lot similaire, importé ou déjà créé" : "Commencer ce chapitre à partir d’un lot déjà importé ou rédigé"}>
                     <Files size={14} /> Comparer
                   </button>
-                  <span data-cctp-personalize-wrap title="Personnaliser pour mon agence le paragraphe où se trouve le curseur">
-                    <InlinePersonalizationTrigger label="Personnaliser pour mon agence le paragraphe où se trouve le curseur" onOpen={() => {
-                      const live = window.getSelection(); if (live?.rangeCount && previewRef.current?.contains(live.getRangeAt(0).startContainer)) lastRange.current = live.getRangeAt(0).cloneRange();
-                      const node = lastRange.current?.startContainer, root = previewRef.current;
-                      const element = node && root?.contains(node) ? (node.nodeType === 3 ? node.parentElement : node).closest("p, li, h1, h2, h3, h4, h5, div") : null;
-                      const text = (element && element !== root ? element.innerText : "").trim();
-                      setInlinePassage(text || " ");
-                    }} /></span>
                   <div className="row-more" ref={insertMenuRef}>
                     <button type="button" className="secondary" data-editor-insert aria-haspopup="menu" aria-expanded={insertMenu} disabled={loading || !hasPage} title={hasPage ? "Insérer dans le chapitre" : "Rédigez ou générez d’abord le chapitre"} onClick={() => setInsertMenu((value) => !value)}>Insérer ▾</button>
                     {insertMenu && <div className="sel-bar-menu row-more-menu editor-more-menu" role="menu" data-insert-menu>
@@ -2182,8 +2361,10 @@ export function AssistantPage({
               }
             }}
           />
+          {regenReport && <RegenerationPanel report={regenReport} rootRef={previewRef} onChange={() => recordEdit(previewRef.current.innerHTML, previewRef.current.innerText.trim())} onClose={() => setRegenReport(null)} />}
           <div className="chapter-preview-paper">
             {hasPage ? (
+              <>
               <div
                 ref={previewRef}
                 data-placeholder="Écrivez directement ici, comme dans Word…"
@@ -2211,6 +2392,9 @@ export function AssistantPage({
                   )
                 }
               />
+              {selectionPencil && <span data-cctp-selection-pencil style={{ position: "fixed", top: selectionPencil.top, left: selectionPencil.left, zIndex: 40 }} onMouseDown={(event) => event.preventDefault()}><InlinePersonalizationTrigger label="Modifier ce passage" onOpen={personalizeSelection} /></span>}
+              {!loading && <WritingBlockPencils rootRef={previewRef} projectId={projectId} onEditSource={(questionId) => { setFocusQuestion({ questionId, at: Date.now() }); openQuestionnaire(); }}signature={`${chapter?.id}:${contentMode}`} document={contentMode === "notice" ? "notice" : "cctp"} />}
+              </>
             ) : emptyStart ? (
               <div className="chapter-start">
                 <b>Comment souhaitez-vous démarrer ce chapitre ?</b>
@@ -2298,3 +2482,6 @@ export function AssistantPage({
     </main>
   );
 }
+
+
+

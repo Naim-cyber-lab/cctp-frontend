@@ -117,10 +117,35 @@
 .template-section{font-size:15px;color:#315f51;border-bottom:1px solid #dce4df;padding-bottom:4px;margin-top:6px!important}
 .template-margin-preset{display:grid;gap:6px;font-weight:650;max-width:320px}
 .template-margin-preset select{min-height:42px;border:1px solid #cfdad4;border-radius:9px;padding:8px 10px}
-@media(min-width:1280px){
+/* La largeur utile dépend de la page (menus, volets), pas de l'écran : on se base sur la largeur réelle de la zone de travail. */
+.template-studio-layout{container-type:inline-size;container-name:tplstudio}
+@container tplstudio (min-width:1180px){
   .template-form{grid-template-columns:minmax(0,1fr) 440px;align-items:start}
   .template-form>*{grid-column:1}
   .template-form>.template-live-column{grid-column:2;grid-row:1 / span 40;position:sticky;top:12px;display:block}
 }
 .template-form>*{min-width:0}
 .template-fields input,.template-fields select{min-width:0;width:100%;box-sizing:border-box}
+
+/* LIBRARY-LAYOUT-STUDIO-01 : mise en page CCTP : en-tete du modele, choix de depart en cartes, actions toujours accessibles. */
+.template-editor-head{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:12px 14px;border:1px solid #dce3de;border-radius:12px;background:#fff}
+.template-editor-head>div{margin-right:auto;min-width:0}.template-editor-head small{color:#64756f;font-size:12px}.template-editor-head h3{margin:2px 0 0;font-size:18px;overflow-wrap:anywhere}
+.tpl-badge{display:inline-flex;align-items:center;border:1px solid #cfe0d6;background:#eaf2ed;color:#2d5d4c;border-radius:999px;padding:3px 11px;font-size:12px;font-weight:700}
+.tpl-badge-default{background:#fff6e0;border-color:#ecd9a3;color:#7a5a00}
+.template-scope-note{display:flex;gap:6px;flex-wrap:wrap;font-size:13px;color:#64756f;margin:4px 0 0}
+.template-origin-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:12px}
+.template-origin-card{display:grid;gap:8px;align-content:start;border:1px solid #dce3de;border-radius:12px;padding:14px;background:#fbfdfb}
+.template-origin-card h4{margin:0;font-size:14px}.template-origin-card p{margin:0;font-size:13px}
+.template-origin-card select,.template-origin-card button{width:100%;box-sizing:border-box}
+.template-origin-card button{min-height:38px}
+.document-template-studio .studio-actions{position:sticky;bottom:0;z-index:5;background:#fff;border-top:1px solid #dce3de;padding:10px 0;display:flex;gap:8px;flex-wrap:wrap}
+
+.questionnaire-import-test>div{grid-template-columns:minmax(0,1fr);min-width:0}
+.questionnaire-import-test select{width:100%;max-width:100%;min-width:0;box-sizing:border-box;padding:10px 12px;border:1px solid #cfd9d3;border-radius:10px;background:#fff;font:inherit;color:inherit;text-overflow:ellipsis}
+.questionnaire-import-test button{justify-self:start}
+.questionnaire-import-test pre{min-width:0;max-width:100%;overflow:auto;box-sizing:border-box}
+
+.team-q-usage{margin:4px 0;font-size:12px;color:#475569}.team-q-usage.none{color:#b45309}.team-q-unused{margin:8px 0;padding:8px 10px;background:#fffbeb;border:1px solid #fde68a;border-radius:8px;font-size:12px}
+
+
+.team-q-condition{border:1px solid #e2e8f0;border-radius:8px;padding:10px;margin:8px 0}.team-q-impact{margin-top:8px;font-size:12px;color:#334155}.team-q-impact ul{margin:4px 0 8px 18px;padding:0}

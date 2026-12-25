@@ -5,6 +5,7 @@ import { DecisionForm, GlobalEstimation } from "../components/FeasibilityV2";
 import { UseDocuments } from "../components/UseDocuments";
 import { DemoNotice } from "../components/DemoNotice";
 import { FeasibilityCanonical } from "../components/FeasibilityCanonical";
+import { FeasFieldPencil, fieldLabel, useFeasOverrides } from "../components/FeasibilityFieldDrawer";
 import "../feasibility-canonical.css";
 
 const STATUS_LABEL = { DRAFT: "En cours", TO_REVIEW: "À relire", VALIDATED: "Validée", ARCHIVED: "Archivée" };
@@ -105,7 +106,7 @@ export function FeasibilityPage({ project, onNavigate, initialTab }) {
       <div><span className="eyebrow">FAISABILITÉ</span><h1>Étude initiale du projet</h1>
         <p className="feas-status" data-feasibility-state><b>{STATUS_LABEL[data.status]}</b>{data.conclusionLabel ? ` · ${data.conclusionLabel}` : ""}{data.validatedAt ? ` · validée par ${data.validatedBy} le ${new Date(data.validatedAt).toLocaleDateString("fr-FR")}` : ""}</p></div>
       <div className="feas-actions">
-        {data.status !== "VALIDATED" && <button type="button" className="secondary" data-feasibility-cta={data.cta.id} data-overall-status={data.analysis.overall.status} onClick={() => (data.cta.id === "conclude" ? setModal("ready") : data.cta.target === "notice" ? showNotice() : goTab(data.cta.target))}>{data.cta.label}</button>}
+        {/* 1064 : plus de bouton « Continuer le cadrage / l’estimation… » : les onglets suffisent et tout s’enregistre seul ; « Conclure » reste dans le menu « … » */}
         {!data.canValidate && editable && data.status === "DRAFT" && <button type="button" className="primary" data-feasibility-submit onClick={() => run(() => submitFeasibility(id))}>Proposer à la validation</button>}
         <div className="row-more"><button type="button" className="row-quick-edit" data-feasibility-more aria-haspopup="menu" aria-expanded={menu} aria-label="Plus d’actions" onClick={() => setMenu(!menu)}><MoreHorizontal size={17} /></button>
           {menu && <div className="sel-bar-menu row-more-menu" role="menu" data-feasibility-menu onClick={() => setMenu(false)}>
@@ -143,18 +144,24 @@ export function FeasibilityPage({ project, onNavigate, initialTab }) {
   </main>;
 }
 
+// FEAS-PROVENANCE-01 : le badge décrit la valeur ACTUELLE. « MOE_INPUT » (saisie ou correction du MOE), « USER » et « MANUAL » sont des saisies manuelles : jamais « Trouvé dans les documents ». L'origine documentaire passée reste visible en secondaire.
+const MANUAL_SOURCES = ["USER", "MANUAL", "MOE_INPUT"];
+const isManualSource = (sourceType) => MANUAL_SOURCES.includes(sourceType);
 function Provenance({ fact }) {
   if (!fact) return null;
-  const extracted = fact.sourceType && !["USER", "MANUAL"].includes(fact.sourceType);
-  if (fact.status === "CONFIRMED" && !extracted) return null;
-  const label = fact.status === "PROPOSED" ? "À confirmer" : extracted ? "Trouvé dans les documents" : FACT_STATUS[fact.status];
-  return <small className={`feas-provenance s-${fact.status}`} data-fact-provenance><span className={`feas-badge s-${fact.status}`}>{label}</span>{extracted && fact.sourceLabel ? ` · ${fact.sourceLabel}` : ""}</small>;
+  const manual = isManualSource(fact.sourceType), extracted = Boolean(fact.sourceType) && !manual;
+  const hadDocument = manual && (fact.alternatives || []).some((item) => item?.sourceType && !isManualSource(item.sourceType));
+  if (fact.status === "CONFIRMED" && !extracted && !(manual && fact.sourceLabel)) return null;
+  const label = fact.status === "PROPOSED" ? "À confirmer" : extracted ? "Trouvé dans les documents" : manual && fact.sourceLabel ? (hadDocument ? "Modifié manuellement" : "Saisi manuellement") : FACT_STATUS[fact.status];
+  return <small className={`feas-provenance s-${fact.status}`} data-fact-provenance data-fact-source={manual ? "MANUAL" : extracted ? "DOCUMENT" : ""}><span className={`feas-badge s-${fact.status}`}>{label}</span>{(extracted || manual) && fact.sourceLabel ? ` · ${fact.sourceLabel}` : ""}{hadDocument ? " · valeur initiale trouvée dans les documents" : ""}</small>;
 }
 
 function Cadrage({ data, id, editable, run, onNavigate, register, ctx = {} }) {
   const byKey = useMemo(() => Object.fromEntries(data.facts.map((fact) => [fact.key, fact])), [data.facts]);
+  const feasOverrides = useFeasOverrides(id);   // FEAS-ALL-FIELDS-001 : libellé, aide et caractère obligatoire de chaque question complémentaire sont ceux de l'agence ou du projet
   const initial = useMemo(() => Object.fromEntries(Object.keys(data.definitions).filter((key) => data.definitions[key].category && !MIRRORED_KEYS.includes(key)).map((key) => [key, { value: byKey[key]?.status === "MISSING" ? "" : (byKey[key]?.value ?? (data.definitions[key].type === "multi" ? [] : "")), unknown: byKey[key]?.status === "MISSING" }])), [data.facts]); // eslint-disable-line react-hooks/exhaustive-deps
   const [factsOpen, setFactsOpen] = useState(() => data.facts.some((fact) => ["PROPOSED", "CONFLICT"].includes(fact.status)));
+  const [answerFilter, setAnswerFilter] = useState("");
   useEffect(() => { if (data.facts.some((fact) => ["PROPOSED", "CONFLICT"].includes(fact.status))) setFactsOpen(true); }, [data.facts]);
   const [form, setForm] = useState(initial), [saved, setSaved] = useState(""), [busy, setBusy] = useState(false), [category, setCategory] = useState("plans");
   const formRef = useRef(form), dirty = useRef(false), timer = useRef(null), inflight = useRef(null), version = useRef(0);
@@ -199,16 +206,54 @@ function Cadrage({ data, id, editable, run, onNavigate, register, ctx = {} }) {
   const field = (key) => {
     const definition = data.definitions[key], state = form[key] || { value: "", unknown: false }, options = key === "constraints" ? data.options[key].filter((option) => option !== "Site occupé") : data.options[key]; // « Site occupé » = carte Projet
     const disabled = !editable || state.unknown;
-    return <div key={key} className={`feas-field${byKey[key]?.needsClarification ? " needs-clarification" : ""}`} data-feasibility-field={key}><label htmlFor={`fact-${key}`}>{definition.label}</label>
+    return <div key={key} className={`feas-field${byKey[key]?.needsClarification ? " needs-clarification" : ""}`} data-feasibility-field={key}><label htmlFor={`fact-${key}`}>{fieldLabel(feasOverrides, `info_${key}`, definition.label)}</label><FeasFieldPencil fieldKey={`info_${key}`} label={definition.label} type={definition.type} options={[]} projectId={id} />
       {definition.type === "select" && <select id={`fact-${key}`} value={state.value} disabled={disabled} data-fact-input={key} onChange={(event) => set(key, { value: event.target.value })}><option value="">—</option>{options.map((option) => <option key={option}>{option}</option>)}</select>}
       {definition.type === "text" && (LONG_TEXT.includes(key) ? <textarea id={`fact-${key}`} rows={2} value={state.value} disabled={disabled} data-fact-input={key} onChange={(event) => set(key, { value: event.target.value })} /> : <input id={`fact-${key}`} value={state.value} disabled={disabled} data-fact-input={key} onChange={(event) => set(key, { value: event.target.value })} />)}
       {definition.type === "number" && <input id={`fact-${key}`} type="number" min="0" step="any" value={state.value} disabled={disabled} data-fact-input={key} onChange={(event) => set(key, { value: event.target.value })} />}
       {definition.type === "multi" && <span className="feas-multi">{options.map((option) => <label key={option} className="inline-check"><input type="checkbox" disabled={disabled} data-fact-option={option} checked={(state.value || []).includes(option)} onChange={(event) => set(key, { value: event.target.checked ? [...(state.value || []), option] : (state.value || []).filter((item) => item !== option) })} /> {option}</label>)}</span>}
-      <span className="feas-field-foot"><label className="inline-check"><input type="checkbox" data-fact-unknown={key} disabled={!editable} checked={state.unknown} onChange={(event) => set(key, { unknown: event.target.checked })} /> Non connu à ce stade</label><Provenance fact={byKey[key]} />{byKey[key]?.sourceType && !["USER", "MANUAL"].includes(byKey[key].sourceType) && <FieldDetails fact={byKey[key]} id={id} />}</span>
+      <span className="feas-field-foot"><label className="inline-check"><input type="checkbox" data-fact-unknown={key} disabled={!editable} checked={state.unknown} onChange={(event) => set(key, { unknown: event.target.checked })} /> Non connu à ce stade</label><Provenance fact={byKey[key]} />{byKey[key]?.sourceType && !isManualSource(byKey[key].sourceType) && <FieldDetails fact={byKey[key]} id={id} />}</span>
       {byKey[key]?.needsClarification && <small className="feas-clarify" data-fact-clarify role="status">{byKey[key].clarification}</small>}
     </div>;
   };
+  const answersBySource = { Renseignées: [], Documents: [], Manuelles: [], "À compléter": [], "À confirmer": [] };
+  for (const [section, keys] of SECTIONS) {
+    for (const key of keys.filter(visible)) {
+      const fact = byKey[key];
+      const answer = { key, section, label: data.definitions[key]?.label, fact };
+      if (["PROPOSED", "CONFLICT", "HYPOTHESIS"].includes(fact?.status)) {
+        answersBySource["À confirmer"].push(answer);
+      } else if (fact && !["MISSING", "REJECTED"].includes(fact.status) && fact.value != null &&
+        fact.value !== "" && (!Array.isArray(fact.value) || fact.value.length)) {
+        answersBySource.Renseignées.push(answer);
+        if (isManualSource(fact.sourceType)) answersBySource.Manuelles.push(answer);
+        else if (fact.sourceType === "DOCUMENT") answersBySource.Documents.push(answer);
+      } else {
+        answersBySource["À compléter"].push(answer);
+      }
+    }
+  }
   return <section className="feas-panel" data-feasibility-panel="cadrage">
+    <details data-feasibility-answer-review>
+      <summary>Réponses des informations complémentaires</summary>
+      <div className="feas-save">
+        {Object.entries(answersBySource).map(([label, answers]) => (
+          <button key={label} type="button" className="secondary" aria-pressed={answerFilter === label}
+            onClick={() => setAnswerFilter(label)}>{label} ({answers.length})</button>
+        ))}
+      </div>
+      {answerFilter && <ul>{answersBySource[answerFilter].map(({ key, section, label, fact }) => (
+        <li key={key}>
+          <button type="button" className="link-button" onClick={() => {
+            const field = document.getElementById(`fact-${key}`);
+            field?.focus({ preventScroll: true });
+            (field || document.querySelector(`[data-feasibility-field="${CSS.escape(key)}"]`))?.scrollIntoView({ block: "center" });
+          }}>{label}</button> · {section}
+          {fact?.value != null && <> · {Array.isArray(fact.value) ? fact.value.join(", ") : String(fact.value)}</>}
+          {" "}<Provenance fact={fact} />
+          {fact?.sourceType === "DOCUMENT" && <FieldDetails fact={fact} id={id} />}
+        </li>
+      ))}</ul>}
+    </details>
     {SECTIONS.map(([title, keys]) => { const shown = keys.filter(visible); return shown.length ? <fieldset key={title} className="feas-section" data-feasibility-section={title}><legend>{title}</legend>{shown.map(field)}</fieldset> : null; })}
     <div className="feas-save"><span className="feas-autosave" data-cadrage-autosave role="status">{busy ? "Enregistrement…" : saved ? "✓ Enregistré automatiquement" : "Enregistrement automatique"}</span>{saved && <span className="price-message" data-feasibility-saved role="status">{saved}</span>}</div>
     <details className="feas-facts-box" data-feasibility-facts open={factsOpen} onToggle={(event) => setFactsOpen(event.currentTarget.open)}><summary>Informations extraites, hypothèses et conflits <small>{data.facts.filter((fact) => ["PROPOSED", "CONFLICT", "HYPOTHESIS"].includes(fact.status)).length}</small></summary>

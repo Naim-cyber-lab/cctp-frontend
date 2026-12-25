@@ -48,7 +48,7 @@ export function Analysis({ data, id, revision, run, goTo }) {
   </section>;
 }
 
-const SECTIONS = [["synthesis", "1 · Synthèse"], ["points", "2 · Points à examiner"], ["lines", "3 · Comparatif détaillé"], ["recommendation", "Décision du MOE"]];   // trois niveaux, puis la décision (CONSULT-OFFER-ANALYSIS-UX-V3)
+const SECTIONS = [["synthesis", "1 · Synthèse"], ["points", "2 · Points à examiner"], ["lines", "3 · Comparatif détaillé"], ["recommendation", "Points de vigilance"]];   // trois niveaux, puis la décision (CONSULT-OFFER-ANALYSIS-UX-V3)
 const scrollToSection = (lotId, key) => document.querySelector(`[data-ops-analysis="${lotId}"] [data-analysis-section="${key}"]`)?.scrollIntoView({ behavior: "smooth", block: "start" });
 
 // Action principale unique de la page, selon l'état de l'analyse.
@@ -69,11 +69,17 @@ function LotAnalysis({ lot, a, id, data, revision, run, reload, decide, onAsk, g
     <header className="analysis-head" data-analysis-header>
       <span className="eyebrow">ANALYSE DES OFFRES</span>
       <h3>Lot {lot.lotId} — {lot.title}</h3>
-      {received.length > 0 && <p className="analysis-summary" data-analysis-summary>{summary.offersReceived} offre{summary.offersReceived > 1 ? "s" : ""} reçue{summary.offersReceived > 1 ? "s" : ""} · {summary.offersComplete} complète{summary.offersComplete > 1 ? "s" : ""} · <span className={summary.blockingPoints ? "portal-warn" : ""}>{summary.blockingPoints} point{summary.blockingPoints > 1 ? "s" : ""} bloquant{summary.blockingPoints > 1 ? "s" : ""}</span></p>}
+      {received.length > 0 && <>
+        <p className="consult-hint">Vue simplifiée des écarts entre les offres reçues.</p>
+        <dl className="analysis-kpis" data-analysis-summary data-analysis-kpis>
+          <div><dd>{summary.offersReceived}</dd><dt>offre{summary.offersReceived > 1 ? "s" : ""} reçue{summary.offersReceived > 1 ? "s" : ""}</dt></div>
+          <div><dd>{summary.offersComplete} / {summary.offersReceived}</dd><dt>complète{summary.offersReceived > 1 ? "s" : ""}</dt></div>
+          {received.length > 1 && <div data-kpi-gap><dd>{lot.economicGaps.finalGap !== null && lot.economicGaps.finalGap !== undefined ? euro(lot.economicGaps.finalGap) : "—"}</dd><dt>d’écart entre les offres{(() => { const c = [...received].filter((x) => !x.isLowest && x.comparableToLowest && x.differenceToLowestPercent != null).sort((x, y) => y.differenceToLowestPercent - x.differenceToLowestPercent)[0]; return c ? ` · ${percent(c.differenceToLowestPercent)}` : ""; })()}</dt></div>}
+          <div className={summary.blockingPoints ? "warn" : ""}><dd>{summary.blockingPoints}</dd><dt>point{summary.blockingPoints > 1 ? "s" : ""} bloquant{summary.blockingPoints > 1 ? "s" : ""}</dt></div></dl></>}
       <button type="button" className="primary" data-analysis-cta onClick={action.run}>{action.label}</button>
       {important && received.length > 0 && <nav className="analysis-nav" aria-label="Sections de l’analyse" data-analysis-nav>{SECTIONS.map(([key, label]) => <button key={key} type="button" className="link-button" data-analysis-nav-item={key} onClick={() => scrollToSection(lot.lotId, key)}>{label}</button>)}</nav>}
     </header>
-    {!received.length ? <p className="consult-hint">Aucune offre remise.</p> : <>
+    {!received.length ? <p className="consult-hint" data-analysis-empty>Aucune offre reçue pour le moment.</p> : <>
       <Synthesis lot={lot} />
       <Differentiators lot={lot} required={a.requiredDocuments || []} />
       <EconomicGaps lot={lot} />
@@ -122,22 +128,32 @@ function Synthesis({ lot }) {
   const hasEstimate = Boolean(lot.summary.hasEstimate);
   const ordered = [...lot.companies].sort((x, y) => (x.analysisAmount ?? Infinity) - (y.analysisAmount ?? Infinity));
   const points = (c) => c.unresolvedIssueCount;
+  const [detailOpen, setDetailOpen] = useState(null);
+  const single = ordered.length < 2;   // une seule offre : ni moins-disant, ni écart entre offres
   return <section className="analysis-block" data-analysis-synthesis data-analysis-section="synthesis">
     <div className="table-scroll"><table className="consult-table compact analysis-synthesis" data-ops-synthesis><thead><tr>
-      <th>Entreprise</th><th>Montant analysé</th><th>Écart au moins-disant</th>{hasEstimate && <th data-col-estimate>Écart estimatif</th>}<th>Complétude</th><th>Points à traiter</th></tr></thead><tbody>
-      {ordered.map((c) => <tr key={c.companyId} data-ops-synthesis-row data-company={c.companyId} className={c.isLowest ? "lowest" : ""}>
-        <td><b>{c.company}</b> <small>V{c.version}</small>{c.isLowest && <span className="badge-lowest" data-badge-lowest>Moins-disant</span>}</td>
+      <th>Entreprise</th><th>Montant analysé</th>{!single && <th>Écart vs référence</th>}{hasEstimate && <th data-col-estimate>Écart estimatif</th>}<th>Complétude</th><th>Détail</th></tr></thead><tbody>
+      {ordered.flatMap((c) => [<tr key={c.companyId} data-ops-synthesis-row data-company={c.companyId} className={c.isLowest && !single ? "lowest" : ""}>
+        <td><b>{c.company}</b> <small>V{c.version}</small>{c.isLowest && !single && <span className="badge-lowest" data-badge-lowest>Moins-disant</span>}</td>
         <td data-analysis-amount><b className="analysis-amount">{euro(c.analysisAmount)}</b>{openReasons(c).length > 0 && c.analysisAmount !== null && <span className="analysis-open" data-non-definitive>⚠ Non définitif<small data-financial-incomplete>Analyse financière incomplète</small>{openReasons(c).map((reason) => <small key={reason} data-non-definitive-reason>{reason}</small>)}</span>}
           {!c.complete && c.analysisAmount !== null && <span className="badge-partial" data-badge-partial title="Une partie des postes n’est pas chiffrée : ce montant n’est pas comparable à une offre complète.">Montant partiel</span>}
           {(c.retainedVariantsAmount || c.selectedOptionsAmount) ? <small className="analysis-breakdown" data-analysis-breakdown>base {euro(c.baseOfAnalysis)}{c.retainedVariantsAmount ? ` · variante retenue ${signedEuro(c.retainedVariantsAmount)}` : ""}{c.selectedOptionsAmount ? ` · option retenue ${signedEuro(c.selectedOptionsAmount)}` : ""}</small> : null}</td>
-        <td data-analysis-gap>{c.isLowest ? "Référence" : c.differenceToLowestAmount === null ? "—" : c.comparableToLowest ? `${signedEuro(c.differenceToLowestAmount)} · ${percent(c.differenceToLowestPercent)}` : <span className="analysis-gap-partial" data-gap-partial>{signedEuro(c.differenceToLowestAmount)} · {percent(c.differenceToLowestPercent)}<small> (offre incomplète : écart non significatif)</small></span>}</td>
+        {!single && <td data-analysis-gap>{c.isLowest ? "Référence" : c.differenceToLowestAmount === null ? "—" : c.comparableToLowest ? `${signedEuro(c.differenceToLowestAmount)} · ${percent(c.differenceToLowestPercent)}` : <span className="analysis-gap-partial" data-gap-partial>{signedEuro(c.differenceToLowestAmount)} · {percent(c.differenceToLowestPercent)}<small> (offre incomplète : écart non significatif)</small></span>}</td>}
         {hasEstimate && <td data-col-estimate>{c.differenceToEstimateAmount == null ? "—" : `${signedEuro(c.differenceToEstimateAmount)} · ${percent(c.differenceToEstimatePercent)}`}</td>}
         <td data-analysis-completeness>{c.complete ? <span className="ok-text">✓ {c.pricedLines}/{c.dceLines}</span> : <span className="portal-warn" title="Postes chiffrés sur postes du DPGF">⚠ {c.pricedLines}/{c.dceLines}</span>}</td>
-        <td data-analysis-points>{points(c) ? <b className="portal-warn">{points(c)}</b> : <span className="ok-text">0</span>}</td></tr>)}
+        <td data-analysis-points>{points(c) ? <b className="portal-warn" title="points à traiter">⚠ {points(c)}</b> : null} <button type="button" className="link-button" data-company-detail-toggle aria-expanded={detailOpen === c.companyId} onClick={() => setDetailOpen(detailOpen === c.companyId ? null : c.companyId)}>{detailOpen === c.companyId ? "Fermer" : "Détail"}</button></td></tr>,
+        ...(detailOpen === c.companyId ? [<tr key={`${c.companyId}-detail`} className="analysis-company-detail" data-company-detail={c.companyId}><td colSpan={3 + (single ? 0 : 1) + (hasEstimate ? 1 : 0)}>
+          <ul className="consult-docs">
+            {c.complete && !openReasons(c).length && !c.missingDocuments.length && !points(c) ? <li className="ok-text">✓ Offre complète : aucune réserve, aucune quantité modifiée, aucun document manquant.</li> : null}
+            {c.strengths.map((text) => <li key={text} className="tone-ok">✓ {text}</li>)}
+            {c.differentiators.map((item, index) => <li key={`${item.type}-${index}`} className={`tone-${item.tone}`}>{item.label}</li>)}
+            {openReasons(c).map((reason) => <li key={reason} className="portal-warn">⚠ {reason}</li>)}
+            {c.missingDocuments.length > 0 && <li className="portal-warn">⚠ Documents manquants : {c.missingDocuments.join(", ")}</li>}
+            <li>Montant de base {euro(c.baseOfAnalysis)}{c.selectedOptionsAmount ? ` · options retenues ${signedEuro(c.selectedOptionsAmount)}` : ""}{c.retainedVariantsAmount ? ` · variante retenue ${signedEuro(c.retainedVariantsAmount)}` : ""}</li></ul></td></tr>] : [])])}
     </tbody></table></div>
     {hasEstimate && <EstimateComparison lot={lot} companies={ordered} />}
     {lot.summary.provisional && <p className="consult-hint" data-analysis-provisional>Aucune offre n’est complète : le moins-disant est provisoire.</p>}
-    {!hasEstimate && !lot.summary.estimatesHidden && <p className="consult-hint analysis-no-estimate" data-no-estimate>Aucune estimation MOE de référence pour ce lot.</p>}
+    {!hasEstimate && !lot.summary.estimatesHidden && <small className="muted analysis-no-estimate" data-no-estimate title="Aucune estimation MOE de référence pour ce lot : les écarts à l’estimation ne sont pas calculés.">ⓘ Estimation MOE non renseignée</small>}
     <details className="analysis-details" data-analysis-details><summary>Détail du montant : base, options, variantes</summary>
       <ul className="consult-docs">{lot.companies.map((c) => <li key={c.companyId} data-analysis-detail-line><b>{c.company}</b> — montant de base {euro(c.baseOfAnalysis)}{c.selectedOptionsAmount ? ` · options retenues ${signedEuro(c.selectedOptionsAmount)}` : ""}{c.retainedVariantsAmount ? ` · variante retenue ${signedEuro(c.retainedVariantsAmount)}` : ""} → <b>montant analysé {euro(c.analysisAmount)}</b>
         {c.totalCompanyQuantities != null && <small> · montant selon les quantités de l’entreprise (information, non comparable) : {euro(c.totalCompanyQuantities)}</small>}</li>)}</ul>
@@ -159,14 +175,15 @@ function Differentiators({ lot, required }) {
   const mark = { ok: "✓", warn: "⚠", info: "•" };
   const ordered = [...lot.companies].sort((x, y) => (x.analysisAmount ?? Infinity) - (y.analysisAmount ?? Infinity));
   const compared = lot.lines.filter((line) => line.comparableCount >= 2).length;
-  return <section className="analysis-block" data-analysis-differentiators><h4>ÉLÉMENTS DIFFÉRENCIANTS</h4>
+  const diffCount = lot.companies.reduce((sum, c) => sum + c.differentiators.length, 0);
+  return <details className="analysis-block analysis-collapsible" data-analysis-differentiators><summary><h4 style={{ display: "inline" }}>Éléments différenciants ({diffCount})</h4></summary>
     <div className="analysis-diff-grid">{[...lot.companies].sort((x, y) => (x.analysisAmount ?? Infinity) - (y.analysisAmount ?? Infinity)).map((c) => <div key={c.companyId} className="analysis-diff" data-differentiators={c.company}>
       <h5>{c.company}</h5>
       <ul>{c.strengths.map((text) => <li key={text} className="tone-ok" data-differentiator-ok>✓ {text}</li>)}
         {c.differentiators.map((item, index) => <li key={`${item.type}-${index}`} className={`tone-${item.tone}`} data-differentiator={item.type}>{mark[item.tone]} {item.label}</li>)}</ul></div>)}</div>
     {required.length > 0 && <div className="analysis-sub" data-analysis-documents><h5>Documents</h5>
       <ul>{ordered.map((c) => <li key={c.companyId} data-documents-of={c.company}><b>{c.company}</b> {c.missingDocuments.length ? <span className="portal-warn">⚠ {c.missingDocuments.join(", ")} manquant{c.missingDocuments.length > 1 ? "s" : ""}</span> : <span className="ok-text">✓ Tous reçus</span>}</li>)}</ul></div>}
-  </section>;
+  </details>;
 }
 
 // --- 3 · principaux écarts économiques ----------------------------------------------------------------------------------------------------
@@ -177,19 +194,17 @@ function EconomicGaps({ lot }) {
   const sorted = useMemo(() => [...items].sort((x, y) => (sort === "percent" ? Math.abs(y.spreadPercent ?? 0) - Math.abs(x.spreadPercent ?? 0) : sort === "line" ? x.designation.localeCompare(y.designation, "fr") : sort === "company" ? x.favorCompany.localeCompare(y.favorCompany, "fr") || y.spreadAmount - x.spreadAmount : y.spreadAmount - x.spreadAmount)), [items, sort]);
   if (!items.length) return null;
   const shown = all ? sorted : sorted.slice(0, 10);
-  const byCompany = [...new Set(shown.map((item) => item.favorCompanyId))];
-  return <section className="analysis-block" data-analysis-gaps data-analysis-section="gaps"><h4>PRINCIPAUX ÉCARTS</h4>
+  return <details className="analysis-block analysis-collapsible" data-analysis-gaps data-analysis-section="gaps"><summary><h4 style={{ display: "inline" }}>Détail des écarts ({items.length})</h4></summary>
     <div className="consult-row"><label>Trier par<select data-gaps-sort value={sort} onChange={(event) => setSort(event.target.value)}>{Object.entries(GAP_SORT).map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select></label>
       <small>{all || items.length <= 10 ? `${items.length} écart${items.length > 1 ? "s" : ""}` : `Top 10 sur ${items.length} écarts`}</small></div>
-    {sort === "company" || sort === "amount" || sort === "percent" || sort === "line" ? byCompany.map((companyId) => <div key={companyId} className="analysis-gap-group" data-gaps-favor={companyId}>
-      <h5>En faveur de {lot.companies.find((c) => c.companyId === companyId)?.company}</h5>
-      <ul>{shown.filter((item) => item.favorCompanyId === companyId).map((item) => <li key={item.lineKey} data-gap-line={item.lineKey}><span className="gap-label">{item.designation}</span><b className="gap-amount">{signedEuro(-item.spreadAmount)}</b><small className="gap-percent">{percent(item.spreadPercent)}</small></li>)}</ul></div>) : null}
+    <div className="table-scroll"><table className="consult-table compact" data-gaps-table><thead><tr><th>Poste</th><th>En faveur de</th><th>Écart €</th><th>Écart %</th></tr></thead><tbody>
+      {shown.map((item) => <tr key={item.lineKey} data-gap-line={item.lineKey} data-gaps-favor={item.favorCompanyId}><td className="gap-label">{item.designation}</td><td>{lot.companies.find((c) => c.companyId === item.favorCompanyId)?.company}</td><td className="gap-amount"><b>{signedEuro(-item.spreadAmount)}</b></td><td className="gap-percent">{percent(item.spreadPercent)}</td></tr>)}</tbody></table></div>
     {items.length > 10 && <button type="button" className="link-button" data-gaps-toggle onClick={() => setAll(!all)}>{all ? "Voir le top 10" : "Voir tous les écarts"}</button>}
     {lot.economicGaps.finalGap !== null && <p className="analysis-final-gap" data-gaps-final>Écart final entre les offres <b>{euro(lot.economicGaps.finalGap)}</b></p>}
     {lot.economicGaps.top5Share != null && <p className="consult-hint" data-gaps-concentration>Les 5 plus gros écarts expliquent {lot.economicGaps.top5Share} % de l’écart cumulé des postes comparés.</p>}
     {items.length >= 10 && lot.economicGaps.drivers.length > 0 && <div className="analysis-sub" data-gaps-drivers><h5>POSTES QUI EXPLIQUENT LE PLUS L’ÉCART</h5>
       <ol>{lot.economicGaps.drivers.map((driver) => <li key={driver.lineKey}><span className="gap-label">{driver.designation}</span><b className="gap-amount">{euro(driver.spreadAmount)}</b><small className="gap-percent">{driver.share != null ? `${driver.share} %` : ""}</small></li>)}</ol></div>}
-  </section>;
+  </details>;
 }
 
 // --- 4 · comparatif ligne par ligne -------------------------------------------------------------------------------------------------------
@@ -229,7 +244,7 @@ function LineComparison({ lot, a, onAsk, id }) {
       <button type="button" className="link-button" data-line-gap-detail onClick={() => setOpen({ ...open, [key]: !open[key] })}>{open[key] ? "Fermer" : "Détail"}</button>
       {open[key] && <ul className="flag-detail">{companies.map((c) => <li key={c.companyId}>{c.company} : {euro(line.offers[c.companyId]?.amount)}</li>)}</ul>}</td>;
   };
-  return <section className="analysis-block" data-analysis-lines data-analysis-section="lines"><h4>Comparaison ligne par ligne</h4>
+  return <details className="analysis-block analysis-collapsible" data-analysis-lines data-analysis-section="lines"><summary><h4 style={{ display: "inline" }}>Comparaison ligne par ligne ({lot.lines.length})</h4></summary>
     <div className="consult-row analysis-toolbar">
       <span className="segmented" role="group" aria-label="Mode d’affichage" data-line-modes>{MODES.map(([key, label]) => <button key={key} type="button" className={mode === key ? "active" : ""} aria-pressed={mode === key} data-line-mode={key} onClick={() => setMode(key)}>{label}</button>)}</span>
       <label>Afficher<select data-line-filter value={filter} onChange={(event) => setFilter(event.target.value)}>{FILTERS.map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select></label>
@@ -245,7 +260,7 @@ function LineComparison({ lot, a, onAsk, id }) {
         {companies.map((c) => cell(line, c))}{gapCell(line)}</tr>)}
       {!visible.length && <tr><td colSpan={companies.length + 3 + (hasEstimate ? 1 : 0)} className="consult-hint" data-line-empty>Aucune ligne ne correspond à ce filtre.</td></tr>}
     </tbody></table></div>
-  </section>;
+  </details>;
 }
 
 // --- 5 · points à traiter ----------------------------------------------------------------------------------------------------------------------
@@ -267,7 +282,7 @@ function AnalysisPoints({ lot, id, revision, companies, onAsk }) {
   };
   const set = (key) => (event) => setFilters({ ...filters, [key]: event.target.value });
   return <section className="analysis-block" data-ops-points data-analysis-section="points" ref={rootRef}>
-    {total === 0 ? <p className="analysis-ok" data-points-empty>✓ Aucun point à traiter</p> : <>
+    {total === 0 ? null : <>
       <p className="analysis-points-summary" data-points-summary><b className="portal-warn">⚠ {total} point{total > 1 ? "s" : ""} à traiter</b>
         <span>{[...everything].sort((x, y) => TYPE_ORDER.indexOf(x.type) - TYPE_ORDER.indexOf(y.type)).map((item) => `${item.count} ${item.label.toLowerCase()}`).join(" · ")}</span>
         <button type="button" className="secondary" data-points-examine onClick={() => setOpen(!open)}>{open ? "Masquer les points" : `Examiner les ${total} point${total > 1 ? "s" : ""}`}</button></p>
@@ -287,11 +302,11 @@ function AnalysisPoints({ lot, id, revision, companies, onAsk }) {
 // --- 6 · variantes et réserves ------------------------------------------------------------------------------------------------------------------
 function VariantsAndReservations({ lot, decide }) {
   const any = lot.companies.some((c) => c.variants.length || c.reservations.length || c.options.length || c.quantityDisputes.length);
-  return <section className="analysis-block" data-analysis-variants data-analysis-section="variants"><h4>VARIANTES ET RÉSERVES</h4>
-    {!any && <p className="consult-hint">Aucune variante, réserve ni option pour ce lot.</p>}
-    {lot.companies.map((c) => <div className="ops-company-detail" key={c.companyId} data-ops-company-detail={c.company}>
+  if (!any) return <p className="analysis-ok" data-analysis-variants data-analysis-section="variants">✓ Aucune variante ni réserve détectée pour ce lot.</p>;
+  return <section className="analysis-block" data-analysis-variants data-analysis-section="variants"><h4>Variantes et réserves</h4>
+    {lot.companies.filter((c) => c.variants.length || c.reservations.length || c.options.length || c.quantityDisputes.length).map((c) => <div className="ops-company-detail" key={c.companyId} data-ops-company-detail={c.company}>
       <h5>{c.company}</h5>
-      {!(c.variants.length || c.reservations.length || c.options.length || c.quantityDisputes.length) ? <p className="muted">Aucune</p> : <>
+      {<>
         {c.variants.length > 0 && <div data-ops-block="variants">{c.variants.map((v) => <div className="ops-item" key={v.id} data-ops-variant>
           <span><b>Variante</b> · {v.title}{v.description ? ` — ${v.description}` : ""}</span>
           <span data-variant-impact>Impact : {v.priceImpact != null ? signedEuro(v.priceImpact) : "non chiffré"}{v.delayImpact != null ? ` · délai ${v.delayImpact > 0 ? "+" : ""}${v.delayImpact} j` : ""}</span>
@@ -358,26 +373,26 @@ function Recommendation({ lot, id, run, reload, data }) {
     await apiFetch(`/consultations/${id}/offers/${c.companyId}/${lot.lotId}/recommendation`, { method: "POST", body: JSON.stringify({ recommended: !c.recommended, note: c.recommended ? "" : text.trim() }) });
     setNote(null); reload();
   });
-  return <section className="analysis-block offer-review" data-offer-review={lot.lotId} data-analysis-recommendation data-analysis-section="recommendation"><h4>DÉCISION DU MOE</h4>
+  return <section className="analysis-block offer-review" data-offer-review={lot.lotId} data-analysis-recommendation data-analysis-section="recommendation"><h4>POINTS DE VIGILANCE AVANT DÉCISION</h4>
     <div className={`analysis-ready ${ready.remaining ? "open" : "done"}`} data-analysis-ready>
       <b>{ready.remaining ? `⚠ ${ready.remaining} point${ready.remaining > 1 ? "s" : ""} restent à traiter` : "✓ Analyse prête"}</b>
       <ul>{ready.items.map(([label, count, detail]) => <li key={label} data-ready-item={count ? "open" : "ok"}>{count ? `⚠ ${detail}` : `✓ ${label}`}</li>)}</ul>
       <small className="consult-hint">Indication seulement : elle ne bloque jamais la recommandation.</small></div>
     {facts.length > 0 && <div className="analysis-facts" data-decision-facts><h5>Éléments pouvant éclairer votre décision</h5><ul>{facts.map((fact) => <li key={fact}>{fact}</li>)}</ul>
       <small className="consult-hint">Faits calculés à partir des offres. La décision reste au MOE : Calepin ne recommande aucune entreprise.</small></div>}
-    <div className="table-scroll"><table className="consult-table compact"><thead><tr><th>Entreprise</th><th>Montant analysé</th><th>Statut d’analyse</th><th>Recommandation</th></tr></thead><tbody>
+    <div className="table-scroll"><table className="consult-table compact"><thead><tr><th>Entreprise</th><th>Montant analysé</th><th>Statut d’analyse</th><th>Choix du MOE</th></tr></thead><tbody>
       {ordered.map((c) => <tr key={c.companyId} data-offer-review-row={c.companyId} data-analysis-status={c.analysisStatus} className={c.analysisStatus === "DISCARDED" ? "discarded" : ""}>
         <td><b>{c.company}</b> <small>V{c.version}</small></td>
         <td data-offer-analyzed>{euro(c.analysisAmount)} <small>{c.isLowest ? "Moins-disante" : c.differenceToLowestPercent != null ? percent(c.differenceToLowestPercent) : ""}</small>{!c.complete && c.analysisAmount !== null ? <small className="portal-warn"> · partiel ({c.pricedLines}/{c.dceLines})</small> : null}</td>
         <td><select value={c.analysisStatus} data-offer-analysis-select onChange={(event) => setStatus(c, event.target.value)}>{Object.entries(ANALYSIS_STATUS).map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select></td>
-        <td>{c.recommended && <span className="ok-text" data-offer-recommended>★ Recommandée par le MOE{c.recommendationNote ? ` — ${c.recommendationNote}` : ""} </span>}
-          <button type="button" data-offer-recommend disabled={c.analysisStatus === "DISCARDED" && !c.recommended} onClick={() => recommend(c)}>{c.recommended ? "Retirer la recommandation" : `Recommander ${c.company}`}</button></td></tr>)}
+        <td>{c.recommended && <span className="ok-text" data-offer-recommended>★ Choix du MOE{c.recommendationNote ? ` — ${c.recommendationNote}` : ""} </span>}
+          <button type="button" data-offer-recommend disabled={c.analysisStatus === "DISCARDED" && !c.recommended} onClick={() => recommend(c)}>{c.recommended ? "Retirer ce choix" : "Retenir cette entreprise"}</button></td></tr>)}
     </tbody></table></div>
     <p className={lot.summary.blockingPoints ? "portal-warn" : "ok-text"} data-reco-blocking>{lot.summary.blockingPoints ? `⚠ ${lot.summary.blockingPoints} point${lot.summary.blockingPoints > 1 ? "s" : ""} bloquant${lot.summary.blockingPoints > 1 ? "s" : ""} restant${lot.summary.blockingPoints > 1 ? "s" : ""}.` : "Aucun point bloquant restant."}</p>
     <label className="reco-note">Motif de la décision (facultatif)<textarea rows={3} data-reco-note value={text} placeholder="Pourquoi ce choix ? (facultatif)" onChange={(event) => setNote(event.target.value)} /></label>
-    <p className="consult-hint">La recommandation est un avis du maître d’œuvre : elle n’attribue pas le lot et n’est jamais déduite du prix.</p>
+    <p className="consult-hint">Ce choix est un avis du maître d’œuvre : il n’attribue pas le lot et n’est jamais déduit du prix. Calepin analyse, le MOE décide.</p>
     <div className="analysis-decisions" data-analysis-decisions>
-      <p data-moe-recommendation><b>Recommandation MOE</b> : {recommended ? recommended.company : "aucune pour le moment"}</p>
+      <p data-moe-recommendation><b>Choix du MOE</b> : {recommended ? recommended.company : "aucun pour le moment"}</p>
       {award && <p data-moa-decision><b>Décision d’attribution</b> : {award.company} retenue</p>}</div>
   </section>;
 }

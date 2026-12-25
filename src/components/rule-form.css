@@ -1,0 +1,117 @@
+/* 1037 — modale « Personnaliser cette question » : hiérarchie visuelle, espacements, pastilles, badges et domaines homogènes. */
+[data-question-editor]{--qe-ink:#1d2b25;--qe-muted:#5b6a62;--qe-line:#dfe6e1;--qe-soft:#f5f8f6;--qe-brand:#17372e;--qe-radius:12px}
+
+/* Pastilles : onglets, portée, domaines, réponses — une seule forme, une seule taille */
+[data-question-editor] .qe-pill{display:inline-flex;align-items:center;justify-content:center;gap:6px;height:34px;padding:0 12px;border:1px solid #cfd9d4;border-radius:10px;background:#fff;color:var(--qe-ink);font:inherit;font-size:13px;font-weight:600;line-height:1;white-space:nowrap;cursor:pointer;box-sizing:border-box;flex:0 0 auto;width:auto;transition:background .12s,border-color .12s}
+[data-question-editor] .qe-pill:hover{background:#eef4f0}
+[data-question-editor] .qe-pill:is([aria-selected=true],[aria-checked=true],[aria-pressed=true],.on){background:var(--qe-brand);border-color:var(--qe-brand);color:#fff}
+[data-question-editor] .qe-pill:focus-visible,[data-question-editor] .qe-edit:focus-visible,[data-question-editor] .qe-link:focus-visible{outline:2px solid #2f6b4f;outline-offset:2px}
+[data-question-editor] .qe-pill.sm{height:30px;padding:0 10px;font-size:12.5px;border-radius:8px;font-weight:500}
+[data-question-editor] .qe-pills{display:flex;flex-wrap:wrap;gap:6px;min-width:0}
+
+/* Pied de page : « Fermer » est un vrai bouton Calepin, pas un lien natif */
+[data-question-editor] .qe-close{height:36px;padding:0 18px;border:1px solid #cfd9d4;border-radius:10px;background:#fff;color:var(--qe-brand);font:inherit;font-weight:600;cursor:pointer}
+[data-question-editor] .qe-close:hover{background:#eef4f0}
+
+/* Cartes : marges internes confortables, hiérarchie titre / contenu */
+[data-question-editor] .qe-card{display:grid;gap:8px;padding:12px 14px;border:1px solid var(--qe-line);border-radius:var(--qe-radius);background:#fff;min-width:0;overflow-wrap:anywhere}
+[data-question-editor] .qe-card>h4,[data-question-editor] .qe-title{margin:0;font-size:14px;font-weight:700;color:var(--qe-ink)}
+[data-question-editor] .qe-sub{margin:0;font-size:12.5px;line-height:1.45;color:var(--qe-muted)}
+
+/* Règle : SI / ALORS / Conséquences */
+[data-question-editor] .qe-rule{display:grid;grid-template-columns:minmax(0,1fr);gap:10px;padding:12px 14px;border:1px solid var(--qe-line);border-left:4px solid #86ae9d;border-radius:var(--qe-radius);background:#fff;min-width:0;overflow-wrap:anywhere}
+[data-question-editor] .qe-rule[data-origin=project],[data-question-editor] .qe-rule[data-origin=agency]{border-left-color:#c9a227;background:#fffdf5}
+[data-question-editor] [data-edit-rule]{cursor:pointer}
+[data-question-editor] [data-edit-rule]:hover{background:#fffaf0}
+[data-question-editor] .qe-rule-head{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+[data-question-editor] .qe-rule-head .qe-spacer{flex:1 1 auto}
+[data-question-editor] .qe-row{display:grid;grid-template-columns:84px minmax(0,1fr);gap:10px;align-items:start}
+[data-question-editor] .qe-rule>[data-q-rule-example]{grid-column:1/-1}
+[data-question-editor] .qe-row+.qe-row{padding-top:10px;border-top:1px dashed #e4eae6}
+@supports (grid-template-columns:subgrid){
+  [data-question-editor] .qe-rule{grid-template-columns:max-content minmax(0,1fr);column-gap:12px}
+  [data-question-editor] .qe-rule>.qe-rule-head{grid-column:1/-1}
+  [data-question-editor] .qe-rule>.qe-row{grid-column:1/-1;grid-template-columns:subgrid;column-gap:12px}
+}
+[data-question-editor] .qe-key{display:inline-block;justify-self:start;padding:3px 8px;border-radius:6px;background:#eef2ef;color:#3b4d44;font-size:11px;font-weight:700;letter-spacing:.03em;text-transform:uppercase;white-space:nowrap}
+[data-question-editor] .qe-row[data-part=if] .qe-key{background:#e8f0fa;color:#214c86}
+[data-question-editor] .qe-row[data-part=then] .qe-key{background:#e6f4ea;color:#195138}
+[data-question-editor] .qe-row[data-part=effects] .qe-key{background:#f2ecff;color:#68419a}
+[data-question-editor] .qe-row>div{display:grid;gap:6px;min-width:0;font-size:13.5px;line-height:1.5}
+[data-question-editor] .qe-row>.qe-domains{display:flex;flex-wrap:wrap;gap:6px}
+[data-question-editor] .qe-row ul{margin:0;padding:0;list-style:none;display:grid;gap:8px}
+[data-question-editor] .qe-row li{display:grid;gap:4px;margin:0}
+@media (max-width:560px){[data-question-editor] .qe-row{grid-template-columns:minmax(0,1fr);gap:6px}}
+
+/* Badges de statut harmonisés : Conditionnel, Toujours applicable, À implémenter… */
+[data-question-editor] .qe-badge{display:inline-flex;align-items:center;height:22px;padding:0 9px;border-radius:999px;font-size:11.5px;font-weight:600;white-space:nowrap;background:#f1f3f0;color:#5e655c}
+[data-question-editor] .qe-badge[data-tone=always]{background:#e8f3ec;color:#2f6b4f}
+[data-question-editor] .qe-badge[data-tone=conditional]{background:#f7f3e1;color:#6b5a12}
+[data-question-editor] .qe-badge[data-tone=todo]{background:#fbeaea;color:#8a2d2d}
+[data-question-editor] .qe-badge[data-tone=proposed]{background:#fff1d2;color:#85480f}
+[data-question-editor] .qe-origin{display:inline-flex;align-items:center;height:22px;padding:0 9px;border-radius:6px;border:1px solid #cfd9d4;font-size:11.5px;font-weight:600;color:#3b4d44;background:#fff}
+[data-question-editor] .qe-origin[data-origin=project],[data-question-editor] .qe-origin[data-origin=agency]{border-color:#e3cd7a;background:#fff8dc;color:#6b5a12}
+
+/* Domaines : une couleur par domaine, partout */
+.qe-domain{display:inline-block;border-radius:6px;padding:3px 8px;background:#e6f4ea;color:#195138;font-size:12px;font-weight:700;white-space:nowrap}
+.qe-domain[data-domain=dpgf]{background:#e8f1ff;color:#214c86}
+.qe-domain[data-domain=planning]{background:#f2ecff;color:#68419a}
+.qe-domain[data-domain=control],.qe-domain[data-domain=interfaces]{background:#fff1d2;color:#85480f}
+[data-question-editor] .qe-domains{display:flex;gap:6px;flex-wrap:wrap}
+
+/* Boutons crayon / actions discrètes */
+[data-question-editor] .qe-edit{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-width:32px;height:32px;padding:0 8px;border:1px solid #d5e0da;background:#fff;color:#174535;border-radius:8px;font:inherit;font-size:13px;cursor:pointer;width:auto}
+[data-question-editor] .qe-edit:hover{background:#e2eee7}
+[data-question-editor] .qe-edit.danger{color:#8a2d2d}
+[data-question-editor] .qe-edit.danger:hover{background:#fbeaea}
+[data-question-editor] .qe-link{border:0;background:none;padding:2px 0;color:#1b4f7f;font:inherit;font-size:13px;font-weight:600;cursor:pointer;text-align:left;width:fit-content}
+[data-question-editor] .qe-link:hover{text-decoration:underline}
+[data-question-editor] .qe-link.danger{color:#8a2d2d}
+
+/* Détails techniques : repliés par défaut, réservés à l'audit */
+[data-question-editor] .qe-tech{border:1px dashed #cfd9d4;border-radius:var(--qe-radius);padding:8px 12px;background:#fafbfa;min-width:0}
+[data-question-editor] .qe-tech>summary{cursor:pointer;font-size:12.5px;font-weight:600;color:#51665e}
+[data-question-editor] .qe-tech[open]>summary{margin-bottom:8px}
+[data-question-editor] .qe-tech-body{display:grid;gap:10px;font-size:12px;line-height:1.5;color:#51665e;overflow-wrap:anywhere}
+[data-question-editor] .qe-tech-body code{font-size:11.5px;background:#eef1ee;border-radius:4px;padding:1px 4px}
+[data-question-editor] .qe-tech-body dl{margin:0;display:grid;grid-template-columns:minmax(0,max-content) minmax(0,1fr);gap:2px 10px}
+[data-question-editor] .qe-tech-body dt{font-weight:600}
+[data-question-editor] .qe-tech-body dd{margin:0}
+
+/* Bloc de personnalisation (liste + formulaire) */
+.qe-form{display:grid;grid-template-columns:minmax(0,1fr);gap:12px;padding:14px;background:#f3f7f4;border:1px solid #dbe6df;border-radius:14px;font-size:13px;overflow-wrap:anywhere}
+.qe-form>header{display:flex;gap:10px;align-items:center;flex-wrap:wrap;justify-content:space-between}
+.qe-form>header .qe-head-title{display:grid;gap:2px;min-width:0}
+.qe-form>header b{font-size:14px}
+.qe-form .qe-count{color:#5b6a62;font-size:12.5px}
+.qe-form .qe-add{height:34px;padding:0 14px;border:1px solid #17372e;border-radius:10px;background:#17372e;color:#fff;font:inherit;font-weight:600;cursor:pointer;width:auto}
+.qe-form .qe-add:disabled{opacity:.5;cursor:not-allowed}
+.qe-form .qe-note{margin:0;font-size:12.5px;color:#5b6a62;line-height:1.45}
+.qe-form .qe-warn{margin:0;padding:8px 10px;border-radius:8px;background:#fff4e0;color:#7a4a00;font-size:12.5px}
+.qe-form .qe-ok{margin:0;padding:8px 10px;border-radius:8px;background:#e8f3ec;color:#1f5c3f;font-size:12.5px}
+.qe-form label{display:grid;gap:4px;min-width:0}
+.qe-form :is(input:not([type=checkbox]):not([type=radio]),textarea,select){border:1px solid #d5e0da;background:#fff;color:#174535;padding:9px 10px;border-radius:8px;max-width:100%;min-width:0;font:inherit;width:100%;box-sizing:border-box}
+.qe-form textarea{min-height:76px;resize:vertical}
+.qe-extra{display:grid;gap:4px;padding:8px 10px;border:1px solid #ecd9a0;border-radius:10px;background:#fffbea}
+
+/* Éditeur d'une règle */
+.qe-editor{display:grid;gap:12px;padding:14px;border:1px solid #cfd9d4;border-radius:12px;background:#fff}
+.qe-editor fieldset{display:grid;gap:8px;margin:0;padding:0;border:0;min-width:0}
+.qe-editor legend{padding:0;margin-bottom:2px;font-size:13.5px;font-weight:600;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.qe-editor .qe-key{display:inline-block;padding:3px 8px;border-radius:6px;background:#eef2ef;color:#3b4d44;font-size:11px;font-weight:700;letter-spacing:.04em;text-transform:uppercase}
+.qe-editor fieldset[data-part=if] .qe-key{background:#e8f0fa;color:#214c86}
+.qe-editor fieldset[data-part=then] .qe-key{background:#e6f4ea;color:#195138}
+.qe-editor fieldset[data-part=and] .qe-key{background:#fdf0d2;color:#85480f}
+.qe-editor .qe-cond{display:grid;gap:8px;padding:10px;border:1px solid var(--qe-line,#dfe6e1);border-radius:10px;background:#fafbfa}
+.qe-editor .qe-cond-head{display:flex;gap:8px;align-items:center}
+.qe-editor .qe-cond-head select{flex:1 1 auto}
+.qe-preview{display:grid;gap:6px;padding:10px 12px;border-radius:10px;background:#f4f9f5;border:1px solid #cfe0d5}
+.qe-preview[data-state=none]{background:#f7f7f4;border-color:#e3e5de}
+.qe-preview b{font-size:13px}
+.qe-editor>footer{display:flex;gap:8px;align-items:center;flex-wrap:wrap;justify-content:flex-end;padding-top:6px}
+.qe-editor>footer .qe-spacer{flex:1 1 auto}
+.qe-editor>footer button{height:36px;padding:0 16px;border-radius:10px;font:inherit;font-weight:600;cursor:pointer;width:auto}
+.qe-editor>footer .primary{background:#17372e;color:#fff;border:1px solid #17372e}
+.qe-editor>footer .primary:disabled{opacity:.5;cursor:not-allowed}
+.qe-editor>footer .secondary{background:#fff;color:#17372e;border:1px solid #cfd9d4}
+.qe-editor>footer .danger{background:#fff;color:#8a2d2d;border:1px solid #e6c4c4}

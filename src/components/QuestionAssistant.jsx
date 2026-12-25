@@ -1,16 +1,19 @@
 import { useEffect, useState } from "react";
-import { MessageCircleQuestion, X } from "lucide-react";
+import { createPortal } from "react-dom";
+import { MessageCircleQuestion } from "lucide-react";
 import { apiFetch } from "../api/client";
+import { openAssistant, useDockTab } from "../assistantDock";
 
 const QUICK = [["QUESTION_EXPLANATION", "Pourquoi cette question ?"], ["DOCUMENT_SEARCH", "Que dit le programme ?"], ["ANSWER_RECOMMENDATION", "Que dois-je répondre ?"], ["CONSISTENCY_CHECK", "Est-ce cohérent ?"]];
 const BASIS = { FACT: ["Fait sourcé", "ok"], INFERENCE: ["À interpréter", "warn"], UNKNOWN: ["Information insuffisante", "bad"] };
 const errorText = (reason) => reason?.detail?.message || reason?.message || "L’assistant est indisponible.";
 
-/** Assistant du questionnaire (carte 688) : disponible dès l'écran Questionnaire, sans sélection de texte. Il lit la question courante, les réponses du projet et les documents ; il propose, il n'écrit jamais :
+/** Aide au questionnaire (carte 688), désormais un onglet de l'Assistant Calepin (un seul assistant). Elle lit la question courante, les réponses du projet et les documents ; elle propose, elle n'écrit jamais :
  *  « Utiliser cette réponse » est le seul geste qui modifie le questionnaire. Aucune réponse n'est inventée : sans source, « Information insuffisante ». */
 export function QuestionAssistant({ projectId, workId, onUse }) {
-  const [open, setOpen] = useState(false), [questionId, setQuestionId] = useState(null), [text, setText] = useState("");
+  const [questionId, setQuestionId] = useState(null), [text, setText] = useState("");
   const [thread, setThread] = useState([]), [busy, setBusy] = useState(false), [used, setUsed] = useState({});
+  const slot = useDockTab("questionnaire", "Questionnaire");
   // la question courante = la dernière sur laquelle l'utilisateur a cliqué ou saisi
   useEffect(() => {
     const track = (event) => { const node = event.target?.closest?.("[data-question-id]"); if (node) setQuestionId(node.getAttribute("data-question-id")); };
@@ -18,7 +21,7 @@ export function QuestionAssistant({ projectId, workId, onUse }) {
     return () => { document.removeEventListener("focusin", track); document.removeEventListener("click", track); };
   }, []);
   const ask = async (message, quick = null) => {
-    setBusy(true); setOpen(true);
+    setBusy(true); openAssistant({ tab: "questionnaire" });
     const asked = message || QUICK.find(([id]) => id === quick)?.[1] || "";
     try {
       const result = await apiFetch(`/cctps/${projectId}/assistant/questionnaire`, { method: "POST", body: JSON.stringify({ message: asked, question_id: questionId, work_id: workId || null, quick }) });
@@ -31,9 +34,8 @@ export function QuestionAssistant({ projectId, workId, onUse }) {
       setUsed((current) => ({ ...current, [entry.id]: "action" }));
     } catch (reason) { setUsed((current) => ({ ...current, [entry.id]: `error:${errorText(reason)}` })); }
   };
-  if (!open) return <button type="button" className="secondary qa-open" data-qa-open onClick={() => setOpen(true)}><MessageCircleQuestion size={15} /> Assistant du questionnaire</button>;
-  return <aside className="qa-panel" data-question-assistant aria-label="Assistant du questionnaire" style={{ border: "1px solid var(--border, #d8dee4)", borderRadius: 8, padding: 12, margin: "8px 0", display: "grid", gap: 8 }}>
-    <header style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}><b>Assistant du questionnaire</b><button type="button" className="link-button" aria-label="Fermer l’assistant" data-qa-close onClick={() => setOpen(false)}><X size={14} /></button></header>
+  const launcher = <button type="button" className="secondary qa-open" data-qa-open onClick={() => openAssistant({ tab: "questionnaire" })}><MessageCircleQuestion size={15} /> Assistant Calepin</button>;
+  const panel = <aside className="qa-panel" data-question-assistant aria-label="Questionnaire — Assistant Calepin" style={{ padding: 12, display: "grid", gap: 8, overflow: "auto" }}>
     <small className="muted" data-qa-context>{questionId ? `Question en cours : ${questionId}` : "Cliquez sur une question pour que l’assistant sache laquelle vous regardez."}</small>
     <div className="qa-quick" data-qa-quick style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>{QUICK.map(([id, label]) => <button key={id} type="button" className="secondary" data-qa-quick-question={id} disabled={busy} onClick={() => ask("", id)}>{label}</button>)}</div>
     <form onSubmit={(event) => { event.preventDefault(); if (text.trim()) ask(text.trim()); }} style={{ display: "flex", gap: 6 }}>
@@ -52,4 +54,5 @@ export function QuestionAssistant({ projectId, workId, onUse }) {
     </article>)}</div>
     <small className="muted">L’assistant ne remplit jamais le questionnaire à votre place : il cite ses sources ou dit qu’il ne sait pas.</small>
   </aside>;
+  return <>{launcher}{slot && createPortal(panel, slot)}</>;
 }

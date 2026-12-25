@@ -1,0 +1,132 @@
+/* 1025 — Mode mobile Calepin (< 768 px). Un layout dédié, pas un desktop compressé : header simple + menu plein écran, un seul overlay à la fois,
+   Assistant plein écran compact, cibles tactiles ≥ 44 px, marges de 16 px, zones sûres (iPhone / Android). */
+@media (max-width: 767px) {
+  html, body { overflow-x: hidden; }
+  body { font-size: 16px; }
+
+  /* header : logo + « À faire » + menu */
+  .topbar { display: flex !important; align-items: center; gap: 8px; padding: max(8px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) 8px max(16px, env(safe-area-inset-left)); min-height: 56px; }
+  .topbar { backdrop-filter: none !important; -webkit-backdrop-filter: none !important; }   /* sinon le menu plein écran (position: fixed) reste enfermé dans l’en-tête */
+  .topbar > .project-crumb, .topbar > .workspace-tabs, .topbar > div:empty { display: none; }
+  .topbar .logo-button { flex: 0 0 auto; }
+  .topbar .account-area { display: flex; flex: 1 1 auto; justify-content: flex-end; align-items: center; gap: 8px; }
+  .topbar .account-area > :not([data-open-tasks]):not(.topbar-burger) { display: none; }
+  .topbar .topbar-function, .topbar .topbar-burger { min-height: 44px; min-width: 44px; }
+  .topbar-burger { display: inline-flex; align-items: center; justify-content: center; border: 1px solid #dfe5dd; border-radius: 12px; background: #fff; color: #17372e; cursor: pointer; }
+  .topbar .topbar-function span:not(.tab-badge) { display: inline; }
+
+  /* menu global : plein écran */
+  .topbar .account-area.is-open { position: fixed; inset: 0; width: 100vw !important; max-width: none !important; margin: 0 !important; height: 100dvh; z-index: 3000; flex-direction: column; align-items: stretch; justify-content: flex-start; gap: 10px; padding: calc(72px + env(safe-area-inset-top)) 16px calc(24px + env(safe-area-inset-bottom)); background: #f7f6f1; overflow-y: auto; }
+  .topbar .account-area.is-open > * { display: flex !important; }
+  .topbar .account-area.is-open > .topbar-burger { position: fixed; top: max(8px, env(safe-area-inset-top)); right: 16px; z-index: 3001; }
+  .topbar .account-area.is-open .topbar-function, .topbar .account-area.is-open .logout-button, .topbar .account-area.is-open .workspace-switcher-button, .topbar .account-area.is-open .notification-bell > button { width: 100%; min-height: 52px; justify-content: flex-start; gap: 12px; padding: 0 16px; font-size: 16px; border-radius: 14px; }
+  .topbar .account-area.is-open .workspace-switcher { width: 100%; }
+  .topbar .account-area.is-open .workspace-switcher-button { max-width: none; }
+  .topbar .account-area.is-open .workspace-menu { position: static; width: 100%; margin-top: 8px; box-shadow: none; }
+  .topbar .account-area.is-open .logout-label { display: inline; }
+  .topbar .account-area.is-open .logout-button { display: flex !important; align-items: center; height: 52px; color: #17372e; opacity: 1; background: #fff; border: 1px solid #e3e7e0; }
+  .topbar .account-area.is-open .notification-bell > button { display: flex !important; flex-direction: row; align-items: center; background: #fff; border: 1px solid #e3e7e0; height: 52px; }
+  .topbar .account-area:not(.is-open) .logout-label { display: none; }
+  .topbar .account-area.is-open .notification-bell { width: 100%; }
+  .topbar .account-area.is-open .notification-bell > button::after { content: "Notifications"; font-size: 16px; font-weight: 600; margin-left: 8px; }
+
+  /* bouton Calepin : jamais au-dessus d'un overlay, jamais sur le contenu */
+  body[data-overlay]:not([data-overlay=""]) .site-assistant-launch { display: none !important; }
+  .site-assistant-launch { bottom: max(16px, env(safe-area-inset-bottom)); right: 16px; }
+  main, .project-overview, .project-documents, .layout-portfolio { padding-bottom: calc(88px + env(safe-area-inset-bottom)); }
+
+  /* Assistant : plein écran compact */
+  .site-assistant-panel { inset: 0 !important; width: 100% !important; max-width: none !important; height: 100dvh !important; border-radius: 0 !important; }
+  .site-assistant-panel > header { padding-top: max(10px, env(safe-area-inset-top)); }
+  .site-assistant-brand small { display: none; }
+  .site-assistant-panel > header { display: flex; align-items: center; gap: 4px; }
+  .site-assistant-brand { flex: 1 1 auto; min-width: 0; }
+  .site-assistant-header-actions { display: contents; }
+  .site-assistant-header-actions [data-assistant-expand], .site-assistant-header-actions .site-assistant-more { display: none; }
+  .site-assistant-mobile-back { order: -1; font-size: 0 !important; min-width: 44px; min-height: 44px; }
+  .site-assistant-mobile-back::before { content: "←"; font-size: 22px; color: #fff; }
+  .site-assistant-header-actions button { min-width: 44px; min-height: 44px; }
+  .site-assistant-capabilities { display: none; }
+  .site-assistant-empty > div > button:nth-child(n+5) { display: none; }
+  .site-assistant-panel form, .site-assistant-panel [data-site-assistant-composer] { position: sticky; bottom: 0; padding-bottom: max(10px, env(safe-area-inset-bottom)); background: #fff; }
+
+  /* pages : marges 16 px, une colonne, rien de plus large que l'écran */
+  .project-overview, .project-documents, .projects-page { padding-left: 16px !important; padding-right: 16px !important; }
+  .project-overview h1, .projects-page h1 { font-size: 32px; line-height: 1.1; }
+  input, select, textarea { font-size: 16px; max-width: 100%; }   /* 16 px : iOS ne zoome pas dans les champs */
+  button, .ef-btn, [role="tab"] { min-height: 44px; }
+  .ef-btn-sm { min-height: 44px; }
+  .project-nav button { min-height: 44px; }
+  .project-stage-grid { grid-template-columns: 1fr !important; }
+  .ef-wic-done { flex-direction: column; align-items: stretch; }
+  [data-work-form] label, [data-work-form] .ef-field { width: 100%; }
+}
+
+/* 1025 (suite) — navigation projet en barre du bas, DPGF et Planning en cartes, Bibliothèque dans le menu */
+.mobile-project-nav, .mobile-sheet-backdrop, .mobile-only-menu { display: none; }
+@media (max-width: 767px) {
+  /* barre du bas : Accueil · Documents · CCTP · Plus */
+  .project-nav .project-nav-items { display: none !important; }
+  .mobile-project-nav { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; position: fixed; left: 0; right: 0; bottom: 0; z-index: 900;
+    padding: 6px 8px max(6px, env(safe-area-inset-bottom)); background: #fff; border-top: 1px solid #e3e7e0; box-shadow: 0 -6px 18px -12px rgba(27,47,41,.25); }
+  .mobile-project-nav button { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; min-height: 52px; border: 0; background: transparent;
+    color: #5f6f68; font: inherit; font-size: 12px; font-weight: 600; border-radius: 12px; cursor: pointer; }
+  .mobile-project-nav button.active { color: #17372e; background: #eef5f0; }
+  body[data-overlay]:not([data-overlay=""]):not([data-overlay="more"]) .mobile-project-nav { display: none; }
+  body:has(.mobile-project-nav) .site-assistant-launch { bottom: calc(76px + env(safe-area-inset-bottom)) !important; }
+  body:has(.mobile-project-nav) main { padding-bottom: calc(150px + env(safe-area-inset-bottom)) !important; }
+  .mobile-sheet-backdrop { display: block; position: fixed; inset: 0; z-index: 2500; background: rgba(23,44,39,.35); }
+  .mobile-sheet { position: absolute; left: 0; right: 0; bottom: 0; background: #fff; border-radius: 18px 18px 0 0; padding: 12px 16px max(16px, env(safe-area-inset-bottom)); display: grid; gap: 6px; }
+  .mobile-sheet header { display: flex; justify-content: space-between; align-items: center; min-height: 44px; }
+  .mobile-sheet header button { min-width: 44px; min-height: 44px; border: 0; background: transparent; }
+  .mobile-sheet > button { display: flex; align-items: center; gap: 12px; min-height: 52px; padding: 0 14px; border: 1px solid #e3e7e0; border-radius: 14px; background: #fff; font: inherit; font-size: 16px; font-weight: 600; color: #17372e; }
+  .mobile-sheet > button.active { background: #eef5f0; border-color: #b9d3c3; }
+
+  /* Bibliothèque agence : dans le menu, plus au milieu de l'accueil */
+  [data-home-library] { display: none !important; }
+  .topbar .account-area.is-open .mobile-only-menu { display: flex !important; width: 100%; min-height: 52px; justify-content: flex-start; gap: 12px; padding: 0 16px; font-size: 16px; border-radius: 14px; }
+
+  /* filtres des projets : une ligne compacte qui défile, sans grande carte */
+  .folder-bar { padding: 6px 0 !important; background: transparent !important; border: 0 !important; box-shadow: none !important; }
+  .folder-chips { flex-wrap: nowrap !important; overflow-x: auto; scrollbar-width: none; }
+  .folder-chips > * { flex: 0 0 auto; }
+
+  /* DPGF : chaque ligne devient une carte */
+  .devis-table-wrap { overflow: visible !important; }
+  table.devis-table[data-devis-main] { display: block; width: 100% !important; min-width: 0 !important; border: 0; }
+  table.devis-table[data-devis-main] colgroup, table.devis-table[data-devis-main] thead { display: none; }
+  table.devis-table[data-devis-main] tbody { display: grid; gap: 10px; }
+  table.devis-table[data-devis-main] tr.devis-group { display: block; }
+  table.devis-table[data-devis-main] tr.devis-group td { display: block; padding: 10px 2px 0; border: 0; font-weight: 700; }
+  table.devis-table[data-devis-main] tr.devis-row { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 12px; padding: 12px; border: 1px solid #e3e7e0; border-radius: 14px; background: #fff; }
+  table.devis-table[data-devis-main] tr.devis-row > td { display: block; padding: 0 !important; border: 0 !important; min-width: 0; text-align: left !important; }
+  table.devis-table[data-devis-main] tr.devis-row > td:nth-child(1) { display: none; }
+  table.devis-table[data-devis-main] tr.devis-row > td:nth-child(2), table.devis-table[data-devis-main] tr.devis-row > td:nth-child(3), table.devis-table[data-devis-main] tr.devis-row > td:nth-child(9) { grid-column: 1 / -1; }
+  table.devis-table[data-devis-main] tr.devis-row > td:nth-child(n+4)::before { display: block; font-size: 11px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: #8a968f; margin-bottom: 2px; }
+  table.devis-table[data-devis-main] tr.devis-row > td:nth-child(4)::before { content: "Unité"; }
+  table.devis-table[data-devis-main] tr.devis-row > td:nth-child(5)::before { content: "Quantité"; }
+  table.devis-table[data-devis-main] tr.devis-row > td:nth-child(6)::before { content: "Prix unitaire HT"; }
+  table.devis-table[data-devis-main] tr.devis-row > td:nth-child(7)::before { content: "Total HT"; }
+  table.devis-table[data-devis-main] tr.devis-row > td:nth-child(8)::before { content: "Statut"; }
+  table.devis-table[data-devis-main] tr.devis-row > td:nth-child(9)::before { content: none; }
+  table.devis-table[data-devis-main] tr.devis-row input, table.devis-table[data-devis-main] tr.devis-row select { width: 100% !important; min-height: 44px; }
+  table.devis-table[data-devis-main] tr:not(.devis-row):not(.devis-group) { display: block; }
+  table.devis-table[data-devis-main] tr:not(.devis-row):not(.devis-group) > td { display: block; }
+
+  /* Planning : une carte par activité, sans diagramme compressé */
+  .pln-gantt-scroll { overflow: visible !important; }
+  .pln-axis, [data-planning-axis], .pln-track, .pln-target-line, .pln-today-line, [data-planning-today] { display: none !important; }
+  .pln-row { display: block !important; width: auto !important; margin-bottom: 10px; border: 1px solid #e3e7e0; border-radius: 14px; background: #fff; }
+  .pln-row .pln-label { width: auto !important; display: grid !important; grid-template-columns: 1fr 1fr !important; gap: 6px 12px; padding: 12px; position: static !important; }
+  .pln-row .pln-label > span { min-width: 0; }
+  .pln-row .pln-c-num { display: none; }
+  .pln-row .pln-c-name { grid-column: 1 / -1; white-space: normal; }
+  .pln-row .pln-c-name b { white-space: normal; }
+  .pln-row .pln-drag { display: none; }
+  .pln-row .pln-c-dur::before, .pln-row .pln-c-start::before, .pln-row .pln-c-finish::before, .pln-row .pln-c-pred::before { display: block; font-size: 11px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: #8a968f; }
+  .pln-row .pln-c-dur::before { content: "Durée"; }
+  .pln-row .pln-c-start::before { content: "Début"; }
+  .pln-row .pln-c-finish::before { content: "Fin"; }
+  .pln-row .pln-c-pred::before { content: "Après"; }
+  .pln-row input { min-height: 44px; width: 100% !important; }
+}

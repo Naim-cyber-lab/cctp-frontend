@@ -23,12 +23,12 @@ export function ConsultationsPage({ projects, initialProjectId = "", target = nu
           <button role="tab" className={tab === "directory" ? "active" : ""} data-consult-tab="directory" onClick={() => setTab("directory")}>Annuaire des entreprises</button>
         </nav>
       </header>
-      {tab === "directory" ? <Directory /> : openId ? <ConsultationDetail id={openId} project={projects.find((p) => p.id === projectId)} initialTab={target?.consultationId === openId ? target.tab : undefined} onBack={() => setOpenId(null)} /> : <List projects={projects} projectId={projectId} setProjectId={setProjectId} onOpen={setOpenId} />}
+      {tab === "directory" ? <Directory /> : openId ? <ConsultationDetail id={openId} project={projects.find((p) => p.id === projectId)} initialTab={target?.consultationId === openId ? target.tab : undefined} onBack={() => setOpenId(null)} /> : <List projects={projects} projectId={projectId} setProjectId={setProjectId} onOpen={setOpenId} fixed={Boolean(initialProjectId)} />}
     </main>
   );
 }
 
-function List({ projects, projectId, setProjectId, onOpen }) {
+function List({ projects, projectId, setProjectId, onOpen, fixed }) {
   const [items, setItems] = useState(null);
   const [name, setName] = useState("");
   const [asking, setAsking] = useState(false);
@@ -57,7 +57,8 @@ function List({ projects, projectId, setProjectId, onOpen }) {
   return (
     <section className="consult-card">
       <div className="consult-row">
-        <label>Projet<select value={projectId} data-consult-project onChange={(e) => setProjectId(e.target.value)}><option value="all">Tous les projets</option>{projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select></label>
+        {fixed ? <div className="consult-project-context" data-consult-project-context><small className="muted">Projet</small> <b>{projects.find((p) => p.id === projectId)?.name || ""}</b></div>
+          : <label>Projet<select value={projectId} data-consult-project onChange={(e) => setProjectId(e.target.value)}><option value="all">Tous les projets</option>{projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select></label>}
         <button className="primary" data-consult-create onClick={() => { setName(""); setAsking(true); }}><Plus size={15} /> Nouvelle consultation</button>
       </div>
       {asking && <div className="consult-modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && setAsking(false)}>
@@ -69,7 +70,7 @@ function List({ projects, projectId, setProjectId, onOpen }) {
           <div className="consult-buttons"><button type="submit" className="primary" data-consult-create-confirm>Créer la consultation</button><button type="button" onClick={() => setAsking(false)}>Annuler</button></div>
         </form></div>}
       {error && <div className="quotes-error">{error}</div>}
-      {!items ? <div className="quotes-loading"><LoaderCircle className="spin" /> Chargement…</div> : !items.length ? <div className="consult-empty">Aucune consultation.</div> : (
+      {!items ? <div className="quotes-loading"><LoaderCircle className="spin" /> Chargement…</div> : !items.length ? <div className="consult-empty">{fixed ? <><b>Aucune consultation pour ce projet.</b><br />Créez une consultation pour envoyer votre DCE aux entreprises et comparer leurs offres.</> : "Aucune consultation."}</div> : (
         <table className="consult-table"><thead><tr><th>Consultation</th><th>Projet</th><th>Statut</th><th>Échéance</th><th>Réponses</th><th /></tr></thead><tbody>
           {items.map((item) => <tr key={item.id} data-consult-item={item.id} onClick={() => { if (projectId === "all") setProjectId(item.projectId); onOpen(item.id); }}><td><b>{item.name}</b><small>{item.lots} lot{item.lots > 1 ? "s" : ""} · {item.companies} entreprise{item.companies > 1 ? "s" : ""}</small></td><td data-consult-project-name>{item.projectName}</td><td>{item.companies > 0 && item.declined === item.companies && !["DRAFT", "READY"].includes(item.status) ? <span className="consult-status s-CANCELLED decline-chip" data-consult-declined data-consult-all-declined>Toutes déclinées</span> : <><span className={`consult-status s-${item.status}`} data-consult-status-chip>{consultationStatusLabel(item.status, item.statusLabel)}</span>{item.declined > 0 && <span className="consult-status s-CANCELLED decline-chip" data-consult-declined>{`${item.declined} déclinée${item.declined > 1 ? "s" : ""}`}</span>}</>}</td><td>{item.responseDeadline ? dateTime.format(new Date(item.responseDeadline)) : "—"}</td><td>{item.lots} lot{item.lots > 1 ? "s" : ""} · {item.companies} entreprise{item.companies > 1 ? "s" : ""}</td><td>{item.submitted} réponse{item.submitted > 1 ? "s" : ""} reçue{item.submitted > 1 ? "s" : ""}{item.declined > 0 ? ` · ${item.declined} déclin${item.declined > 1 ? "s" : ""}` : ""}</td><td><button type="button">Ouvrir</button></td></tr>)}
         </tbody></table>

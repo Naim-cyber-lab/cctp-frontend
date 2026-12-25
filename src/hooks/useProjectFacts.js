@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { getDevisSummary, getFeasibilitySummary, listConsultations } from "../api/client";
+import { apiFetch, getDevisSummary, getFeasibilitySummary, listConsultations } from "../api/client";
 
 const cache = new Map();
 // l'étude de faisabilité peut changer sans que le projet soit « modifié » : une entrée de plus de 20 s est rechargée
@@ -22,8 +22,8 @@ export function useProjectFacts(projects, enabled = true) {
     const worker = async () => {
       while (alive.current && index < pending.length) {
         const project = pending[index++];
-        const [estimate, consultations, feasibility] = await Promise.allSettled([getDevisSummary(project.id), listConsultations(project.id), getFeasibilitySummary(project.id)]);
-        const value = { estimate: estimate.status === "fulfilled" ? estimate.value : null, consultations: consultations.status === "fulfilled" ? consultations.value : [], feasibility: feasibility.status === "fulfilled" ? feasibility.value : null };
+        const [estimate, consultations, feasibility, planning] = await Promise.allSettled([getDevisSummary(project.id), listConsultations(project.id), getFeasibilitySummary(project.id), apiFetch(`/cctps/${project.id}/planning`)]);
+        const value = { estimate: estimate.status === "fulfilled" ? estimate.value : null, consultations: consultations.status === "fulfilled" ? consultations.value : [], feasibility: feasibility.status === "fulfilled" ? feasibility.value : null, planning: planning.status === "fulfilled" ? planning.value : null };
         cache.set(`${project.id}:${project.updatedAt}`, { ...value, at: Date.now() });
         if (alive.current) setFacts((current) => ({ ...current, [project.id]: value }));
       }

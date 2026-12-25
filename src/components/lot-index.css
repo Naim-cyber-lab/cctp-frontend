@@ -1,0 +1,13 @@
+.lot-index { color:#18392f; min-width:0 }
+.lot-index summary { padding:10px 12px; cursor:pointer; font-weight:650; font-size:15px }
+.lot-index summary span,.lot-tools button span { padding:2px 6px; border-radius:12px; background:#82998824; font-size:12px }
+.lot-tools,.lot-tools label { display:flex; flex-wrap:wrap; align-items:center; gap:5px; padding:6px }
+.lot-tools label { margin-left:auto; font-size:13px }
+.lot-index .lot-tools select,.lot-index .lot-tools button,.lot-answer>button { width:auto; min-height:32px; border:1px solid #dce5de; background:white; border-radius:9px; color:inherit; font-size:13px; padding:5px 9px; cursor:pointer }
+.lot-index .lot-tools button[aria-pressed=true] { color:white; background:#174939 }
+.lot-index details { margin:6px 0; border:1px solid #dee6df; border-radius:10px; overflow:hidden }
+.lot-index details summary { background:#f2f6f2; font-size:14px }
+.lot-answer { display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center; gap:10px; padding:9px 14px; line-height:1.4; font-size:14px; overflow-wrap:anywhere; border-top:1px solid #eef0eb }
+.lot-answer:hover,.lot-answer:focus-within,.lot-tools button[aria-pressed=false]:hover { background:#f7faf6 }
+.lot-answer small { color:#62736b; margin-right:10px }
+.lot-answer>button { display:grid; place-items:center }

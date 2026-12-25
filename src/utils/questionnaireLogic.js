@@ -1,5 +1,7 @@
 const text = value => Array.isArray(value) ? value.join(' ; ') : String(value ?? '');
 const normalized = value => text(value).trim().toLocaleLowerCase('fr');
+// CCTP-10 : une réponse libre « Autre : texte » compte comme « Autre » dans les conditions d'égalité.
+const comparable = value => { const x = normalized(value); return x.startsWith('autre :') ? 'autre' : x; };
 const contains = (value, needle) => normalized(value).includes(normalized(needle));
 
 export function evaluateQuestionnaireExpression(expression, answers = {}) {
@@ -10,8 +12,8 @@ export function evaluateQuestionnaireExpression(expression, answers = {}) {
 
   const value = answers[expression.q];
   switch (expression.op) {
-    case 'eq': return normalized(value) === normalized(expression.value);
-    case 'neq': return normalized(value) !== normalized(expression.value);
+    case 'eq': return comparable(value) === normalized(expression.value);
+    case 'neq': return comparable(value) !== normalized(expression.value);
     case 'contains': return contains(value, expression.value);
     case 'not_contains': return !contains(value, expression.value);
     case 'in': return (expression.values || []).some(item => normalized(item) === normalized(value));
@@ -30,7 +32,23 @@ export function evaluateQuestionnaireExpression(expression, answers = {}) {
   }
 }
 
-export function isQuestionVisible(questionId, applicability, answers) {
-  const expression = applicability?.rules?.[questionId]?.display?.expr;
-  return evaluateQuestionnaireExpression(expression, answers);
+// Portée par famille d'ouvrage : appliquée seulement aux questions qui la demandent (scope.strict_family), pour ne pas
+// changer l'affichage des autres. La famille de l'ouvrage est transmise dans `answers.__family`.
+function fitsFamily(scope, family) {
+  if (!scope?.strict_family || !family) return true;
+  return Array.isArray(scope.families) ? scope.families.includes(family) : !(scope.exclude_families || []).includes(family);
 }
+
+export function isQuestionVisible(questionId, applicability, answers) {
+  const rule = applicability?.rules?.[questionId];
+  if (!fitsFamily(rule?.scope, answers?.__family)) return false;
+  return evaluateQuestionnaireExpression(rule?.display?.expr, answers);
+}
+
+// Quels blocs du questionnaire concernent quelle famille d'ouvrage (utilisé par le questionnaire et par le panneau d'impact)
+export const isProjectQuestion=id=>/^Q-(?:P|R)\d+$/.test(id);
+export const widgetScope=widget=>widget.questions.every(isProjectQuestion)?'project':'work';
+const WIDGET_FAMILY={'CW-FAMILY-CLO':'cloison','CW-FAMILY-DOU':'doublage','CW-FAMILY-PLF':'plafond','CW-FAMILY-GAI':'gaine','CW-FAMILY-HAB':'habillage','CW-FAMILY-PFI':'protection_feu','CW-FAMILY-ACO':'acoustique','CW-FAMILY-COM':'combles','CW-FAMILY-END':'enduit','CW-FAMILY-INP':'installation_provisoire','CW-FAMILY-DEP':'demolition_depose','CW-SPEC-PLF':'plafond','CW-SPEC-GAI':'gaine','CW-SPEC-PFI':'protection_feu'};
+const OWN_QUESTIONNAIRE_FAMILIES=new Set(['installation_provisoire','demolition_depose']);
+const OWN_QUESTIONNAIRE_SHARED=new Set(['CW-REGISTER','CW-GEOMETRY','CW-SUPPORT','CW-PRESCRIPTION','CW-RESP']);
+export const widgetFits=(widget,family)=>WIDGET_FAMILY[widget.id]?WIDGET_FAMILY[widget.id]===family:(!OWN_QUESTIONNAIRE_FAMILIES.has(family)||OWN_QUESTIONNAIRE_SHARED.has(widget.id));
