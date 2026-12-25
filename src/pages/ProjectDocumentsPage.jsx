@@ -15,7 +15,7 @@ const initialImports = new Set();
  *  Ce sont les mêmes pièces que celles utilisées par le CCTP : un document importé ici est disponible sans nouvel envoi. */
 export function ProjectDocumentsPage({ project, startWith = null, initialFiles = null, onNavigate = () => {}, onOpenWork = null }) {
   const [items, setItems] = useState([]), [busy, setBusy] = useState(false), [error, setError] = useState(""), [uploadStatus, setUploadStatus] = useState(""), [impact, setImpact] = useState(null), [impactFilter, setImpactFilter] = useState({ module: "ALL", status: "ALL", search: "" }), [lotGate, setLotGate] = useState(false);
-  const [query, setQuery] = useState(""), [showArchived, setShowArchived] = useState(false), [uploadCategory, setUploadCategory] = useState("plans");
+  const [query, setQuery] = useState(""), [showArchived, setShowArchived] = useState(false);
   const threadSummary = useThreadSummary(project.id);
   const input = useRef(null), initialImport = useRef("");
   const load = () => listAttachments(project.id, null, { includeArchived: true }).then((value) => setItems(value.attachments || value || [])).catch((reason) => setError(reason.message));
@@ -26,7 +26,7 @@ export function ProjectDocumentsPage({ project, startWith = null, initialFiles =
     return () => window.clearInterval(timer);
   }, [items, project.id]); // eslint-disable-line react-hooks/exhaustive-deps
   const add = async (files) => { if (!(project.selected || []).length) { setLotGate(true); return; } setBusy(true); setError(""); setUploadStatus(files.length ? `Import de ${files.length} document${files.length > 1 ? "s" : ""}…` : ""); try { let duplicates = 0; const detectedLots = [], refused = [];   // un fichier refusé n’arrête pas les autres
-       for (const [index, file] of files.entries()) { setUploadStatus(`Import et préparation de ${file.name} (${index + 1}/${files.length})…`); let result; try { result = await uploadAttachment(project.id, "", file, uploadCategory, "DOCUMENTS"); } catch (reason) { refused.push(`${file.name} : ${reason.message}`); continue; } if (result?.deduplicated) duplicates += 1; if (result?.detected_lot) detectedLots.push(result.detected_lot.title); } await load(); if (refused.length) setError(refused.join(" ")); setUploadStatus(files.length > refused.length ? `${files.length - refused.length - duplicates} document${files.length - refused.length - duplicates > 1 ? "s" : ""} importé${files.length - refused.length - duplicates > 1 ? "s" : ""}${duplicates ? ` · ${duplicates} déjà présent${duplicates > 1 ? "s" : ""}` : ""}${detectedLots.length ? ` · lot détecté : ${detectedLots.join(", ")}` : ""}.` : ""); } catch (reason) { setError(reason.message); setUploadStatus(""); } finally { setBusy(false); } };
+       for (const [index, file] of files.entries()) { setUploadStatus(`Import et préparation de ${file.name} (${index + 1}/${files.length})…`); let result; try { result = await uploadAttachment(project.id, "", file, "autres", "DOCUMENTS"); } catch (reason) { refused.push(`${file.name} : ${reason.message}`); continue; } if (result?.deduplicated) duplicates += 1; if (result?.detected_lot) detectedLots.push(result.detected_lot.title); } await load(); if (refused.length) setError(refused.join(" ")); setUploadStatus(files.length > refused.length ? `${files.length - refused.length - duplicates} document${files.length - refused.length - duplicates > 1 ? "s" : ""} importé${files.length - refused.length - duplicates > 1 ? "s" : ""}${duplicates ? ` · ${duplicates} déjà présent${duplicates > 1 ? "s" : ""}` : ""}${detectedLots.length ? ` · lot détecté : ${detectedLots.join(", ")}` : ""}.` : ""); } catch (reason) { setError(reason.message); setUploadStatus(""); } finally { setBusy(false); } };
   useEffect(() => {
     const files = Array.from(initialFiles || []).filter(Boolean);
     const key = files.length ? `${project.id}:${files.map((file) => `${file.name}:${file.size}:${file.lastModified}`).join("|")}` : "";
@@ -42,12 +42,9 @@ export function ProjectDocumentsPage({ project, startWith = null, initialFiles =
   const reanalyseImpact = async () => { if (!impact?.attachment_id) return; try { setBusy(true); await apiFetch(`/cctps/${project.id}/document-intelligence/jobs`, { method: "POST", body: JSON.stringify({ modules: ["FEASIBILITY", "CCTP", "DPGF"], document_ids: [impact.attachment_id] }) }); setImpact({ ...impact, loading: true }); } catch (reason) { setError(reason.message); } finally { setBusy(false); } };
   const archive = async (item) => {
     if (item.archived) return change(item, { archived: false });
-    const keep = window.confirm(`Archiver « ${item.filename} » ?\n\nOK : conserver les propositions liées (elles seront marquées « source archivée »).\nAnnuler : choisir ensuite si vous souhaitez supprimer les propositions.`);
-    if (!keep) {
-      const remove = window.confirm("Supprimer aussi les propositions issues de ce document ?\n\nOK : supprimer les propositions non confirmées.\nAnnuler : archiver le document en conservant les propositions.");
-      return change(item, { archived: true, removeProposals: remove });
-    }
-    return change(item, { archived: true, removeProposals: false });
+    if (!window.confirm(`Archiver « ${item.filename} » ?\n\nLe document reste disponible dans « Archivés » et pourra être restauré.`)) return undefined;
+    const removeProposals = window.confirm("Supprimer aussi les propositions issues de ce document ?\n\nOK : supprimer les propositions non confirmées.\nAnnuler : les conserver (elles seront marquées « source archivée »).");
+    return change(item, { archived: true, removeProposals });
   };
   const active = items.filter((item) => !item.archived), archived = items.filter((item) => item.archived);
   const pool = showArchived ? archived : active;
