@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Check, ChevronLeft, ChevronRight, TriangleAlert } from "lucide-react";
-import { CHECK, KINDS, rangesOf, readChecks, writeChecks } from "../utils/reuseLeftovers";
+import { CHECK, KINDS, rangesOf, readChecks, replaceTerm, writeChecks } from "../utils/reuseLeftovers";
 import "../chapter-suggestions.css";
 
 const NAMES = ["reuse-check", "reuse-check-current"];
@@ -68,10 +68,10 @@ export function ReuseChecks({ getRoot, enabled, identity, onChange }) {
   const settle = (terms, value = null) => {
     const page = live.current.getRoot();
     scan().filter((entry) => terms.includes(entry.term)).forEach((entry) => {
-      if (value !== null) [...entry.places].reverse().forEach(({ range }) => { range.deleteContents(); range.insertNode(document.createTextNode(value)); });
+      if (value !== null) new Set(entry.places.map((place) => place.element)).forEach((element) => replaceTerm(element, entry.term, value));
     });
     const keys = terms.map((term) => term.toLocaleLowerCase("fr"));
-    page.querySelectorAll(`[${CHECK}]`).forEach((element) => { if (value !== null) element.normalize(); writeChecks(element, readChecks(element).filter(([, term]) => !keys.includes(term.toLocaleLowerCase("fr")) && rangesOf(element, term).length)); });
+    page.querySelectorAll(`[${CHECK}]`).forEach((element) => { writeChecks(element, readChecks(element).filter(([, term]) => !keys.includes(term.toLocaleLowerCase("fr")) && rangesOf(element, term).length)); });
     live.current.onChange(); refresh();
   };
   const own = String({ name: identity?.name, client: identity?.client, place: identity?.place }[item.kind] || "").trim();

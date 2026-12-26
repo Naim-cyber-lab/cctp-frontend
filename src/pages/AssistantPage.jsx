@@ -69,12 +69,14 @@ import "../assistant-ux-v2.css";
 import { ChatMessage, EmptyState, InlineStatus, Suggestions, friendly } from "../components/AssistantThread";
 import { ChapterReusePanel } from "../components/ChapterReusePanel";
 import { ChapterSuggestions } from "../components/ChapterSuggestions";
+import { PastWorksDialog } from "../components/PastWorks";
+import { insertPastWork } from "../utils/insertPastWork";
 import { ReuseChecks } from "../components/ReuseChecks";
 import { ClauseDrawer, ClauseProvenance, insertClauseAtCursor, sectionAtCursor } from "../components/ClauseTools";
 import { InlinePersonalizationDrawer, InlinePersonalizationTrigger } from "../components/InlinePersonalization";
 import { answersIndex } from "../utils/clauses";
 import { ClauseEditor } from "../components/AgencyClauses";
-import { apiFetch, formatChapter, getOrganization, getTeamClause, interpretStyle, contextualizeRequest, observeIntent } from "../api/client";
+import { apiFetch, getReuseContent, formatChapter, getOrganization, getTeamClause, interpretStyle, contextualizeRequest, observeIntent } from "../api/client";
 import { parseStyleCommand, applyStyleCommands, describeStyles, isCompoundStyle, isEvidentStyle, MODEL_DOWN, STYLE_HELP, STYLE_LEXICON, UNSUPPORTED_LAYOUT, isUnsupportedLayout, blockKind, docMinDepth } from "../utils/styleCommand";
 import { ActionNav } from "../components/ActionNav";
 import { FrenchSpellcheckTooltip } from "../components/FrenchSpellcheckTooltip";
@@ -179,7 +181,9 @@ export function AssistantPage({
   const [files, setFiles] = useState([]);
   const [generated, setGenerated] = useState(initialContent);
   const [editedHtml, setEditedHtml] = useState(initialHtml);
-  const [documentDirty, setDocumentDirty] = useState(false);
+  const [documentDirty, markDirty] = useState(false);
+  const edits = useRef(0);   // une modification faite pendant un envoi reste à enregistrer
+  const setDocumentDirty = (dirty) => { if (dirty) edits.current += 1; markDirty(dirty); };
   const [spellcheckEnabled, setSpellcheckEnabled] = useState(true);
   const [listsOpen, setListsOpen] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
@@ -323,7 +327,7 @@ export function AssistantPage({
   const [erased, setErased] = useState(false);
   const [questionnaireChoice, setQuestionnaireChoice] = useState(false);
   const [activity, setActivity] = useState([]);
-  const [, setHistoryTick] = useState(0);
+  const [historyTick, setHistoryTick] = useState(0);
   const picker = useRef();
   const lastSubmittedInstruction = useRef(existing?.request || "");
   const previewRef = useRef();
@@ -1323,10 +1327,10 @@ export function AssistantPage({
   };
   const hadContent = useRef(Boolean(initialContent && initialContent.trim()));
   const persistSilently = async (content, html) => {
-    const revision = ++autosaveRevision.current, sent = qState;
+    const revision = ++autosaveRevision.current, sent = qState, seen = edits.current;
     try {
       await onSave(sectionPayload(content, html), { stay: true });
-      if (revision === autosaveRevision.current && qStateRef.current === sent) setDocumentDirty(false);   // une réponse saisie pendant l'envoi reste à enregistrer
+      if (revision === autosaveRevision.current && qStateRef.current === sent && edits.current === seen) setDocumentDirty(false);   // une réponse saisie pendant l'envoi reste à enregistrer
       setSaveFailed(false);
       return true;
     } catch (reason) {
@@ -1455,7 +1459,7 @@ export function AssistantPage({
       if (content || hadContent.current || hasQuestionnaireData) persistSilently(content, html);
     }, 800);
     return () => clearTimeout(timer);
-  }, [documentDirty, generated, editedHtml, loading, qState]);
+  }, [documentDirty, generated, editedHtml, loading, qState, historyTick]);
   useEffect(() => { publishLive({ projectId, chapterText: contentMode === "cctp" ? generated : variants.cctp?.content || "", state: qState, saved: !documentDirty && qStateRef.current === qState, failed: saveFailed }); }, [projectId, qState, documentDirty, saveFailed, generated, contentMode, variants]);
   useEffect(() => () => clearLive(projectId), [projectId]);
   const save = () => {
@@ -1465,6 +1469,19 @@ export function AssistantPage({
   };
   // Comparaison : l'ancien CCTP s'ouvre à côté de la page. Un lot encore vide reçoit une page blanche, refermée si rien n'a été repris.
   const identity = { name: projectName, client: projectInfo?.client || "", place: projectInfo?.location || "" };
+  const [pastWorksOpen, setPastWorksOpen] = useState(false);
+  const takePastWork = async (work, version) => {
+    // la mise en forme d'origine (tableaux, listes) si elle est prête ; sinon le texte lu
+    const found = await getReuseContent(projectId, { type: version.source.type, id: version.source.id, chapterId: chapter.id }).catch(() => null);
+    const root = previewRef.current;
+    if (!root) return;
+    const { nodes, shifted } = insertPastWork(root, version, { html: found?.html, identity, chapterNumber, range: lastRange.current });
+    recordEdit(root.innerHTML, root.innerText.trim());
+    setPastWorksOpen(false);
+    setNotice(`« ${version.title} » inséré.${shifted ? " La numérotation qui suit a été décalée." : ""} Annulable (Ctrl+Z).`);
+    nodes[0].scrollIntoView({ block: "center" });
+    nodes.slice(0, 60).forEach((node) => node.animate?.([{ backgroundColor: "#bfe9cc" }, { backgroundColor: "#bfe9cc", offset: 0.5 }, { backgroundColor: "transparent" }], { duration: 2200 }));
+  };
   const openComparison = () => {
     if (!hasPage) { comparisonBlank.current = true; setManualWriting(true); }
     setComparisonOpen(true);
@@ -2141,6 +2158,7 @@ export function AssistantPage({
                   <div className="row-more" ref={insertMenuRef}>
                     <button type="button" className="secondary" data-editor-insert aria-haspopup="menu" aria-expanded={insertMenu} disabled={loading || !hasPage} title={hasPage ? "Insérer dans le chapitre" : "Rédigez ou générez d’abord le chapitre"} onClick={() => setInsertMenu((value) => !value)}>Insérer ▾</button>
                     {insertMenu && <div className="sel-bar-menu row-more-menu editor-more-menu" role="menu" data-insert-menu>
+                      {chapter.id === "06" && contentMode === "cctp" && <button type="button" role="menuitem" data-insert-past-work onClick={() => { setInsertMenu(false); setPastWorksOpen(true); }}>Insérer un ancien ouvrage</button>}
                       <button type="button" role="menuitem" data-insert-clause onClick={() => { setInsertMenu(false); setClauseSection(sectionAtCursor(previewRef.current, lastRange.current)); setClauseDrawer(true); }}>Insérer une clause agence</button>
                     </div>}
                   </div>
@@ -2316,6 +2334,7 @@ export function AssistantPage({
             }}
           />
           {regenReport && <RegenerationPanel report={regenReport} rootRef={previewRef} onChange={() => recordEdit(previewRef.current.innerHTML, previewRef.current.innerText.trim())} onClose={() => setRegenReport(null)} />}
+          {pastWorksOpen && <PastWorksDialog cctpId={projectId} onPick={takePastWork} onClose={() => setPastWorksOpen(false)} />}
           <ReuseChecks
             identity={identity}
             enabled={hasPage && !loading && !modifying}

@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ChevronDown, ChevronLeft, ChevronRight, Lightbulb, Plus, Undo2, X } from "lucide-react";
 import { getChapterReuseSources, getReuseContent } from "../api/client";
-import { alignBlocks, articleEnd, cleanContent, naturalPlace, readBlocks, textToBlocksHtml } from "../utils/cctpCompare";
+import { alignBlocks, articleEnd, naturalPlace, readBlocks, sourceBlocks } from "../utils/cctpCompare";
 import { missingArticles, titleKey, usualArticles } from "../utils/chapterSuggestions";
+import { renumberArticles } from "../utils/renumberArticles";
 import { markLeftovers } from "../utils/reuseLeftovers";
 import "../chapter-suggestions.css";
 
@@ -60,8 +61,8 @@ export function ChapterSuggestions({ cctpId, chapterId, chapterNumber = 1, ident
       const find = () => blocks.findIndex((block, i) => block.level && titleKey(block.text) === version.key && articleEnd(blocks, i) > i + 1);
       const found = await getReuseContent(cctpId, { type: source.type, id: source.id, chapterId });
       if (!alive.current) return;
-      blocks = readBlocks(cleanContent(found.html || ""));
-      if (find() < 0) blocks = readBlocks(cleanContent(textToBlocksHtml(found.content || source.content)));
+      blocks = sourceBlocks(found.html);
+      if (find() < 0) blocks = sourceBlocks("", found.content || source.content);
       const at = find(), page = live.current.getRoot();
       if (at < 0 || !page?.isConnected) throw new Error("Cet article n’est plus dans l’ancien CCTP.");
       const local = readBlocks(page), place = naturalPlace(blocks, local, alignBlocks(blocks, local), at);
@@ -74,9 +75,10 @@ export function ChapterSuggestions({ cctpId, chapterId, chapterNumber = 1, ident
       });
       const target = place && local[place.index]?.element;
       if (target) target[place.where === "before" ? "before" : "after"](...nodes); else page.append(...nodes);
+      const shifted = renumberArticles(page, nodes);
       markLeftovers(page, nodes, found.identity || { name: source.title }, identity);
       live.current.onChange();
-      setDone({ title: item.title, html: page.innerHTML });
+      setDone({ title: item.title, shifted, html: page.innerHTML });
       const calm = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
       nodes[0].scrollIntoView({ block: "center", behavior: calm ? "auto" : "smooth" });
       nodes.slice(0, 60).forEach((node) => node.animate?.([{ backgroundColor: "#bfe9cc" }, { backgroundColor: "#bfe9cc", offset: 0.5 }, { backgroundColor: "transparent" }], { duration: 2200 }));
@@ -103,7 +105,7 @@ export function ChapterSuggestions({ cctpId, chapterId, chapterNumber = 1, ident
       <div className="sgt-bar" aria-live="polite">
         <Lightbulb size={17} aria-hidden="true" />
         {done
-          ? <p data-suggestion-done><b>« {done.title} » ajouté à sa place.</b></p>
+          ? <p data-suggestion-done><b>« {done.title} » ajouté à sa place.</b>{done.shifted > 0 && <span>La numérotation qui suit a été décalée.</span>}</p>
           : first
             ? <p><b>{list.length > 1 ? `${many(list.length)} que vous écrivez d’habitude manquent ici` : "Un article que vous écrivez d’habitude manque ici"}</b><span>{first.title}{list.length > 1 ? `, ${list[1].title}${list.length > 2 ? "…" : ""}` : ""}</span></p>
             : <p><b>Tous les articles proposés sont écartés</b></p>}

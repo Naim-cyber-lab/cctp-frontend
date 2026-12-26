@@ -79,6 +79,7 @@ export async function importAgencyQuestionnaire(file){const form=new FormData();
 export async function restoreQuestionChange(id){return apiFetch(`/organization/question-changes/${id}/restore`,{method:'POST',body:'{}'})}
 export async function getCoverSuggestions(){return apiFetch('/cctps/cover-suggestions')}
 export async function getChapterReuseSources(cctpId,chapterId){return apiFetch(`/cctps/${cctpId}/chapters/${chapterId}/reuse-sources`)}
+export async function getPastWorks(cctpId){return apiFetch(`/cctps/${cctpId}/past-works`)}
 export async function getReuseContent(cctpId,{type,id,chapterId}){return apiFetch(`/cctps/${cctpId}/reuse-content?${new URLSearchParams({source_type:type,source_id:id,chapter_id:chapterId})}`)}
 export async function getReuseLibrary(cctpId,{query="",chapterId=""}={}){return apiFetch(`/cctps/${cctpId}/reuse-library?${new URLSearchParams({...(query&&{q:query}),...(chapterId&&{chapter_id:chapterId})})}`)}
 export async function generateChapter(cctpId,chapterId,instruction,source=''){return apiFetch(`/cctps/${cctpId}/chapters/${chapterId}/generate`,{method:'POST',body:JSON.stringify({instruction,source})})}

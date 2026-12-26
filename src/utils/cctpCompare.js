@@ -39,16 +39,22 @@ const isBold = (element) => {
   const strong = element.querySelector("strong,b");
   return Boolean(strong) && textOf(strong) === textOf(element);
 };
+const STREET = /^\d+[ ,]+(?:bis |ter )?(?:rue|avenue|boulevard|chemin|impasse|all[ée]e|quai|route|place|cours|square|zac|bp)\s/i;   // « 6 Impasse du Champ » : une adresse
 /** Niveau du titre (1 = le plus haut), 0 si le bloc n'est pas un titre. */
 export function headingLevel(element, text = textOf(element)) {
   if (!text || text.length > 140 || ["UL", "OL", "TABLE", "FIGURE"].includes(element.tagName)) return 0;
   const number = text.match(NUMBERED);
-  if (number && !/[.;:]$/.test(text)) return number[1].split(".").length;
+  // « 1167 Moe », « 4000 Hz », « 2.50 M » : pas des numéros d'article
+  const article = number && number[1].split(".").every((part) => Number(part) < 100) && (!number[1].includes(".") || isNumberedTitle(text)) && !STREET.test(text);
+  if (article && !(number[1].includes(".") ? /[.;]$/ : /[.;:]$/).test(text)) return number[1].split(".").length;
   if (/^H[1-6]$/.test(element.tagName)) return Number(element.tagName[1]);
   if (/[.;:,]$/.test(text)) return 0;
   if (/^[A-ZÀ-ÖØ-Þ0-9][A-ZÀ-ÖØ-Þ0-9 '’\-–/&,()]{4,90}$/.test(text) && /[A-ZÀ-Þ]{3}/.test(text)) return 2;
   return isBold(element) ? 3 : 0;
 }
+
+/** « 1 GENERALITES » : grand titre d'un document, dont le numéro ne compte pas dans la comparaison (à ne pas confondre avec « 2 couches »). */
+export const isChapterTitle = (element, text = textOf(element)) => /^\d{1,2}[.)]?[\s\-–—:]+\p{Lu}/u.test(text) && headingLevel(element, text) === 1 && (/^H[1-6]$/.test(element.tagName) || isBold(element) || text === text.toLocaleUpperCase("fr"));
 
 /** Blocs d'une page, dans l'ordre : les conteneurs qui n'ont que des blocs sont ouverts, les blocs vides sont ignorés. */
 export function readBlocks(root) {
@@ -59,7 +65,7 @@ export function readBlocks(root) {
       const text = textOf(element);
       if (!text && !element.querySelector("img") && element.tagName !== "IMG") continue;
       const level = headingLevel(element, text);
-      out.push({ element, text, norm: normalize(text), level, kind: level ? "heading" : ["TABLE", "UL", "OL", "FIGURE"].includes(element.tagName) ? element.tagName.replace("OL", "UL") : "text" });
+      out.push({ element, text, norm: normalize(level === 1 && isChapterTitle(element, text) ? text.replace(/^\d{1,2}[.)]?[\s\-–—:]+/, "") : text), level, kind: level ? "heading" : ["TABLE", "UL", "OL", "FIGURE"].includes(element.tagName) ? element.tagName.replace("OL", "UL") : "text" });
     }
   };
   if (root) visit(root);
@@ -227,13 +233,36 @@ export function cleanContent(input) {
 }
 
 const escapeHtml = (value) => String(value).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-const isTocLine = (value) => /\.{4,}\s*\d{1,4}\s*$/.test(value);
+export const isTocLine = (value) => /(?:\.{4,}|(?:\. ){4,}|…{2,}|_{4,})\s*\d{1,4}\s*$/.test(value) && /\p{L}{3}/u.test(value);
 /** CCTP importé dont on n'a que le texte : un paragraphe par ligne, titres en gras, sommaire écarté. */
 export function textToBlocksHtml(text) {
   return String(text || "").split(/\n+/).map((line) => line.replace(/\s+/g, " ").trim()).filter((line) => line && !isTocLine(line)).map((line) => {
     const heading = line.length < 140 && ((NUMBERED.test(line) && !/[.;:]$/.test(line)) || (/^[A-ZÀ-ÖØ-Þ0-9 '’\-/]{5,90}$/.test(line) && /[A-ZÀ-Þ]{3}/.test(line)));
     return heading ? `<p><strong>${escapeHtml(line)}</strong></p>` : `<p>${escapeHtml(line)}</p>`;
   }).join("");
+}
+
+/** Blocs d'un ancien CCTP : sommaire écarté, et numéro seul sur sa ligne (fréquent dans les PDF) recollé à son titre. */
+export function sourceBlocks(html, content = "") {
+  const read = (input) => {
+    const root = cleanContent(input);
+    const textNode = (element) => { const walker = element.ownerDocument.createTreeWalker(element, NodeFilter.SHOW_TEXT); let node = walker.nextNode(); while (node && !node.data.trim()) node = walker.nextNode(); return node; };
+    readBlocks(root).forEach((block, index, all) => {
+      const next = all[index + 1], previous = all[index - 1], own = textNode(block.element);
+      if (own && block.text.length < 110) own.data = own.data.replace(/^(\s*\d{1,2}(?:\.\d{1,2})+)(?=\p{Lu}\p{L}{2})/u, "$1 ");   // « 11.1GENERALITES »
+      if (isTocLine(block.text)) { block.element.remove(); return; }
+      if (!/^\d{1,2}(?:\.\d{1,2})+\.?$/.test(block.text)) return;
+      const label = `${block.text.replace(/\.$/, "")} `;
+      // le numéro peut aussi suivre son titre
+      if (previous?.level && previous.element.parentNode && !/^\d/.test(textOf(previous.element)) && !(next?.level)) { const node = textNode(previous.element); if (node) { node.data = label + node.data.trimStart(); block.element.remove(); } return; }
+      if (!next || ["TABLE", "UL", "FIGURE"].includes(next.kind) || next.text.length > 110 || !/^[A-ZÀ-ÖØ-Þ]/.test(next.text) || isTocLine(next.text)) return;
+      const node = textNode(next.element);
+      if (node) { node.data = label + node.data.trimStart(); block.element.remove(); }
+    });
+    return readBlocks(root);
+  };
+  const blocks = read(html || "");
+  return blocks.length || !content ? blocks : read(textToBlocksHtml(content));
 }
 
 /** Ce qu'un ancien CCTP apporte, d'après son texte seul : titres des articles absents du mien, et nombre de passages que je n'ai pas mot pour mot. */

@@ -40,7 +40,7 @@ const MONTH = "janvier|f[ée]vrier|mars|avril|mai|juin|juillet|ao[ûu]t|septembr
 const PATTERNS = [
   ["contact", /[\w.+-]+@[\w-]+\.[\w.-]*\w/g],
   ["contact", /(?<!\d)(?:\+33\s?|0)[1-9](?:[ .-]?\d{2}){4}(?!\d)/g],
-  ["place", /(?<![\d,.])\d{1,4}(?:\s?(?:bis|ter))?,?\s+(?:rue|avenue|boulevard|chemin|impasse|all[ée]e|quai|route|place|cours)\s+(?:(?:de|du|des|la|le|les|l['’]|d['’])\s*)*\p{Lu}[\p{L}'’-]+(?:\s+\p{Lu}[\p{L}'’-]+)*/gu],
+  ["place", /(?<![\d,.])\d{1,4}(?:\s?(?:bis|ter))?,?\s+(?:[Rr]ue|[Aa]venue|[Bb]oulevard|[Cc]hemin|[Ii]mpasse|[Aa]ll[ée]e|[Qq]uai|[Rr]oute|[Pp]lace|[Cc]ours)\s+(?:(?:de|du|des|la|le|les|l['’]|d['’])\s*)*\p{Lu}[\p{L}'’-]+(?:\s+\p{Lu}[\p{L}'’-]+)*/gu],
   ["place", /(?<!\d)(?:0[1-9]|[1-8]\d|9[0-8])\d{3}\s+\p{Lu}[\p{L}'’-]+(?:[ -]\p{Lu}[\p{L}'’-]+)*/gu],
   ["date", new RegExp(`(?<![\\p{L}\\d])(?:(?:1er|\\d{1,2})\\s+)?(?:${MONTH})\\s+(?:19|20)\\d{2}(?!\\d)`, "giu")],
   ["date", /(?<![\d/.])\d{1,2}[/.]\d{1,2}[/.](?:19|20)\d{2}(?!\d)/g],
@@ -83,10 +83,37 @@ function textMap(element) {
   }
   return { text, nodes };
 }
-export function rangesOf(element, term) {
-  const { text, nodes } = textMap(element);
+function spans(element, list) {
+  const { nodes } = textMap(element);
   const point = (at, end) => { const item = [...nodes].reverse().find(({ start }) => (end ? start < at : start <= at)); return [item.node, Math.min(at - item.start, item.node.length)]; };
-  return positions(text, term).map(([start, end]) => { const range = document.createRange(); range.setStart(...point(start)); range.setEnd(...point(end, true)); return range; });
+  return list.map(([start, end]) => { const range = document.createRange(); range.setStart(...point(start)); range.setEnd(...point(end, true)); return range; });
+}
+export const rangesOf = (element, term) => spans(element, positions(textMap(element).text, term));
+
+// « l'École » → « le Collège », « de l'École » → « du Collège », « d'Arcis » → « de Lyon »
+const HE = "atelier bâtiment bureau centre cinéma collège commerce conseil cabinet complexe département foyer groupe groupement gymnase lycée magasin ministère musée palais parc pôle projet restaurant siège stade syndicat théâtre".split(" ").map(fold);
+const SHE = "banque bibliothèque caserne chapelle clinique commune communauté construction copropriété crèche cuisine fondation gare gendarmerie halle maison mairie médiathèque métropole mutuelle piscine préfecture région réhabilitation rénovation résidence salle sci sarl sas sa société tour villa ville".split(" ").map(fold);
+const LINK = /(?<![\p{L}\p{N}])(de l['’]|à l['’]|de la\s+|à la\s+|l['’]|d['’]|du\s+|au\s+|le\s+|la\s+|de\s+)$/iu;
+/** Petit mot à mettre devant `value` à la place de `link` ; null si rien ne change ou si le genre est inconnu. */
+export function linkFor(link, value) {
+  const first = fold(wordsOf(value)[0] || ""), vowel = /^[aeiouy]/.test(first) || /^(?:hopital|hotel|habitat|hospice)/.test(first), old = link.replace(/’/g, "'").replace(/\s+$/, "").toLowerCase();
+  const gender = HE.includes(first) ? 0 : SHE.includes(first) ? 1 : -1;
+  let next = null;
+  if (old === "de" || old === "d'") next = vowel ? "d’" : "de ";
+  else if (vowel) next = { "du": "de l’", "de la": "de l’", "de l'": "de l’", "au": "à l’", "à la": "à l’", "à l'": "à l’" }[old] || "l’";
+  else if (gender >= 0) next = ({ "du": ["du ", "de la "], "de la": ["du ", "de la "], "de l'": ["du ", "de la "], "au": ["au ", "à la "], "à la": ["au ", "à la "], "à l'": ["au ", "à la "] }[old] || ["le ", "la "])[gender];
+  if (next === null) return null;
+  return /^\p{Lu}/u.test(link) ? next[0].toUpperCase() + next.slice(1) : next;
+}
+/** Remplace partout `term` par `value` dans l'élément, avec le bon petit mot devant. */
+export function replaceTerm(element, term, value) {
+  const { text } = textMap(element);
+  for (const [start, end] of positions(text, term).reverse()) {
+    const link = text.slice(0, start).match(LINK)?.[0], next = link ? linkFor(link, value) : null;
+    const [target] = spans(element, [[start, end]]); target.deleteContents(); target.insertNode(document.createTextNode(value));
+    if (next !== null && next !== link) { const [small] = spans(element, [[start - link.length, start]]); small.deleteContents(); small.insertNode(document.createTextNode(next)); }
+  }
+  element.normalize();
 }
 
 export const readChecks = (element) => { try { const list = JSON.parse(element.getAttribute(CHECK) || "[]"); return Array.isArray(list) ? list.filter((item) => Array.isArray(item) && KINDS[item[0]] && typeof item[1] === "string") : []; } catch { return []; } };

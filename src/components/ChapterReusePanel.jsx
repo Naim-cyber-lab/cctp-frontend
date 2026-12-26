@@ -2,7 +2,8 @@ import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useStat
 import { ArrowDown, ArrowLeft, ArrowUp, Check, ChevronDown, Copy, FileText, GripVertical, Link2, Link2Off, Plus, Replace, Search, Undo2, X } from "lucide-react";
 import { getChapterReuseSources, getReuseContent, getReuseLibrary } from "../api/client";
 import { useCatalog } from "../catalog/CatalogContext";
-import { alignBlocks, articleEnd, articleStart, cleanContent, commonShare, diffRanges, digestOf, excerpt, naturalPlace, normalize, readBlocks, textOf, textToBlocksHtml } from "../utils/cctpCompare";
+import { alignBlocks, articleEnd, articleStart, cleanContent, commonShare, diffRanges, digestOf, excerpt, naturalPlace, normalize, readBlocks, sourceBlocks, textOf } from "../utils/cctpCompare";
+import { renumberArticles } from "../utils/renumberArticles";
 import { markLeftovers } from "../utils/reuseLeftovers";
 import "../compare-workspace.css";
 
@@ -179,8 +180,7 @@ export function ChapterReusePanel({ cctpId, chapterId, chapterTitle, chapterNumb
       setLots([]);
       if (!content) { setError(reason.message); setSource(null); setOpening(false); return; }   // sinon le texte seul, déjà reçu avec la liste
     }
-    let next = readBlocks(cleanContent(html));
-    if (!next.length) next = readBlocks(cleanContent(textToBlocksHtml(content)));
+    const next = sourceBlocks(html, content);
     setBlocks(next.map((block) => ({ ...block, html: block.element.outerHTML })));
     setOpening(false);
     // gros PDF ouvert pour la première fois : le texte est déjà utilisable, sa mise en forme le remplace dès qu'elle est lue
@@ -192,8 +192,8 @@ export function ChapterReusePanel({ cctpId, chapterId, chapterTitle, chapterNumb
         const found = await getReuseContent(cctpId, item);
         if (id !== openId.current) return;
         preparing = Boolean(found.preparing);
-        const formatted = found.html ? readBlocks(cleanContent(found.html)) : [];
-        if (formatted.length) { setSelection(null); setBlocks(formatted.map((block) => ({ ...block, html: block.element.outerHTML }))); }
+        const formatted = found.html ? sourceBlocks(found.html) : [];
+        if (formatted.length) { setSelection(null); setActive(-1); setTotal(0); setBlocks(formatted.map((block) => ({ ...block, html: block.element.outerHTML }))); }
       } catch { preparing = false; }
     }
     if (id === openId.current) setFormatting(false);
@@ -297,12 +297,13 @@ export function ChapterReusePanel({ cctpId, chapterId, chapterTitle, chapterNumb
     if (place.where === "before") place.element.before(...nodes);
     else { place.element.after(...nodes); if (place.where === "replace") place.element.remove(); }
   };
-  const finish = (nodes, text, from = null) => {
+  const finish = (nodes, message, from = null, numbering = {}) => {
     const page = root(), frame = scroller();
     const first = nodes.find((node) => node.isConnected), last = [...nodes].reverse().find((node) => node.isConnected);
     // les reprises suivantes « à mon curseur » arrivent à la suite, dans l'ordre
     if (last) { const range = document.createRange(); range.selectNodeContents(last); range.collapse(false); cursor.current = range; }
     if (readSelection()) window.getSelection().removeAllRanges();   // passage repris : la petite barre « Insérer / Copier » ne doit pas revenir au clic suivant
+    const shifted = numbering ? renumberArticles(page, nodes, numbering) : 0, text = shifted ? `${message} La numérotation qui suit a été décalée.` : message;
     markLeftovers(page, nodes, origin.current, live.current.identity);
     callbacks.current.onChange();
     setLine(null); setSelection(null); setLotMenu(false);
@@ -354,7 +355,7 @@ export function ChapterReusePanel({ cctpId, chapterId, chapterTitle, chapterNumb
     if (number) setNumber(nodes[0], () => number);   // l'article garde le numéro qu'il a dans mon document
     targets[0].element.before(...nodes);
     targets.forEach((block) => block.element.remove());
-    finish(nodes, alone && current[index].level ? "Votre titre a été remplacé." : current[index].level ? `Votre article « ${short(targets[0].text)} » a été remplacé.` : "Votre passage a été remplacé.", start);
+    finish(nodes, alone && current[index].level ? "Votre titre a été remplacé." : current[index].level ? `Votre article « ${short(targets[0].text)} » a été remplacé.` : "Votre passage a été remplacé.", start, { keep: true });
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const addMissing = () => {
     const { blocks: current } = live.current, local = readBlocks(root()), align = alignBlocks(current, local), nodes = [];
@@ -376,7 +377,7 @@ export function ChapterReusePanel({ cctpId, chapterId, chapterTitle, chapterNumb
   const replaceLot = () => {
     const nodes = live.current.blocks.map((block) => clone(block.element)), empty = !readBlocks(root()).length;
     root().replaceChildren(...nodes);
-    finish(nodes, empty ? "Tout le lot a été repris." : "Votre lot a été remplacé par celui de l’ancien CCTP.");
+    finish(nodes, empty ? "Tout le lot a été repris." : "Votre lot a été remplacé par celui de l’ancien CCTP.", null, null);
   };
 
   // --- phrase ou passage sélectionné à droite ---
@@ -587,14 +588,21 @@ export function ChapterReusePanel({ cctpId, chapterId, chapterTitle, chapterNumb
     return new Set(blocks.map((_, index) => index).filter((index) => !keep.has(index)));
   }, [onlyDifferences, alignment, blocks]);
   // Un écart = une décision : un article absent, des passages absents qui se suivent, ou un passage différent.
+  // Un très gros article absent (parfois tout un lot) se passe en revue sous-article par sous-article.
   const units = useMemo(() => {
-    const out = [];
+    const out = [], BIG = 12;
+    const chunk = (from, stop) => {
+      let sub = from + 1;
+      while (sub < stop && !blocks[sub].level) sub += 1;
+      if (stop - from <= BIG || sub >= stop) return stop;
+      return sub > from + 1 ? sub : chunk(sub, Math.min(stop, articleEnd(blocks, sub)));   // titre sans texte : gardé avec son premier sous-article
+    };
     for (let i = 0; i < blocks.length;) {
       const status = alignment[i]?.status; let end = i + 1, whole = false;
       if (!status || status === "same") { i += 1; continue; }
       if (status === "new") {
         const stop = blocks[i].level ? articleEnd(blocks, i) : i;
-        if (blocks[i].level && alignment.slice(i, stop).every((item) => item.status === "new")) { end = stop; whole = true; }
+        if (blocks[i].level && alignment.slice(i, stop).every((item) => item.status === "new")) { end = chunk(i, stop); whole = true; }
         else if (!blocks[i].level) while (end < blocks.length && !blocks[end].level && alignment[end]?.status === "new") end += 1;
       }
       out.push({ start: i, end, kind: status, whole, title: blocks[i].level > 0, key: stamp(blocks[i].norm) }); i = end;

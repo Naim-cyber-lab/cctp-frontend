@@ -1,10 +1,9 @@
 // Articles que l'agence écrit d'habitude dans ce lot et qui manquent ici. Aucune IA : on compte les titres des derniers CCTP.
 import { isNumberedTitle } from "./chapterNumbering";
-import { normalize } from "./cctpCompare";
+import { isTocLine, normalize } from "./cctpCompare";
 
 const RECENT = 10, SMALL = new Set("a au aux avec d de des du en et l la le les ou par pour s sur un une".split(" "));
 const NUMBER = /^\s*(\d+(?:\.\d+)*)[.)]?[\s\-–—:]+(?=[A-ZÀ-ÖØ-Þ])/;
-const TOC = /\.{4,}\s*\d{1,4}\s*$/;
 
 export const bareTitle = (line) => line.replace(NUMBER, "").replace(/\s+/g, " ").trim();
 /** Mots utiles d'un titre : « Cloisons des locaux humides » et « Cloison en locaux humides » sont le même article. */
@@ -22,7 +21,7 @@ export function articlesOf(text) {
   let current = null;
   for (const raw of String(text || "").split(/\n+/)) {
     const line = raw.replace(/\s+/g, " ").trim();
-    if (!line || TOC.test(line)) continue;
+    if (!line || isTocLine(line)) continue;
     const number = line.length < 140 && !/[.;:]$/.test(line) && line.match(NUMBER)?.[1];
     if (!number || (number.includes(".") && !isNumberedTitle(line))) { current?.lines.push(line); continue; }
     const level = number.split(".").length, key = titleKey(line);
