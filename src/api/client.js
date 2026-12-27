@@ -80,6 +80,7 @@ export async function restoreQuestionChange(id){return apiFetch(`/organization/q
 export async function getCoverSuggestions(){return apiFetch('/cctps/cover-suggestions')}
 export async function getChapterReuseSources(cctpId,chapterId){return apiFetch(`/cctps/${cctpId}/chapters/${chapterId}/reuse-sources`)}
 export async function getPastWorks(cctpId){return apiFetch(`/cctps/${cctpId}/past-works`)}
+export async function checkWorkCompatibility(cctpId,payload){return apiFetch(`/cctps/${cctpId}/past-works/compatibility`,{method:'POST',body:JSON.stringify(payload)})}
 export async function getReuseContent(cctpId,{type,id,chapterId}){return apiFetch(`/cctps/${cctpId}/reuse-content?${new URLSearchParams({source_type:type,source_id:id,chapter_id:chapterId})}`)}
 export async function getReuseLibrary(cctpId,{query="",chapterId=""}={}){return apiFetch(`/cctps/${cctpId}/reuse-library?${new URLSearchParams({...(query&&{q:query}),...(chapterId&&{chapter_id:chapterId})})}`)}
 export async function generateChapter(cctpId,chapterId,instruction,source=''){return apiFetch(`/cctps/${cctpId}/chapters/${chapterId}/generate`,{method:'POST',body:JSON.stringify({instruction,source})})}
@@ -269,6 +270,7 @@ export async function listConsultations(cctpId){if(!cctpId)return[];const data=a
 export async function listWorkTemplates(filters={}){const params=new URLSearchParams();if(filters.q)params.set('q',filters.q);if(filters.lotId)params.set('lotId',filters.lotId);if(filters.family)params.set('family',filters.family);params.set('status',filters.status||'ACTIVE');return apiFetch(`/workspaces/work-templates?${params}`)}
 export async function getWorkTemplate(id){return apiFetch(`/workspaces/work-templates/${id}`)}
 export async function createWorkTemplate(payload){return apiFetch('/workspaces/work-templates',{method:'POST',body:JSON.stringify(payload)})}
+export async function updateWorkTemplate(id,payload){return apiFetch(`/workspaces/work-templates/${id}`,{method:'PUT',body:JSON.stringify(payload)})}
 export async function archiveWorkTemplate(id){return apiFetch(`/workspaces/work-templates/${id}/archive`,{method:'POST',body:'{}'})}
 export async function restoreWorkTemplate(id){return apiFetch(`/workspaces/work-templates/${id}/restore`,{method:'POST',body:'{}'})}
 export async function getWorkTemplateEligibility(lotId='06'){return apiFetch(`/workspaces/work-templates/eligibility?lotId=${encodeURIComponent(lotId)}`)}

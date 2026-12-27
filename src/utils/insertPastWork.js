@@ -10,8 +10,8 @@ export const joinLines = (text) => String(text || "").split(/\n+/).map((line) =>
   return out;
 }, []);
 
-/** `html` : lot d'origine mis en forme, s'il est connu ; sinon le texte lu suffit. `range` : dernier endroit où l'utilisateur a cliqué. Renvoie { nodes, shifted }. */
-export function insertPastWork(page, version, { html = "", identity, chapterNumber = 1, range = null }) {
+/** `html` : lot d'origine mis en forme, s'il est connu ; sinon le texte lu suffit. `range` : dernier endroit où l'utilisateur a cliqué. `after` : dernier élément de l'ouvrage inséré juste avant. Renvoie { nodes, shifted }. */
+export function insertPastWork(page, version, { html = "", identity, chapterNumber = 1, range = null, after = null }) {
   const local = readBlocks(page), key = titleKey(version.title), source = html ? sourceBlocks(html) : [];
   const at = source.findIndex((block, i) => block.level && titleKey(block.text) === key && articleEnd(source, i) > i + 1);
   const body = at >= 0 ? source.slice(at + 1, articleEnd(source, at)) : sourceBlocks(textToBlocksHtml(joinLines(version.text).join("\n")));
@@ -26,7 +26,7 @@ export function insertPastWork(page, version, { html = "", identity, chapterNumb
   let end = here;
   if (here >= 0) while (end + 1 < local.length && !local[end + 1].level) end += 1;
   const target = local[here >= 0 ? end : local.length - 1]?.element;
-  if (target) target.after(...nodes); else page.replaceChildren(...nodes);
+  if (after) after.after(...nodes); else if (target) target.after(...nodes); else page.replaceChildren(...nodes);
   const shifted = numbered ? renumberArticles(page, nodes) : 0;
   markLeftovers(page, nodes, version.identity || { name: version.source.title }, identity);
   return { nodes, shifted };

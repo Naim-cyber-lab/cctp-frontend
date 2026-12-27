@@ -49,7 +49,7 @@ export function ReferenceCctpLibrary({onClose,onCountChange}) {
     <div className="reference-backdrop" onClick={onClose}/>
     <aside className="reference-library">
       <header><div><small>PERSONNALISATION</small><h2>Vos modèles de CCTP</h2></div><button onClick={onClose}><X size={18}/></button></header>
-      <p data-models-purpose>Ajoutez vos anciens CCTP : Calepin reprend leur page de garde, leur mise en forme et leur style dans vos prochains documents. Ils ne remplissent aucun projet. Pour qu’un document renseigne un projet (programme, CCTP d’une opération, plans), ajoutez-le dans l’onglet « Documents » de ce projet.</p>
+      <p data-models-purpose>Ajoutez vos anciens CCTP : Calepin reprend leur page de garde, leur mise en forme et leur style dans vos prochains documents. Leurs ouvrages de plâtrerie apparaissent aussi dans « Reprendre un ancien ouvrage ». Ils ne remplissent aucun projet sans votre accord. Pour qu’un document renseigne un projet (programme, CCTP d’une opération, plans), ajoutez-le dans l’onglet « Documents » de ce projet.</p>
       <div className="reference-privacy"><ShieldCheck size={17}/><span><b>Privés par défaut</b><small data-models-privacy>Un modèle n’est visible que de vous, sauf si vous choisissez de le partager avec votre agence : ses membres peuvent alors l’utiliser aussi. Pour rédiger dans votre style, des extraits et le profil de vos modèles sont transmis au service d’IA utilisé par Calepin.</small></span></div>
       {!loading&&items.length===0&&<p className="muted">Facultatif : sans modèle, Calepin utilise sa présentation standard.</p>}
       <input ref={picker} hidden multiple type="file" accept=".pdf,.docx" onChange={upload}/>

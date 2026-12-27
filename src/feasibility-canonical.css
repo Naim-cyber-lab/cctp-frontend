@@ -123,3 +123,14 @@
 [data-canon-complements] .canon-sub { display: block; margin: 14px 0 6px; font-size: 13px; color: #45564f; }
 [data-canon-complements] label.wide { grid-column: 1 / -1; }
 [data-canon-complements] textarea { width: 100%; min-height: 64px; }
+
+/* 1104 : prix agence en premier, saisie dans la cellule */
+.est-clean .est-tag { display: inline-block; padding: 1px 8px; border-radius: 999px; background: #fdf1d8; color: #7a4d00; font-size: 11px; font-weight: 700; white-space: nowrap; }
+.est-clean .est-tag.agency { background: #dff1e6; color: #1b5a3b; }
+.est-price-actions { display: flex; gap: 12px; }
+.est-price-editor { display: grid; gap: 6px; min-width: 230px; padding: 10px; border: 1px solid #b9cfc2; border-radius: 10px; background: #fff; outline: none; }
+.est-price-editor label { display: flex; align-items: center; gap: 6px; font-size: 12.5px; font-weight: 500; }
+.est-price-editor input[type="radio"] { width: auto; margin: 0; }
+.est-price-editor [role="radiogroup"] { display: grid; gap: 4px; }
+.est-save { min-height: 30px; padding: 4px 12px; border: 0; border-radius: 8px; background: #17372e; color: #fff; font: 700 12px Manrope, system-ui, sans-serif; cursor: pointer; }
+.est-save:disabled { background: #e3e9e5; color: #5d6c64; }

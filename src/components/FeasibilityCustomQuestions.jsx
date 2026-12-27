@@ -12,7 +12,8 @@ const DRAFT_KEY = "cq:draft", NUMBER_TYPES = ["number", "amount_eur", "area_m2"]
  *  Elles n'ont aucun effet sur les règles tant qu'aucune règle ne s'y rattache : ce sont des informations de plus dans le questionnaire. */
 let cache = null, cacheProject = null;
 const reload = (projectId) => apiFetch(`/feasibility-fields/custom-questions${projectId ? `?cctp_id=${projectId}` : ""}`).then((data) => { cache = data; cacheProject = projectId || null; window.dispatchEvent(new CustomEvent("calepin:custom-questions")); return data; });
-function useCustomQuestions(projectId) {
+export const reloadCustomQuestions = reload;
+export function useCustomQuestions(projectId) {
   const [data, setData] = useState(cacheProject === (projectId || null) ? cache : null);
   useEffect(() => {
     let alive = true;
@@ -27,7 +28,7 @@ function useCustomQuestions(projectId) {
 const CHOICE = ["single_choice", "dropdown", "multi_choice"];
 const errorText = (reason) => reason?.detail?.message || reason?.message || "Action impossible.";
 
-function AnswerInput({ question, value, disabled, onChange }) {
+export function CustomAnswerInput({ question, value, disabled, onChange }) {
   const t = question.answerType, unknown = value === "UNKNOWN";
   const common = { disabled: disabled || unknown, "aria-label": question.label, "data-custom-answer": question.id };
   const set = (next) => onChange(next);
@@ -173,7 +174,7 @@ export function CustomQuestions({ sectionId, projectId, editable }) {
       : <div key={question.id} className="canon-custom-question" data-custom-question={question.id} style={{ display: "grid", gap: 4 }}>
         <span><b>{question.label}</b>{question.required && <span title="Obligatoire"> *</span>} <small className="muted" data-custom-question-origin>· {question.scope === "agency" ? "question de votre agence" : "question de ce projet"}</small></span>
         {question.help && <small className="muted">{question.help}</small>}
-        <AnswerInput question={question} value={data.answers?.[question.id]} disabled={!editable || !projectId} onChange={(value) => answer(question, value)} />
+        <CustomAnswerInput question={question} value={data.answers?.[question.id]} disabled={!editable || !projectId} onChange={(value) => answer(question, value)} />
         {ruleFor === question.id && rulesData && <FieldRuleEditor fieldKey={`cq:${question.id}`} code={typeof data.answers?.[question.id] === "string" ? data.answers[question.id] : ""} rulesData={rulesData} rule={null} onDone={() => {}} onCancel={() => setRuleFor(null)} />}
         {editable && <span style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>{question.scope === "agency" && RULE_TYPES.includes(question.answerType) && <button type="button" className="link-button" data-custom-question-rule onClick={() => openRule(question)} title="Créer une règle qui se déclenche selon la réponse à cette question">Créer une règle</button>}<button type="button" className="link-button" data-custom-question-edit onClick={() => setForm(question)}>Modifier la question</button><button type="button" className="link-button" data-custom-question-archive onClick={() => archive(question)}>Archiver</button><button type="button" className="link-button" data-custom-question-up aria-label="Monter la question" disabled={questions.indexOf(question) === 0} onClick={() => reorder(question, -1)}>↑</button><button type="button" className="link-button" data-custom-question-down aria-label="Descendre la question" disabled={questions.indexOf(question) === questions.length - 1} onClick={() => reorder(question, 1)}>↓</button></span>}</div>)}
     {error && <div className="err" role="alert">{error}</div>}

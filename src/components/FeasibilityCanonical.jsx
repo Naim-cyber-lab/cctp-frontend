@@ -39,14 +39,16 @@ function useCanonical(id, onSaved) {
     setSaving(true);
     try {
       const result = await saveCanonical(id, latest.current);
-      setData((current) => ({ ...current, issues: result.issues, summary: result.summary, persisted: true, ...(dirty.current === mark ? { state: result.state } : {}) }));
+      setData((current) => ({ ...current, issues: result.issues, summary: result.summary, pointQuestions: result.pointQuestions, persisted: true, ...(dirty.current === mark ? { state: result.state } : {}) }));
       if (dirty.current === mark) latest.current = result.state;
       publishCadrage(id, { state: latest.current, failed: false }, true);
       setError("");
       saved.current?.();
+      return true;
     } catch (e) {
       publishCadrage(id, { failed: true });
       setError(e?.detail?.errors ? `${errorText(e)} ${e.detail.errors.map((x) => `${x.field_path} : ${x.message}`).join(" ; ")}` : errorText(e));
+      return false;
     } finally { setSaving(false); }
   }, [id]);
   const update = useCallback((mutate) => {
@@ -65,12 +67,12 @@ function useCanonical(id, onSaved) {
     const mark = dirty.current;
     const payload = await getCanonical(id);
     if (dirty.current !== mark || scheduled.current) return;
-    if (JSON.stringify(payload.state) === JSON.stringify(latest.current)) { setData((current) => ({ ...current, issues: payload.issues, summary: payload.summary })); return; }
+    if (JSON.stringify(payload.state) === JSON.stringify(latest.current)) { setData((current) => ({ ...current, issues: payload.issues, summary: payload.summary, pointQuestions: payload.pointQuestions })); return; }
     latest.current = payload.state;
     setData((current) => ({ ...current, ...payload, state: payload.state }));
   }, [id]);
   const replace = useCallback((payload) => { clearTimeout(timer.current); latest.current = payload.state; setData((current) => ({ ...current, ...payload, state: payload.state })); }, []);
-  const settle = useCallback(async () => { clearTimeout(timer.current); if (dirty.current) await flush(); }, [flush]);
+  const settle = useCallback(async () => { clearTimeout(timer.current); return dirty.current ? flush() : true; }, [flush]);
   return { data, error, saving, update, flushNow: flush, replace, settle, refresh };
 }
 
@@ -124,7 +126,7 @@ export function FeasibilityCanonical({ id, editable, view, goTab, legacy, extraE
     <Issues issues={issues} step={view} goTab={goTab} labels={labels} />
     {view === "cadrage" && <><FeasFieldHost /><FeasSectionHost /><RequiredBanner state={state} id={id} /><AdoptionNotice projectId={id} editable={editable} /><SectionsToolbar projectId={id} editable={editable} /><CadrageSections projectId={id} editable={editable} fragments={fragments} standard={{ project: [cadrageSummary.project, <CanonProject {...common} />], existing: [cadrageSummary.existing, <CanonDrivers {...common} />], sites: [cadrageSummary.sites, <CanonSites {...common} />], regulatory: [cadrageSummary.regulatory, <CanonRegulatory {...common} />], framework: [cadrageSummary.framework, <CanonFramework {...common} />] }} />{legacy?.renderExtras?.({ nature: state.project.project_nature, occupied: state.project.occupied_site, asbestos: state.project.cadrage_drivers?.asbestos_status })}</>}
     {view === "estimation" && <CanonEstimation {...common} extra={<details className="canon-card" data-canon-scenarios-details><summary>Scénarios et options</summary><CanonScenarios {...common} /></details>} />}
-    {view === "points" && legacy && <PointsToTreat legacy={legacy} state={state} update={update} settle={settle} refresh={refresh} />}
+    {view === "points" && legacy && <PointsToTreat legacy={legacy} questions={data.pointQuestions} state={state} update={update} settle={settle} refresh={refresh} />}
     {view === "notice" && <NoticeScreen {...common} legacy={legacy} />}
   </div>;
 }
@@ -431,15 +433,32 @@ function ServiceLibraryModal({ id, onPick, onFree, onClose }) {
     </div>);
 }
 
+/** 1104 : saisie d'un prix dans la cellule, avec sa portée. Quitter la saisie enregistre pour ce projet seulement ; l'agence n'est jamais modifiée sans choix explicite. */
+function PriceEditor({ component, unitText, start, canSave, onSave, onCancel }) {
+  const [text, setText] = useState(asInput(start)), [agency, setAgency] = useState(false), done = useRef(false);
+  const value = toNum(text), valid = text === "" || value > 0;
+  const finish = (save, forAgency = agency) => { if (done.current) return; done.current = true; if (save && valid) onSave(text === "" ? null : value, forAgency && value !== null); else onCancel(); };
+  return <div className="est-price-editor" tabIndex={-1} data-feas-price-editor onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) finish(true); }}
+    onKeyDown={(event) => { if (event.key === "Escape") finish(false); else if (event.key === "Enter" && event.target.tagName === "INPUT") { event.preventDefault(); finish(true); } }}>
+    <label><input type="number" min="0" step="any" autoFocus aria-label="Prix unitaire" data-feas-unit-price value={text} placeholder="Renseigner un prix" onFocus={(event) => event.target.select()} onChange={(event) => setText(event.target.value)} /> €/{unitText}</label>
+    {component.quantity != null && value > 0 && <small data-feas-price-preview>Total : {eur(Math.round(component.quantity * value * 100) / 100)}</small>}
+    {canSave && component.catalog_component_id && <span role="radiogroup" aria-label="Portée du prix">
+      <label><input type="radio" name={`scope-${component.id}`} data-feas-scope="project" checked={!agency} onChange={() => setAgency(false)} /> Uniquement pour ce projet</label>
+      <label><input type="radio" name={`scope-${component.id}`} data-feas-scope="agency" checked={agency} onChange={() => setAgency(true)} /> Aussi dans ma bibliothèque agence</label></span>}
+    {!valid && <small className="warn" role="alert">Le prix doit être supérieur à 0.</small>}
+    <span><button type="button" className="est-save" data-feas-price-save disabled={!valid} onClick={() => finish(true)}>Enregistrer</button> <button type="button" className="link-button" onClick={() => finish(false)}>Annuler</button></span>
+  </div>;
+}
+
 function EstimateTable({ id, state, scenario, index, update, editable, replace, settle, enums, labels }) {
   const [drawer, setDrawer] = useState(null), [refs, setRefs] = useState([]), [department, setDepartment] = useState(""), [pick, setPick] = useState({ id: "", value: "CENTRAL" }), [msg, setMsg] = useState(""), [fail, setFail] = useState(""), [openRow, setOpenRow] = useState("");
   const comps = scenario.cost_components || [];
-  const [suggest, setSuggest] = useState({}), [editPrice, setEditPrice] = useState(""), [editQty, setEditQty] = useState(""), [selRow, setSelRow] = useState("");
+  const [suggest, setSuggest] = useState(null), [canSaveAgency, setCanSaveAgency] = useState(false), [editPrice, setEditPrice] = useState(""), [editQty, setEditQty] = useState(""), [selRow, setSelRow] = useState("");
   // meilleur prix compatible de chaque poste : demandé au serveur dès l'ouverture (agence > historique > standard publié > benchmark), jamais appliqué sans acceptation
   const suggestKey = comps.map((c) => `${c.id}:${c.unit}:${c.pricing?.unit_price_eur ?? ""}:${c.applicability_status}`).join("|");
   useEffect(() => {
     let live = true;
-    apiFetch(`/cctps/${id}/feasibility/canonical/price-suggestions${department ? `?department=${department}` : ""}`).then((result) => { if (!live) return; setSuggest(result.suggestions || {}); if (!department && result.department) setDepartment(result.department); }).catch(() => { if (live) setSuggest({}); });
+    apiFetch(`/cctps/${id}/feasibility/canonical/price-suggestions${department ? `?department=${department}` : ""}`).then((result) => { if (!live) return; setSuggest(result.suggestions || {}); setCanSaveAgency(Boolean(result.canSaveAgency)); if (!department && result.department) setDepartment(result.department); }).catch(() => { if (live) setSuggest({}); });
     return () => { live = false; };
   }, [id, department, suggestKey]); // eslint-disable-line react-hooks/exhaustive-deps
   const active = comps.filter((c) => c.applicability_status !== "USER_EXCLUDED");
@@ -456,21 +475,32 @@ function EstimateTable({ id, state, scenario, index, update, editable, replace, 
   });
   const applyPrice = (c) => act(async () => { await api231(id, "price-references/apply", "POST", { scenario_id: scenario.id, cost_component_id: c.id, standard_price_id: pick.id, selected_value: pick.value, department: department || null }); replace(await getCanonicalState(id)); setDrawer(null); setMsg("Prix appliqué : fourchette de faisabilité indicative, à confirmer par un chiffrage."); });
   const useSuggestion = (c) => act(async () => { await api231(id, "price-suggestions/accept", "POST", { scenario_id: scenario.id, cost_component_id: c.id, department: department || null }); replace(await getCanonicalState(id)); setMsg("Prix retenu : fourchette de faisabilité indicative, à confirmer par un chiffrage."); });
-  const saveForAgency = (c) => act(async () => { const p = c.pricing || {}; await apiFetch("/economics/agency-references", { method: "POST", body: JSON.stringify({ item_key: c.catalog_component_id, granularity: "FEASIBILITY", unit: c.unit, unit_price_eur: p.unit_price_eur, min_unit_price_eur: p.min_unit_price_eur ?? null, max_unit_price_eur: p.max_unit_price_eur ?? null, economic_date: new Date().toISOString().slice(0, 7), note: `Enregistré depuis la faisabilité « ${scenario.label} »` }) }); setMsg("Référence agence enregistrée : elle sera proposée en priorité sur les prochains projets."); });
+  // un seul prix agence par poste : s'il existe déjà, il est mis à jour et son historique est conservé
+  const saveForAgency = (c, price = c.pricing?.unit_price_eur) => act(async () => {
+    const same = price === c.pricing?.unit_price_eur ? c.pricing : {};
+    const body = { unit_price_eur: price, min_unit_price_eur: same.min_unit_price_eur ?? null, max_unit_price_eur: same.max_unit_price_eur ?? null, economic_date: new Date().toISOString().slice(0, 7), note: `Enregistré depuis la faisabilité « ${scenario.label} »` };
+    const found = (await apiFetch(`/economics/agency-references?${new URLSearchParams({ granularity: "FEASIBILITY", item_key: c.catalog_component_id })}`)).references.find((ref) => ref.source_type === "CURATED" && !ref.scope_signature);
+    if (found) await apiFetch(`/economics/agency-references/${found.agency_price_reference_id}`, { method: "PATCH", body: JSON.stringify(body) });
+    else await apiFetch("/economics/agency-references", { method: "POST", body: JSON.stringify({ item_key: c.catalog_component_id, granularity: "FEASIBILITY", unit: c.unit, ...body }) });
+    setMsg(`Prix enregistré dans votre bibliothèque agence${found ? ` (il remplace ${unitEur(found.unit_price_eur)}, conservé dans l’historique)` : ""}. Il sera proposé en premier sur vos prochains projets.`);
+  });
   const edit = (j, mutate) => update((s) => { const c = s.scenarios[index].cost_components[j]; mutate(c); });
   const setQty = (j, v) => edit(j, (c) => { c.cadrage_basis = ""; c.quantity = toNum(v); c.quantity_origin = c.quantity === null ? "UNKNOWN" : "USER"; c.quantity_formula = null; c.quantity_inputs = {}; recompute(c); });
-  const setPU = (j, v) => edit(j, (c) => { const pu = toNum(v); c.pricing = { ...emptyPricing(), source_type: pu === null ? "NONE" : "USER", unit_price_eur: pu, provenance_label: pu === null ? "À chiffrer" : "Prix saisi" }; if (pu === null) { c.amount_eur = null; c.min_eur = null; c.max_eur = null; } recompute(c); });
+  // d'où l'on est parti quand le prix est personnalisé : le prix retenu ou proposé juste avant
+  const initialOf = (c) => { const p = c.pricing || {}, s = suggest?.[c.id]; return p.initial || (p.unit_price_eur != null && p.source_type !== "USER" ? { label: SOURCE_TEXT[p.source_type] || p.provenance_label, unit_price_eur: p.unit_price_eur } : p.unit_price_eur == null && s ? { label: SUGGEST_TEXT[s.level], unit_price_eur: s.unit_price_eur } : null); };
+  const savePrice = (c, j, value, forAgency) => { setEditPrice(""); if (value !== (c.pricing?.unit_price_eur ?? null)) setPU(j, value); if (forAgency) saveForAgency(c, value); else if (value !== null && value !== c.pricing?.unit_price_eur) setMsg("Prix enregistré pour ce projet uniquement. Les totaux sont à jour."); };
+  const setPU = (j, v) => edit(j, (c) => { const pu = toNum(v); c.pricing = { ...emptyPricing(), source_type: pu === null ? "NONE" : "USER", unit_price_eur: pu, provenance_label: pu === null ? "À chiffrer" : "Prix saisi", ...(pu !== null && initialOf(c) ? { initial: initialOf(c) } : {}) }; if (pu === null) { c.amount_eur = null; c.min_eur = null; c.max_eur = null; } recompute(c); });
   const setTotal = (j, v) => edit(j, (c) => { c.amount_eur = toNum(v); if (c.amount_eur !== null) { c.origin = "USER"; c.formula = null; } });
   const justAdded = useRef(null);   // poste qui vient d'être ajouté : son libellé prend le focus, texte sélectionné, pour saisir la prestation sans rien effacer
   const addPost = (lib = null) => update((s) => { const postId = uid("CC"); justAdded.current = postId; s.scenarios[index].cost_components.push(newPost(postId, lib)); });
   const [libOpen, setLibOpen] = useState(false);
   // bordereau économique : lecture Poste → Quantité → Prix → Total → État ; provenance associée au prix, valeurs présentées comme du texte (édition au clic), actions regroupées sous ⋯
-  const SOURCE_TEXT = { USER: "Saisi par vous", AGENCY_CURATED: "Agence", CLIENT_HISTORY: "Historique", STANDARD_REGIONAL: "Standard Calepin", REFERENCE_EXTERNAL: "Benchmark" };
-  const SUGGEST_TEXT = { AGENCY_CURATED: "Agence", CLIENT_HISTORY: "Historique", STANDARD_NORMANDIE: "Standard Calepin", REFERENCE_EXTERNAL: "Benchmark" };
-  const proposedCount = active.filter((c) => c.pricing?.unit_price_eur == null && suggest[c.id]).length;
+  const SOURCE_TEXT = { USER: "Saisi par vous", AGENCY_CURATED: "Standard agence", CLIENT_HISTORY: "Historique", STANDARD_REGIONAL: "Standard Calepin", REFERENCE_EXTERNAL: "Benchmark" };
+  const SUGGEST_TEXT = { AGENCY_CURATED: "Standard agence", CLIENT_HISTORY: "Historique", STANDARD_NORMANDIE: "Standard Calepin", REFERENCE_EXTERNAL: "Benchmark" };
+  const proposedCount = active.filter((c) => c.pricing?.unit_price_eur == null && suggest?.[c.id]).length;
   const excludedCount = comps.length - active.length;
   const toComplete = active.filter((c) => c.amount_eur == null && !(c.min_eur != null && c.max_eur != null)).length;
-  const stateOf = (c, sug) => (c.applicability_status === "USER_EXCLUDED" ? ["EXCLUDED", "Exclu"] : c.amount_eur != null || (c.min_eur != null && c.max_eur != null) ? ["PRICED", "Chiffré"] : sug ? ["PROPOSED", "Prix proposé"] : ["TO_PRICE", "À compléter"]);
+  const stateOf = (c, sug) => (c.applicability_status === "USER_EXCLUDED" ? ["EXCLUDED", "Exclu"] : c.amount_eur != null || (c.min_eur != null && c.max_eur != null) ? ["PRICED", c.pricing?.source_type === "USER" ? "Prix personnalisé" : "Prix retenu"] : sug ? ["PROPOSED", sug.level === "AGENCY_CURATED" ? "Standard agence proposé" : "Prix indicatif"] : ["TO_PRICE", c.pricing?.unit_price_eur != null ? "Quantité manquante" : "À chiffrer"]);
   const sumRetained = active.reduce((sum, c) => sum + (c.amount_eur || 0), 0), anyRetained = active.some((c) => c.amount_eur != null);
   const lows = active.filter((c) => c.amount_eur != null), rangeLow = lows.reduce((sum, c) => sum + (c.min_eur ?? c.amount_eur), 0), rangeHigh = lows.reduce((sum, c) => sum + (c.max_eur ?? c.amount_eur), 0);
   const k = (v) => `${Math.round(v / 1000).toLocaleString("fr-FR")} k€`;
@@ -485,7 +515,7 @@ function EstimateTable({ id, state, scenario, index, update, editable, replace, 
     {!comps.length ? <div className="canon-framework-note" data-feas-no-generated>Aucun poste pour l’instant : renseignez le cadrage (travaux envisagés) ou ajoutez un poste.</div>
       : <div className="table-scroll"><table className="canon-table est-table est-clean" data-feas-generated-table><thead><tr><th>Poste</th><th>Quantité</th><th>Prix unitaire</th><th>Total HT</th><th>État</th><th aria-label="Actions" /></tr></thead>
         <tbody>{comps.flatMap((c, j) => { const p = c.pricing || emptyPricing(); const excluded = c.applicability_status === "USER_EXCLUDED"; const auto = Boolean(c.catalog_component_id); const open = openRow === c.id; const selected = selRow === c.id;
-          const retained = p.unit_price_eur != null, sug = !retained && !excluded ? suggest[c.id] : null, [stateKey, stateLabel] = stateOf(c, sug);
+          const retained = p.unit_price_eur != null, sug = !retained && !excluded ? suggest?.[c.id] : null, [stateKey, stateLabel] = stateOf(c, sug);
           const unitText = unitLabel(c.unit);
           const proposedTotal = sug && c.quantity != null ? Math.round(c.quantity * sug.unit_price_eur) : null;
           const row = <tr key={c.id} data-feas-component={c.catalog_component_id || "MANUAL"} data-canon-component={c.id} data-value-type={c.value_type} data-applicability={c.applicability_status} data-feas-state={stateKey} data-selected={selected ? "true" : undefined} className={`${excluded ? "excluded" : ""} ${selected ? "selected" : ""}`} onClick={() => setSelRow(selected ? "" : c.id)}>
@@ -503,17 +533,18 @@ function EstimateTable({ id, state, scenario, index, update, editable, replace, 
                 : <button type="button" className="est-value" data-feas-qty-text disabled={!editable || excluded} onClick={() => setEditQty(c.id)} title={editable && !excluded ? "Cliquer pour modifier" : undefined}>{c.quantity != null ? <>{c.quantity.toLocaleString("fr-FR")} <small>{unitText}</small></> : <span className="est-missing">À renseigner</span>}</button>}
               {c.quantity_origin === "DERIVED" && <small title={c.quantity_formula} className="est-derived"> calculée</small>}</td>
             <td className="est-price" data-feas-price-cell onClick={(e) => e.stopPropagation()}>
-              {editPrice === c.id ? <input type="number" min="0" step="any" autoFocus aria-label="Prix unitaire" data-feas-unit-price disabled={!editable || excluded} defaultValue={asInput(p.unit_price_eur)} placeholder="À chiffrer" onBlur={(e) => { setPU(j, e.target.value); setEditPrice(""); }} onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); if (e.key === "Escape") setEditPrice(""); }} />
+              {editPrice === c.id && editable && !excluded ? <PriceEditor component={c} unitText={unitText} start={p.unit_price_eur} canSave={canSaveAgency} onSave={(value, forAgency) => savePrice(c, j, value, forAgency)} onCancel={() => setEditPrice("")} />
                 : retained ? <><button type="button" className="est-value est-main" data-feas-price-text disabled={!editable || excluded} onClick={() => setEditPrice(c.id)} title={editable && !excluded ? "Cliquer pour modifier" : undefined}><b data-feas-price-value>{unitEur(p.unit_price_eur)}/{unitText}</b></button>
-                    <small className="est-sub" data-feas-provenance={p.source_type || "NONE"} title={p.disclaimer || p.provenance_label || ""}>{p.source_type === "USER" ? "Saisi par vous" : `Retenu · ${SOURCE_TEXT[p.source_type] || p.provenance_label}`}</small>
-                    {p.min_unit_price_eur != null && p.max_unit_price_eur != null && <small className="est-sub est-range">{unitEur(p.min_unit_price_eur)}–{unitEur(p.max_unit_price_eur)} · indicatif</small>}{p.confidence === "LOW" && <small className="est-sub warn" data-feas-low>confiance faible</small>}</>
-                : sug ? <><button type="button" className="est-value est-main" data-feas-price-text disabled={!editable} onClick={() => setEditPrice(c.id)} title="Cliquer pour saisir votre propre prix"><b data-feas-suggestion data-suggestion-level={sug.level}>{unitEur(sug.unit_price_eur)}/{unitText}</b></button>
-                    <small className="est-sub" data-feas-provenance="SUGGESTED" data-feas-badge title={sug.label}>{sug.out_of_region ? "Benchmark Normandie · hors région · indicatif" : `${SUGGEST_TEXT[sug.level]} · indicatif`}</small>
-                    {sug.min_unit_price_eur != null && sug.max_unit_price_eur != null && <small className="est-sub est-range">{unitEur(sug.min_unit_price_eur)}–{unitEur(sug.max_unit_price_eur)}</small>}
+                    <small className="est-sub" data-feas-provenance={p.source_type || "NONE"} title={p.disclaimer || p.provenance_label || ""}>{p.source_type === "USER" ? `Saisi par vous${p.initial ? ` · au départ ${unitEur(p.initial.unit_price_eur)}, ${p.initial.label}` : ""}` : `Retenu · ${SOURCE_TEXT[p.source_type] || p.provenance_label}`}</small>
+                    {p.min_unit_price_eur != null && p.max_unit_price_eur != null && <small className="est-sub est-range">{unitEur(p.min_unit_price_eur)}–{unitEur(p.max_unit_price_eur)} · indicatif</small>}{p.confidence === "LOW" && <small className="est-sub warn" data-feas-low>confiance faible</small>}
+                    {editable && !excluded && <button type="button" className="est-use" data-feas-price-edit onClick={() => setEditPrice(c.id)}>Modifier</button>}</>
+                : sug ? <><button type="button" className="est-value est-main" data-feas-price-text disabled={!editable} onClick={() => setEditPrice(c.id)} title="Cliquer pour saisir votre propre prix"><b data-feas-suggestion data-suggestion-level={sug.level}>{unitEur(sug.unit_price_eur)}/{unitText}</b></button> <span className={`est-tag ${sug.level === "AGENCY_CURATED" ? "agency" : ""}`} data-feas-price-tag>{sug.level === "AGENCY_CURATED" ? "Standard agence" : "Prix indicatif"}</span>
+                    <small className="est-sub" data-feas-provenance="SUGGESTED" data-feas-badge title={sug.label}>{sug.level === "AGENCY_CURATED" ? "Prix issu de votre bibliothèque agence" : sug.out_of_region ? "Benchmark Normandie · hors région · indicatif" : `${SUGGEST_TEXT[sug.level]} · indicatif`}</small>
+                    {sug.min_unit_price_eur != null && sug.max_unit_price_eur != null && <small className="est-sub est-range">Fourchette{sug.level === "AGENCY_CURATED" ? "" : " indicative"} : {unitEur(sug.min_unit_price_eur)}–{unitEur(sug.max_unit_price_eur)}/{unitText}</small>}
+                    {["STANDARD_NORMANDIE", "REFERENCE_EXTERNAL"].includes(sug.level) && <small className="est-sub" data-feas-no-agency>Aucun prix agence pour ce poste : à vérifier et à adapter à votre opération.</small>}
                     {sug.standard_alternative && <small className="est-sub est-range" data-feas-standard-alt>Standard Calepin : {unitEur(sug.standard_alternative.unit_price_eur)}/{unitText}</small>}
-                    {editable && (selected || false) && <button type="button" className="est-use" data-feas-use-suggestion onClick={() => useSuggestion(c)}>Utiliser</button>}
-                    {editable && !selected && <button type="button" className="est-use est-use-quiet" data-feas-use-suggestion onClick={() => useSuggestion(c)} title={`Utiliser ${unitEur(sug.unit_price_eur)}/${unitText}`}>Utiliser</button>}</>
-                : <button type="button" className="est-value est-tochiffrer" data-feas-provenance="NONE" data-feas-price-text disabled={!editable || excluded} onClick={() => setEditPrice(c.id)}>À chiffrer</button>}</td>
+                    {editable && <span className="est-price-actions"><button type="button" className="est-use" data-feas-use-suggestion onClick={() => useSuggestion(c)} title={`Utiliser ${unitEur(sug.unit_price_eur)}/${unitText}`}>Utiliser</button> <button type="button" className="est-use" data-feas-price-edit onClick={() => setEditPrice(c.id)}>Modifier</button></span>}</>
+                : <>{auto && suggest && !excluded && <small className="est-sub" data-feas-no-price>Aucun prix de référence disponible</small>}<button type="button" className="est-value est-tochiffrer" data-feas-provenance="NONE" data-feas-price-text disabled={!editable || excluded} onClick={() => setEditPrice(c.id)}>{editable && !excluded ? "Renseigner un prix" : "À chiffrer"}</button></>}</td>
             <td className="est-total" data-feas-total>{c.quantity != null && retained ? range(c) : proposedTotal != null ? <span title="Calcul basé sur le prix proposé." data-feas-total-proposed>≈ {eur(proposedTotal)}</span> : c.amount_eur != null ? eur(c.amount_eur) : "—"}</td>
             <td><span className={`est-state st-${stateKey}`} data-feas-state-badge>{stateLabel}</span>{c.user_override_reason && <small className="est-sub"> {c.user_override_reason}</small>}</td>
             <td className="est-actions" onClick={(e) => e.stopPropagation()}>{editable && <details className="row-menu" data-feas-menu><summary aria-label="Actions du poste">⋯</summary><div className="row-menu-list" role="menu">
@@ -521,7 +552,7 @@ function EstimateTable({ id, state, scenario, index, update, editable, replace, 
               {auto && !excluded && <button type="button" role="menuitem" data-feas-price onClick={() => openPrice(c)}>Voir les références de prix</button>}
               {c.applicability_status === "SUGGESTED" && <button type="button" role="menuitem" data-feas-accept onClick={() => setStatus(c, "USER_ADDED")}>Confirmer le poste</button>}
               {excluded ? <button type="button" role="menuitem" data-feas-reinclude onClick={() => setStatus(c, "USER_ADDED")}>Réintégrer</button> : auto && <button type="button" role="menuitem" data-feas-exclude onClick={() => setStatus(c, "USER_EXCLUDED", "Exclu par le MOE")}>Exclure</button>}
-              {auto && retained && !excluded && <button type="button" role="menuitem" data-feas-save-agency onClick={() => saveForAgency(c)}>Enregistrer comme référence agence</button>}
+              {auto && retained && !excluded && canSaveAgency && <button type="button" role="menuitem" data-feas-save-agency onClick={() => saveForAgency(c)}>Enregistrer dans ma bibliothèque agence</button>}
               {!auto && <button type="button" role="menuitem" data-canon-remove-component onClick={() => update((s) => { s.scenarios[index].cost_components.splice(j, 1); })}>Supprimer</button>}</div></details>}</td></tr>;
           const detailRow = open ? <tr key={`${c.id}-detail`} data-feas-detail-row><td colSpan={6}><div className="canon-row">
             <label>Montant (€ HT)<input type="number" min="0" aria-label="Montant" data-feas-amount disabled={!editable || excluded} value={asInput(c.amount_eur)} onChange={(e) => setTotal(j, e.target.value)} /></label>

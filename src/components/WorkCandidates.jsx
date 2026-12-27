@@ -31,6 +31,13 @@ const suggestionBody = (list, chosen, rows) => list.filter((s) => chosen.include
 
 const complementOf = (p, apart) => ({ title: p.name, text: p.body && p.body !== p.name ? p.body.replace(/\s*([.;:,]?)\s*\n\s*(?=\p{Lu}|[•\-–])/gu, (_, end) => (end ? `${end} ` : " – ")).replace(/\s*\n\s*/g, " ").replace(/– [•–-]\s*/g, "– ").slice(0, 3900) : "", separate_price: apart });
 
+/** Ce que l'article prescrit et qu'aucune question ne reçoit : gardé tel quel dans l'ouvrage, sauf si on le décoche. */
+function Prescriptions({ list, left, setLeft }) {
+  if (!list.length) return null;
+  return <div className="wr-suggest" data-prescriptions><h5>Prescriptions gardées telles quelles dans le CCTP</h5>
+    {list.map((p) => <label key={p.text} data-prescription><input type="checkbox" checked={!left.includes(p.text)} onChange={() => setLeft((c) => (c.includes(p.text) ? c.filter((x) => x !== p.text) : [...c, p.text]))} /><span><b>{p.section}</b> {p.text}{p.conditional ? " (sous condition)" : ""}</span></label>)}</div>;
+}
+
 function WorkCard({ proposal, merged, onUnmerge, lotLabel, lotId, families, questions, base, names, onSource, busy, act, revision, selected, onSelect, onForm }) {
   const extra = merged.flatMap((m) => m.proposal.items.filter((i) => !i.identity));
   const factIds = [...proposal.factIds, ...merged.flatMap((m) => m.proposal.factIds)];
@@ -40,10 +47,11 @@ function WorkCard({ proposal, merged, onUnmerge, lotLabel, lotId, families, ques
   const [editing, setEditing] = useState(!proposal.family);
   const [target, setTarget] = useState(proposal.same[0]?.workId || "");
   const [chosen, setChosen] = useState([]);
+  const [left, setLeft] = useState([]), offered = (proposal.prescriptions || []).filter((p) => !p.unless?.some((q) => chosen.some((key) => key.startsWith(`${q}|`)))), prescriptions = offered.filter((p) => !left.includes(p.text)).map((p) => p.text);   // une ligne dont la réponse est acceptée n'est pas répétée
   const [open, setOpen, goAnswers] = useAnswers(card);
   const existing = proposal.matches.find((w) => w.workId === target);
   const body = { fact_ids: factIds, name: form.name || proposal.name, family: form.family || null, location: form.location || null, lot_id: existing?.lotId || lotId, work_id: existing?.workId || null,
-    decisions: review.payload, suggestions: suggestionBody(proposal.suggestions, chosen), complements: merged.filter((m) => m.keepText).map((m) => complementOf(m.proposal, m.apart)) };
+    decisions: review.payload, suggestions: suggestionBody(proposal.suggestions, chosen), complements: merged.filter((m) => m.keepText).map((m) => complementOf(m.proposal, m.apart)), prescriptions };
   const [ref, state] = useChanges(form.family ? { url: `${base}/work-proposals/changes`, body } : null, JSON.stringify([body, revision]));
   const ready = Boolean(form.family && form.name.trim()) && !existing && !proposal.same.length && !proposal.inConflict;   // créable avec d'autres ; ses réponses incertaines resteront à confirmer
   useEffect(() => { onForm(proposal.id, ready ? { ...body, work_id: undefined, validate_facts: true, confirm_duplicate: false } : null); }, [ready, JSON.stringify(body)]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -57,7 +65,7 @@ function WorkCard({ proposal, merged, onUnmerge, lotLabel, lotId, families, ques
   return <li ref={(n) => { ref.current = n; card.current = n; }} className="di-card di-work" data-work-candidate={proposal.id} data-work-kind="WORK" data-work-nature={proposal.nature.code} data-work-facts={factIds.join(" ")} data-work-article={proposal.article || ""}>
     <div className="di-head">{ready && <input type="checkbox" checked={selected} aria-label={`Sélectionner ${form.name}`} data-work-select onChange={onSelect} />}<div><h4 data-work-title>{form.name}</h4>
       <p className="di-sub">{[lotLabel, family || "type à préciser", form.location].filter(Boolean).join(" · ")}</p>
-      <p className="di-sub" data-work-prefilled>{many(review.kept.length, "réponse prête", "réponses prêtes")}{wait ? `, ${wait} à confirmer` : ""}</p></div></div>
+      <p className="di-sub" data-work-prefilled>{many(review.kept.length, "réponse prête", "réponses prêtes")}{wait ? `, ${wait} à confirmer` : ""}{prescriptions.length ? `, ${many(prescriptions.length, "prescription gardée", "prescriptions gardées")}` : ""}</p></div></div>
     {wait > 0 && <Need data-work-waiting action={<button type="button" className="link-button" data-work-waiting-open onClick={goAnswers}>Voir {wait > 1 ? "ces réponses" : "cette réponse"}</button>}>{wait > 1 ? `${wait} réponses restent à confirmer.` : "1 réponse reste à confirmer."}</Need>}
     {doubts.length > 0 && <Need data-work-doubts action={!editing && <button type="button" className="link-button" onClick={() => setEditing(true)}>Préciser</button>}><b>À préciser :</b> {doubts.join(" ; ")}</Need>}
     {editing && <div className="di-form" data-work-form>
@@ -74,6 +82,7 @@ function WorkCard({ proposal, merged, onUnmerge, lotLabel, lotId, families, ques
       <Fold id="answers" title="Réponses à préremplir" open={open} onToggle={setOpen} count={[many(review.kept.length, "prête", "prêtes"), wait ? `${wait} à confirmer` : "", unmapped.length ? `${unmapped.length} sans question` : ""].filter(Boolean).join(", ")}>
         <ul className="wr-answers">{items.filter((i) => !i.identity).sort((a, b) => ["OPEN", "LATER"].includes(review.stateOf(b)) - ["OPEN", "LATER"].includes(review.stateOf(a))).map((i) => <AnswerRow key={i.factId} item={i} review={review} questions={questions} family={form.family} names={names} onSource={onSource} row={rows[review.decisions[i.factId]?.question_id || i.questionId]} />)}</ul>
         <Suggestions list={proposal.suggestions} chosen={chosen} setChosen={setChosen} />
+        <Prescriptions list={offered} left={left} setLeft={setLeft} />
         <Comparison rows={(state.data?.comparison || []).filter((r) => existing || r.state === "NEW")} skip={existing ? [] : [...shownQuestions, "Q-W01", "Q-W02"]} />
         {state.data?.progress && <p className="di-muted" data-work-progress>Après validation : {state.data.progress.answered} questions renseignées sur {state.data.progress.total}.</p>}</Fold>
       <Fold id="impacts" title="Utilité et conséquences métier" count={form.family ? changesCount(state) : "type à préciser"}>{form.family ? <ChangesList state={state} limit={3} /> : <p className="di-muted">Choisissez le type d’ouvrage pour calculer les modifications.</p>}</Fold>

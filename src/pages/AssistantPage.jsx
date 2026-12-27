@@ -1280,12 +1280,16 @@ export function AssistantPage({
   // 1051 : réponse à confirmer tranchée ici → l'information lue dans le document est validée elle aussi
   const settleFact = (conflict, value) => { if (conflict?.kind === "to_confirm" && conflict.factId) apiFetch(`/cctps/${projectId}/facts/${conflict.factId}/settle`, { method: "POST", body: JSON.stringify({ answer: Array.isArray(value) ? value.join(" ; ") : String(value ?? ""), lot_id: chapter.id, work_id: conflict.workId }) }).catch(() => {}); };
   const resolveConflict = (conflictId, candidate) => {
+    if (!candidate) { // proposition écartée : la question reste vide
+      setQState((current) => ({ ...current, conflicts: (current.conflicts || []).map((item) => (item.id === conflictId ? { ...item, resolved: true } : item)) }));
+      return;
+    }
     settleFact((qState.conflicts || []).find((item) => item.id === conflictId), candidate.value);
     setQState((current) => {
       const conflict = (current.conflicts || []).find((item) => item.id === conflictId);
       if (!conflict) return current;
       const next = { ...current, conflicts: current.conflicts.map((item) => (item.id === conflictId ? { ...item, resolved: true } : item)) };
-      const entry = { status: "DOCUMENT_CONFIRMED", validation: "CONFIRMED_BY_USER", documentId: candidate.documentId || "", documentName: candidate.documentName || "Votre réponse", page: candidate.page ?? null, excerpt: candidate.excerpt || "", original: candidate.value };
+      const entry = { status: "DOCUMENT_CONFIRMED", validation: "CONFIRMED_BY_USER", documentId: candidate.documentId || "", documentName: candidate.documentName || "Votre réponse", page: candidate.page ?? null, excerpt: candidate.excerpt || "", original: candidate.value, ...(conflict.past ? { past: true } : {}) };
       if (conflict.workId === "project") next.project = { ...current.project, [conflict.questionId]: candidate.value };
       else next.works = current.works.map((work) => (work.id === conflict.workId ? { ...work, answers: { ...work.answers, ...Object.fromEntries(Object.entries(conflict.gates || {}).filter(([id]) => { const now = work.answers?.[id]; return !now || !now.length || Array.isArray(now) || /^à confirmer/i.test(String(now)); }).map(([id, value]) => { const now = work.answers?.[id]; return [id, Array.isArray(now) && Array.isArray(value) ? [...new Set([...now, ...value])] : value]; })), [conflict.questionId]: candidate.value } } : work));
       next.provenance = { ...(current.provenance || {}), [conflict.workId]: { ...((current.provenance || {})[conflict.workId] || {}), [conflict.questionId]: entry } };
@@ -1470,15 +1474,21 @@ export function AssistantPage({
   // Comparaison : l'ancien CCTP s'ouvre à côté de la page. Un lot encore vide reçoit une page blanche, refermée si rien n'a été repris.
   const identity = { name: projectName, client: projectInfo?.client || "", place: projectInfo?.location || "" };
   const [pastWorksOpen, setPastWorksOpen] = useState(false);
-  const takePastWork = async (work, version) => {
+  const takePastWorks = async (items) => {
     // la mise en forme d'origine (tableaux, listes) si elle est prête ; sinon le texte lu
-    const found = await getReuseContent(projectId, { type: version.source.type, id: version.source.id, chapterId: chapter.id }).catch(() => null);
+    const wanted = new Map(items.map(({ version }) => [version.source.id, version.source]));
+    const found = new Map(await Promise.all([...wanted.values()].map(async (source) => [source.id, await getReuseContent(projectId, { type: source.type, id: source.id, chapterId: chapter.id }).catch(() => null)])));
     const root = previewRef.current;
     if (!root) return;
-    const { nodes, shifted } = insertPastWork(root, version, { html: found?.html, identity, chapterNumber, range: lastRange.current });
+    const nodes = [];
+    let shifted = 0;
+    for (const { version } of items) {
+      const added = insertPastWork(root, version, { html: found.get(version.source.id)?.html, identity, chapterNumber, range: lastRange.current, after: nodes.at(-1) });
+      nodes.push(...added.nodes); shifted += added.shifted;
+    }
     recordEdit(root.innerHTML, root.innerText.trim());
     setPastWorksOpen(false);
-    setNotice(`« ${version.title} » inséré.${shifted ? " La numérotation qui suit a été décalée." : ""} Annulable (Ctrl+Z).`);
+    setNotice(`${items.length > 1 ? `${items.length} ouvrages insérés` : `« ${items[0].version.title} » inséré`}.${shifted ? " La numérotation qui suit a été décalée." : ""} Annulable (Ctrl+Z).`);
     nodes[0].scrollIntoView({ block: "center" });
     nodes.slice(0, 60).forEach((node) => node.animate?.([{ backgroundColor: "#bfe9cc" }, { backgroundColor: "#bfe9cc", offset: 0.5 }, { backgroundColor: "transparent" }], { duration: 2200 }));
   };
@@ -1804,11 +1814,12 @@ export function AssistantPage({
               ),
             }, workId, id, value))
           }
-          onCreateWork={(family, label, extra = {}, id = crypto.randomUUID(), origin = null) => {
+          onCreateWork={(family, label, extra = {}, id = crypto.randomUUID(), origin = null, doubts = []) => {
             setQState((current) => ({
               ...current,
               works: [...current.works, { id, family, label, answers: { "Q-W01": label, ...extra } }],
               ...(origin ? { templateOrigin: { ...(current.templateOrigin || {}), [id]: origin } } : {}), // modèle d'agence d'origine (identifiant + version), conservé avec l'état de l'ouvrage
+              ...(doubts.length ? { conflicts: [...(current.conflicts || []), ...doubts.map((row) => ({ id: crypto.randomUUID(), kind: "to_confirm", resolved: false, past: origin?.past || "", questionId: row.questionId, workId: id, label: row.label, gates: row.gates || {}, candidates: [{ value: row.value, documentName: origin?.past || "" }] }))] } : {}), // lectures incertaines d'un ancien CCTP
             }));
             setDocumentDirty(true);
           }}
@@ -2334,7 +2345,7 @@ export function AssistantPage({
             }}
           />
           {regenReport && <RegenerationPanel report={regenReport} rootRef={previewRef} onChange={() => recordEdit(previewRef.current.innerHTML, previewRef.current.innerText.trim())} onClose={() => setRegenReport(null)} />}
-          {pastWorksOpen && <PastWorksDialog cctpId={projectId} onPick={takePastWork} onClose={() => setPastWorksOpen(false)} />}
+          {pastWorksOpen && <PastWorksDialog cctpId={projectId} onPick={takePastWorks} onClose={() => setPastWorksOpen(false)} />}
           <ReuseChecks
             identity={identity}
             enabled={hasPage && !loading && !modifying}

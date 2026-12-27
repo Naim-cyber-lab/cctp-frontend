@@ -1,0 +1,16 @@
+/* 1103 : question du cadrage posée dans la carte d'un point à traiter */
+.feas-issue:has(.point-answer) { flex-wrap: wrap; }
+.feas-issue:has(.point-answer) .feas-issue-main { flex: 1 1 100%; }
+.point-answer { display: grid; gap: 6px; margin: 6px 0; padding: 12px 14px; border: 1px solid #e1e8e3; border-radius: 10px; background: #f7faf8; }
+.point-answer > small { color: #55655d; }
+.point-answer-choices { display: flex; flex-wrap: wrap; gap: 6px 18px; }
+.point-answer-choices label { display: inline-flex; align-items: center; gap: 7px; min-height: 32px; cursor: pointer; }
+.point-answer select, .point-answer textarea, .point-answer-input input { min-height: 38px; max-width: 420px; padding: 7px 10px; border: 1px solid #c9d5ce; border-radius: 8px; background: #fff; font: inherit; }
+.point-answer textarea { max-width: none; width: 100%; box-sizing: border-box; }
+.point-answer-input { display: inline-flex; align-items: center; gap: 8px; }
+.point-answer-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+.point-answer-foot .link-button { display: inline-flex; align-items: center; gap: 4px; }
+.point-answer-save { min-height: 36px; padding: 7px 14px; border: 0; border-radius: 9px; background: #17372e; color: #fff; font: 700 13px Manrope, system-ui, sans-serif; cursor: pointer; }
+.point-answer-save:disabled { background: #e3e9e5; color: #5d6c64; cursor: default; }
+.point-answer-error { margin: 0; color: #8a2d20; }
+.points-answered { margin: 6px 0; padding: 8px 12px; border-radius: 9px; background: #e8f4ec; color: #1d5e3b; }
