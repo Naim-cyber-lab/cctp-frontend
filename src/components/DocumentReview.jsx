@@ -103,11 +103,21 @@ export function DocumentReview({ project, documents = [], onOpenCctpQuestionnair
 
   // 1070 : une analyse par document, à la suite. Les résultats d'un document sont publiés dès qu'il est fini ;
   // un document en erreur n'arrête pas les autres et se relance seul ; une analyse déjà faite (mêmes documents) est réutilisée par le serveur.
+  const alive = useRef(true);
+  useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
   const [docRuns, setDocRuns] = useState({});
   const setRun = (id, change) => setDocRuns((all) => ({ ...all, [id]: { ...(all[id] || {}), ...change } }));
   const runOne = useCallback(async (doc, force) => {
     const id = String(doc.id);
     setRun(id, { filename: doc.filename || "Document", state: "running", error: "", page: null, pages: null });
+    while (/\.pdf$/i.test(doc.filename || "")) {   // SCAN-01 : un scan est lu en entier avant l'analyse, sans limite d'attente
+      const { pages } = (await apiFetch(`/cctps/${project.id}/facts/reading`).catch(() => ({})))[id] || {};
+      if (pages?.state !== "reading" || !alive.current) break;
+      setRun(id, { page: pages.read, pages: pages.total });
+      setAutoAnalysis({ state: "extracting", label: "Lecture des pages…", done: 1, stage: 1, page: pages.read, pages: pages.total, current: id });
+      await new Promise((resolve) => setTimeout(resolve, 2500));
+    }
+    if (!alive.current) return 0;
     const created = await apiFetch(`${base}/jobs`, { method: "POST", body: JSON.stringify({ modules: ["FEASIBILITY", "CCTP", "DPGF"], document_ids: [id], semantic: true, force }) });
     setJob(created);
     let finished = created;
@@ -125,7 +135,7 @@ export function DocumentReview({ project, documents = [], onOpenCctpQuestionnair
     setRun(id, { state: "done", found: finished.summary?.candidates || 0, page: null });
     await load();   // publication immédiate des résultats de ce document
     return finished.summary?.candidates || 0;
-  }, [base, load]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [base, load, project.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const analyseAll = useCallback(async () => {
     if (!activeDocuments.length) return;
@@ -137,7 +147,10 @@ export function DocumentReview({ project, documents = [], onOpenCctpQuestionnair
     setAutoAnalysis({ state: "extracting", label: "Analyse des documents…", done: 1, stage: 1 });
     setError(""); setMessage("");
     let total = 0, failed = 0;
-    for (const doc of activeDocuments) {
+    const readings = await apiFetch(`/cctps/${project.id}/facts/reading`).catch(() => ({}));
+    const late = (doc) => Number(readings[String(doc.id)]?.pages?.state === "reading");   // un long scan ne fait pas attendre les documents déjà lisibles
+    for (const doc of [...activeDocuments].sort((a, b) => late(a) - late(b))) {
+      if (!alive.current) return;
       try { total += await runOne(doc, force); }
       catch (e) { failed += 1; setRun(String(doc.id), { state: "error", error: errorText(e) }); }
     }

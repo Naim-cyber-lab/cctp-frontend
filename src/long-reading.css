@@ -1,0 +1,21 @@
+/* SCAN-01 : lectures longues en cours */
+.lr { margin: 12px 0; padding: 14px 16px; border: 1px solid #cfe0d6; border-radius: 14px; background: #f5faf7; }
+.lr ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 14px; }
+.lr li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 16px; }
+.lr-text { display: grid; gap: 4px; flex: 1 1 260px; min-width: 0; font-size: 14px; color: #17231f; }
+.lr-text b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lr-text progress { width: 100%; height: 6px; accent-color: #17372e; }
+.lr-note { font-size: 13px; line-height: 1.45; color: #7a3a16; }
+.lr-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.lr > p { margin: 12px 0 0; font-size: 13px; color: #5d6b64; }
+
+/* SCAN-05/06 : réponses par question et fiches des pages */
+.lr [data-reading-findings] { flex: 1 1 100%; min-width: 0; }
+.lr-find { display: grid; gap: 14px; font-size: 14px; line-height: 1.45; color: #17231f; }
+.lr-find h5 { margin: 0 0 6px; font-size: 14px; }
+.lr-find p { margin: 0; }
+.lr .lr-find ul { gap: 10px; }
+.lr .lr-find li { display: block; overflow-wrap: anywhere; }
+.lr-find q, .wr-suggest q { display: block; color: #5d6b64; font-size: 13px; }
+.lr-find small, .wr-suggest small { color: #5d6b64; font-size: 13px; }
+.lr-find summary { cursor: pointer; }

@@ -6,7 +6,8 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { apiFetch, getWorkSuggestions } from "../api/client";
 import { SourceViewer } from "./SourceViewer";
 import { DocumentReview } from "./DocumentReview";
-import { AnalysisProgress, AnalysisWorking } from "./AnalysisProgress";
+import { AnalysisProgress } from "./AnalysisProgress";
+import { isReading, isShown, LongReadings, useReadings } from "./LongReading";
 import { ChangesList, Utility, useChanges } from "./DocumentChanges";
 import { SourceRef, isUnknownWork } from "./SourceRef";
 import { Fold, TargetPicker, incoherent } from "./ReviewParts";
@@ -228,7 +229,7 @@ export function ExtractedFacts({ project, documents = [], onOpenCctpQuestionnair
   const [agencyMatches, setAgencyMatches] = useState({});
   const [revision, setRevision] = useState(0);
   const [docId, setDocId] = useState(""), [docType, setDocType] = useState("CCTP");
-  const [busy, setBusy] = useState(false), [error, setError] = useState(""), [report, setReport] = useState(null), [extracting, setExtracting] = useState(null), [autoRun, setAutoRun] = useState(null);   // 1074 : analyse automatique en cours (état réel de la tâche)
+  const [busy, setBusy] = useState(false), [error, setError] = useState(""), [report, setReport] = useState(null), [sending, setSending] = useState(false), [autoRun, setAutoRun] = useState(null);   // 1074 : analyse automatique en cours (état réel de la tâche)
   const [filter, setFilter] = useState({ status: "", module: "", lot: "", work: "" });
   const [selection, setSelection] = useState([]);
   const [merged, setMerged] = useState({}), [promoted, setPromoted] = useState([]);
@@ -271,12 +272,15 @@ export function ExtractedFacts({ project, documents = [], onOpenCctpQuestionnair
     } catch (e) { setError(errorText(e)); return false; } finally { setBusy(false); }
   };
   const send = (path, body) => apiFetch(`${base}${path}`, { method: "POST", body: JSON.stringify(body || {}) });
+  const { readings, act: actReading } = useReadings(base, (id, r) => {   // SCAN-01 : lecture terminée, même si elle a été lancée avant d'ouvrir cette page
+    const found = r.result || {};
+    run(async () => found, () => ({ title: !found.created && !found.unchanged ? "Analyse terminée : aucune information exploitable dans ce document." : found.created ? `Analyse terminée : ${plural(found.created, "nouvelle information", "nouvelles informations")}.` : "Analyse terminée : rien de nouveau, tout était déjà connu.", lines: [names[id]].filter(Boolean) }));
+  }, () => { apiFetch(`${base}/work-proposals`).then(setProposals, () => {}); });   // SCAN-06 : réponses d'un ouvrage de plus, sans recharger le reste
+  const extracting = sending || isReading(readings[docId]);
   const extract = async () => {
-    setExtracting({ filename: names[docId] || "", type: docType });
-    try {
-      await run(() => send("/ingest", { attachment_id: docId, document_type: docType, domains: ["PROJECT", "BUILDING", "OUVRAGE", "PERFORMANCE"] }),
-        (r) => ({ title: !r.created && !r.unchanged ? "Analyse terminée : aucune information exploitable dans ce document." : r.created ? `Analyse terminée : ${plural(r.created, "nouvelle information", "nouvelles informations")}.` : "Analyse terminée : rien de nouveau, tout était déjà connu.", lines: r.status === "EXTRACTION_FAILED" ? ["L’IA n’a pas répondu : Calepin a lu seulement les articles du document (ouvrages, localisations, performances). Relancez l’analyse plus tard pour compléter."] : r.reading_pending ? ["Des pages scannées sont encore en cours de lecture : relancez l’analyse dans quelques minutes pour les inclure."] : r.failed_batches?.length ? ["Une partie du document n’a pas pu être lue : relancez l’analyse."] : [] }));
-    } finally { setExtracting(null); }
+    setSending(true); setError(""); setReport(null);
+    try { await actReading("", { attachment_id: docId, document_type: docType, domains: ["PROJECT", "BUILDING", "OUVRAGE", "PERFORMANCE"] }); }
+    catch (e) { setError(errorText(e)); } finally { setSending(false); }
   };
   const validate = (fact, changes = []) => run(() => send(`/${fact.fact_id}/validate`), (r) => ({ title: r.applied_now > 0 ? `${fact.label} enregistrée dans le projet.` : `${fact.label} validée, sans modification du projet.`, lines: [], changes: r.applied_now > 0 ? changes : [] }));
   const decide = (fact, decision, value = null) => run(() => send(`/${fact.fact_id}/arbitrate`, { decision, value }), (r) => ({ title: r.applied_now > 0 ? `${fact.label} : votre choix est enregistré dans le projet.` : `${fact.label} : votre choix est noté, le projet n’est pas modifié.`, lines: [] }));
@@ -330,10 +334,10 @@ export function ExtractedFacts({ project, documents = [], onOpenCctpQuestionnair
     <header className="di-top"><div><h2>Informations lues dans vos documents</h2><p>Vérifiez, validez : Calepin renseigne le projet. Rien n’est enregistré sans votre accord.</p></div>
       <div className="di-extract"><select value={docId} onChange={(e) => setDocId(e.target.value)} disabled={busy || !readable.length} aria-label="Document à analyser">{readable.length ? readable.map((d) => <option key={d.id} value={d.id}>{d.filename}</option>) : <option value="">Aucun document lisible</option>}</select>
         <select value={docType} onChange={(e) => setDocType(e.target.value)} disabled={busy} aria-label="Type de document">{DOC_TYPES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>
-        <button type="button" className="di-btn" data-extract disabled={busy || !docId} onClick={extract}>{extracting ? <Loader2 size={15} className="spin" /> : <Sparkles size={15} />}{extracting ? "Analyse en cours…" : "Extraire les informations"}</button></div></header>
+        <button type="button" className="di-btn" data-extract disabled={busy || !docId || extracting} onClick={extract}>{extracting ? <Loader2 size={15} className="spin" /> : <Sparkles size={15} />}{extracting ? "Analyse en cours…" : "Extraire les informations"}</button></div></header>
     {docId && !extracting && <CoverageReport base={base} docId={docId} revision={revision} />}
-    {extracting ? <AnalysisWorking filename={extracting.filename} documentType={extracting.type} />
-      : autoRun && <div data-analysis-progress-single>{autoRun.running && <AnalysisProgress stage={autoRun.stage} filename={(autoRun.docs || []).find((d) => d.state === "running")?.filename || autoRun.filename} documentType={autoRun.documentType} pages={autoRun.pages} page={autoRun.page} found={autoRun.found} />}
+    <LongReadings base={base} readings={readings} names={names} act={actReading} onError={(e) => setError(errorText(e))} />
+    {autoRun && <div data-analysis-progress-single>{autoRun.running && !isShown(readings[(autoRun.docs || []).find((d) => d.state === "running")?.id]) && <AnalysisProgress stage={autoRun.stage} filename={(autoRun.docs || []).find((d) => d.state === "running")?.filename || autoRun.filename} documentType={autoRun.documentType} pages={autoRun.pages} page={autoRun.page} found={autoRun.found} />}
         {autoRun.docs?.length > 1 || autoRun.docs?.some((d) => d.state === "error") ? <DocQueue docs={autoRun.docs} onRetry={autoRun.retry} running={autoRun.running} /> : null}
         {autoRun.running && <small className="di-muted">Les informations déjà disponibles restent consultables et validables pendant l’analyse. Vous pouvez aussi passer à la Faisabilité, au CCTP, à la DPGF ou au Planning.</small>}</div>}
     {rereading && <p className="di-report" role="status" data-rereading><Loader2 size={17} className="spin" /> Calepin relit vos documents déjà analysés pour retrouver tous les ouvrages. Quelques secondes…</p>}

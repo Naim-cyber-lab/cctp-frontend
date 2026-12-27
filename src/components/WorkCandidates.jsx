@@ -25,8 +25,10 @@ function useAnswers(ref) {
 /** Prestations déduites de l'article : proposées, jamais cochées d'avance. */
 function Suggestions({ list, chosen, setChosen }) {
   if (!list.length) return null;
+  const written = list.filter((s) => s.state === "found").map((s) => `${s.questionId}|${s.answer}`);
   return <div className="wr-suggest" data-suggestions><h5>Réponses que Calepin peut ajouter (à confirmer)</h5>
-    {list.map((s) => { const key = `${s.questionId}|${s.answer}`; return <label key={key} data-suggestion={s.questionId}><input type="checkbox" checked={chosen.includes(key)} onChange={() => setChosen((c) => (c.includes(key) ? c.filter((x) => x !== key) : [...c, key]))} /><span>{s.label} <b>{s.answer}</b></span></label>; })}</div>;
+    {written.length > 1 && <button type="button" className="di-btn" data-suggest-written onClick={() => setChosen((c) => [...new Set([...c, ...written])])}>Cocher les {written.length} réponses trouvées dans l’article</button>}
+    {list.map((s) => { const key = `${s.questionId}|${s.answer}`; return <label key={key} data-suggestion={s.questionId}><input type="checkbox" checked={chosen.includes(key)} onChange={() => setChosen((c) => (c.includes(key) ? c.filter((x) => x !== key) : [...c.filter((x) => !x.startsWith(`${s.questionId}|`)), key]))} /><span>{s.label} <b>{s.answer}</b>{s.passage && <><q>{s.passage}</q><small>{[s.page && `Page ${s.page}`, s.article, s.state !== "found" && s.reason].filter(Boolean).join(". ")}</small></>}</span></label>; })}</div>;
 }
 const suggestionBody = (list, chosen, rows) => list.filter((s) => chosen.includes(`${s.questionId}|${s.answer}`)).map((s) => ({ question_id: s.questionId, answer: s.answer, open_with: s.with || {}, replace: Boolean(rows?.[s.questionId]) }));
 

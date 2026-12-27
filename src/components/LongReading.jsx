@@ -1,0 +1,91 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import { apiFetch } from "../api/client";
+import { ReadingFindings } from "./ReadingFindings";
+import "../long-reading.css";
+
+// SCAN-01 : lecture longue côté serveur. L'écran ne fait que montrer l'avancement réel : il peut être fermé sans rien arrêter.
+const ACTIVE = ["queued", "reading", "searching", "saving", "answering"];
+const many = (n, one, more) => `${n} ${n > 1 ? more : one}`;
+const busyPages = (r) => r?.pages?.state === "reading";
+export const isReading = (r) => ACTIVE.includes(r?.status);
+export const isShown = (r) => isReading(r) || (busyPages(r) && r.status !== "cancelled");
+
+export function useReadings(base, onDone, onAnswers) {
+  const [readings, setReadings] = useState({});
+  const before = useRef({}), done = useRef(onDone), news = useRef(onAnswers);
+  done.current = onDone; news.current = onAnswers;
+  const refresh = useCallback(async () => {
+    try {
+      const next = await apiFetch(`${base}/reading`);
+      for (const [id, r] of Object.entries(next)) if (isReading(before.current[id]) && ((r.status === "done" && before.current[id].status !== "answering") || (r.status === "answering" && before.current[id].status !== "answering"))) done.current(id, r);
+      if (Object.entries(next).some(([id, r]) => (r.local?.works?.done || 0) !== (before.current[id]?.local?.works?.done || 0) && before.current[id])) news.current?.();   // réponses d'un ouvrage de plus
+      before.current = next;
+      setReadings(next);
+    } catch { /* coupure passagère : le prochain passage remettra l'état à jour */ }
+  }, [base]);
+  const act = useCallback(async (path, body) => { await apiFetch(`${base}/reading${path}`, { method: "POST", body: JSON.stringify(body || {}) }); await refresh(); }, [base, refresh]);
+  const live = Object.values(readings).some((r) => isReading(r) || busyPages(r));
+  useEffect(() => { refresh(); }, [refresh]);
+  useEffect(() => {
+    if (!live) return undefined;
+    const timer = setInterval(refresh, 2000);
+    return () => clearInterval(timer);
+  }, [live, refresh]);
+  return { readings, act, refresh };
+}
+
+function describe(r) {
+  const { pages, parts, status } = r;
+  if (status === "queued") return { text: "En attente de lecture" };
+  if (status === "searching" && parts) { const n = parts.done + parts.failed; return { text: `Recherche des informations : partie ${Math.min(n + 1, parts.total)} sur ${parts.total}`, ratio: n / parts.total }; }
+  if (status === "saving") return { text: "Préparation des propositions…" };
+  if (status === "answering") {
+    const l = r.local || {}, w = l.works, p = l.pages;
+    if (l.state === "questions" && w) return { text: `Recherche des réponses du questionnaire : ${w.done} ${w.done > 1 ? "parties lues" : "partie lue"} sur ${w.total}`, ratio: w.done / w.total };
+    if (l.state === "pages" && p) return { text: `Fiches des pages : ${p.done} sur ${p.total}`, ratio: p.total ? p.done / p.total : 1 };
+    return { text: l.state === "waiting" && r.seconds > 20 ? "En attente : un autre document est en cours de lecture" : "Préparation de la recherche des réponses…" };
+  }
+  if (pages.total) return { text: `Lecture des pages : ${pages.read} sur ${pages.total}`, ratio: pages.read / pages.total };
+  return { text: "Lecture du document…" };
+}
+
+function problems(r) {
+  const out = [];
+  if (r.error) out.push(r.error);
+  if (r.pages.error && r.pages.error !== r.error) out.push(r.pages.error);
+  if (r.pages.failed.length) out.push(`${many(r.pages.failed.length, "page n’a pas pu être lue", "pages n’ont pas pu être lues")} : p. ${r.pages.failed.join(", ")}.`);
+  if (r.pages.unreadable.length) out.push(`Aucun texte lisible p. ${r.pages.unreadable.join(", ")} : vérifiez si ces pages sont utiles.`);
+  if (r.status === "done" && r.local?.state === "unavailable") out.push("Le modèle local ne répond pas : la recherche des réponses n’est pas terminée. Ce qui est déjà lu est gardé.");
+  if (r.status === "done" && r.ai) out.push(r.local && r.local.state !== "unavailable"
+    ? "La recherche complémentaire par l’IA en ligne est indisponible pour le moment. Les réponses ci-dessous viennent de la lecture faite sur le serveur de Calepin."
+    : "La recherche par l’IA est indisponible pour le moment : Calepin a seulement lu les articles du document. Ce qui est déjà lu est gardé.");
+  else if (r.status === "done" && r.parts?.failed) out.push(`${many(r.parts.failed, "partie du document n’a pas pu être analysée", "parties du document n’ont pas pu être analysées")}.`);
+  return out;
+}
+
+export function LongReadings({ readings, names, act, onError, base }) {
+  const [sending, setSending] = useState("");
+  const rows = Object.entries(readings).filter(([id, r]) => names[id] && (isShown(r) || r.status === "paused" || (r.status !== "cancelled" && problems(r).length) || r.local?.works?.done));
+  if (!rows.length) return null;
+  const send = async (id, action) => { setSending(id); try { await act(`/${id}/${action}`); } catch (e) { onError(e); } finally { setSending(""); } };
+  const button = (id, action, label) => <button type="button" className="di-btn" data-reading-action={action} disabled={sending === id} onClick={() => send(id, action)}>{label}</button>;
+  return <div className="lr" data-long-readings>
+    <ul>{rows.map(([id, r]) => {
+      const active = isReading(r), paused = r.status === "paused", now = active || paused || busyPages(r), { text, ratio } = describe(r), notes = problems(r);
+      return <li key={id} data-reading={id} data-reading-status={r.status || "pages"}>
+        <div className="lr-text"><b title={names[id]}>{names[id]}</b>
+          {now && <span role="status">{paused ? `En pause${r.pages.total ? ` : ${r.pages.read} pages lues sur ${r.pages.total}` : ""}` : text}</span>}
+          {now && ratio !== undefined && <progress max="1" value={ratio} aria-label={text} />}
+          {!now && r.status === "done" && r.pages.total > 0 && <span>{`${r.pages.read} pages lues sur ${r.pages.total}`}</span>}
+          {notes.map((note) => <small key={note} className="lr-note">{note}</small>)}</div>
+        <div className="lr-actions">
+          {active && button(id, "pause", "Mettre en pause")}
+          {paused && button(id, "resume", "Reprendre")}
+          {(active || paused) && button(id, "cancel", "Annuler")}
+          {!now && (r.status === "failed" || (r.status === "done" && (r.ai || r.local?.state === "unavailable" || r.parts?.failed || r.pages.failed.length))) && button(id, "retry", "Relancer ce qui manque")}
+        </div>
+        {r.local?.works?.done > 0 && <ReadingFindings base={base} docId={id} stamp={`${r.local.works.done}-${r.local.pages.done}`} />}</li>;
+    })}</ul>
+    {rows.some(([, r]) => isShown(r)) && <p>Un long document peut demander plusieurs heures. Vous pouvez fermer cette page : la lecture continue.</p>}
+  </div>;
+}

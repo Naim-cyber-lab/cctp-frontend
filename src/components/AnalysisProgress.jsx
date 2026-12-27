@@ -1,4 +1,4 @@
-import { Check, Loader2 } from "lucide-react";
+import { Check } from "lucide-react";
 import { useEffect, useState } from "react";
 import "../analysis-progress.css";
 
@@ -62,18 +62,5 @@ export function AnalysisProgress({ stage = 1, filename = "", documentType = "", 
     </li>; })}</ol>
     {!complete && !failed ? <div className="an-foot"><span className="an-bar" aria-hidden="true"><i /></span><small>Étape {Math.min(stage + 1, STEPS.length)} sur {STEPS.length} · {seconds} s</small></div> : null}
     {failed && onRetry ? <div className="an-actions"><button type="button" className="secondary" onClick={onRetry}>Réessayer</button></div> : null}
-  </div>;
-}
-
-/** Quand le serveur ne remonte pas d'étapes (extraction en une seule requête) : on ne montre QUE ce qui est vrai — une analyse est en cours — sans fausses étapes ni pourcentage. */
-export function AnalysisWorking({ filename = "", documentType = "" }) {
-  const kind = kindOf(filename, documentType);
-  const [seconds, setSeconds] = useState(0);
-  useEffect(() => { const timer = setInterval(() => setSeconds((value) => value + 1), 1000); return () => clearInterval(timer); }, []);
-  return <div className="an-progress is-compact" data-analysis-progress data-analysis-stage="working" role="status" aria-live="polite">
-    <div className="an-head"><b>Analyse du document</b>{filename ? <small title={filename}>{filename}</small> : null}</div>
-    <ol className="an-steps"><li className="an-step is-done"><span className="an-mark" aria-hidden="true"><Check size={13} strokeWidth={3} /></span><span className="an-text"><span className="an-label">Document reçu</span></span></li>
-      <li className="an-step is-active" aria-current="step"><span className="an-mark" aria-hidden="true"><i className="an-dot" /></span><span className="an-text"><span className="an-label">Lecture et recherche des informations utiles</span><small>{SEARCH_TEXT[kind]}</small></span></li></ol>
-    <div className="an-foot"><span className="an-bar" aria-hidden="true"><i /></span><small><Loader2 size={12} className="an-spin" aria-hidden="true" /> Calepin travaille · {seconds} s. Vous pouvez continuer à consulter vos documents.</small></div>
   </div>;
 }
