@@ -1,5 +1,6 @@
 import { Archive, Check, Clock, Pencil, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import { AgencyMatch } from "./AgencyMatch";
 import { ChangesList, useChanges } from "./DocumentChanges";
 import { AnswerRow, Comparison, Fold, TargetPicker, incoherent, many, shortName, useReview } from "./ReviewParts";
 import { SourceRef } from "./SourceRef";
@@ -38,7 +39,7 @@ function Prescriptions({ list, left, setLeft }) {
     {list.map((p) => <label key={p.text} data-prescription><input type="checkbox" checked={!left.includes(p.text)} onChange={() => setLeft((c) => (c.includes(p.text) ? c.filter((x) => x !== p.text) : [...c, p.text]))} /><span><b>{p.section}</b> {p.text}{p.conditional ? " (sous condition)" : ""}</span></label>)}</div>;
 }
 
-function WorkCard({ proposal, merged, onUnmerge, lotLabel, lotId, families, questions, base, names, onSource, busy, act, revision, selected, onSelect, onForm }) {
+function WorkCard({ proposal, merged, onUnmerge, lotLabel, lotId, families, questions, base, names, onSource, busy, act, revision, selected, onSelect, onForm, matches }) {
   const extra = merged.flatMap((m) => m.proposal.items.filter((i) => !i.identity));
   const factIds = [...proposal.factIds, ...merged.flatMap((m) => m.proposal.factIds)];
   const items = [...proposal.items, ...extra];
@@ -47,11 +48,13 @@ function WorkCard({ proposal, merged, onUnmerge, lotLabel, lotId, families, ques
   const [editing, setEditing] = useState(!proposal.family);
   const [target, setTarget] = useState(proposal.same[0]?.workId || "");
   const [chosen, setChosen] = useState([]);
+  const [agency, setAgency] = useState(null);   // BIB-06 : ouvrage de l'agence choisi pour compléter ce que les documents ne disent pas
   const [left, setLeft] = useState([]), offered = (proposal.prescriptions || []).filter((p) => !p.unless?.some((q) => chosen.some((key) => key.startsWith(`${q}|`)))), prescriptions = offered.filter((p) => !left.includes(p.text)).map((p) => p.text);   // une ligne dont la réponse est acceptée n'est pas répétée
   const [open, setOpen, goAnswers] = useAnswers(card);
   const existing = proposal.matches.find((w) => w.workId === target);
   const body = { fact_ids: factIds, name: form.name || proposal.name, family: form.family || null, location: form.location || null, lot_id: existing?.lotId || lotId, work_id: existing?.workId || null,
-    decisions: review.payload, suggestions: suggestionBody(proposal.suggestions, chosen), complements: merged.filter((m) => m.keepText).map((m) => complementOf(m.proposal, m.apart)), prescriptions };
+    decisions: review.payload, suggestions: suggestionBody(proposal.suggestions, chosen), complements: merged.filter((m) => m.keepText).map((m) => complementOf(m.proposal, m.apart)), prescriptions,
+    agency: agency ? { ...agency.origin, answers: Object.fromEntries(agency.answers.map((row) => [row.questionId, row.value])) } : undefined };
   const [ref, state] = useChanges(form.family ? { url: `${base}/work-proposals/changes`, body } : null, JSON.stringify([body, revision]));
   const ready = Boolean(form.family && form.name.trim()) && !existing && !proposal.same.length && !proposal.inConflict;   // créable avec d'autres ; ses réponses incertaines resteront à confirmer
   useEffect(() => { onForm(proposal.id, ready ? { ...body, work_id: undefined, validate_facts: true, confirm_duplicate: false } : null); }, [ready, JSON.stringify(body)]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -65,13 +68,14 @@ function WorkCard({ proposal, merged, onUnmerge, lotLabel, lotId, families, ques
   return <li ref={(n) => { ref.current = n; card.current = n; }} className="di-card di-work" data-work-candidate={proposal.id} data-work-kind="WORK" data-work-nature={proposal.nature.code} data-work-facts={factIds.join(" ")} data-work-article={proposal.article || ""}>
     <div className="di-head">{ready && <input type="checkbox" checked={selected} aria-label={`Sélectionner ${form.name}`} data-work-select onChange={onSelect} />}<div><h4 data-work-title>{form.name}</h4>
       <p className="di-sub">{[lotLabel, family || "type à préciser", form.location].filter(Boolean).join(" · ")}</p>
-      <p className="di-sub" data-work-prefilled>{many(review.kept.length, "réponse prête", "réponses prêtes")}{wait ? `, ${wait} à confirmer` : ""}{prescriptions.length ? `, ${many(prescriptions.length, "prescription gardée", "prescriptions gardées")}` : ""}</p></div></div>
+      <p className="di-sub" data-work-prefilled>{many(review.kept.length, "réponse prête", "réponses prêtes")}{wait ? `, ${wait} à confirmer` : ""}{prescriptions.length ? `, ${many(prescriptions.length, "prescription gardée", "prescriptions gardées")}` : ""}{agency ? `, ${many(agency.answers.length, "réponse de votre agence", "réponses de votre agence")}` : ""}</p></div></div>
     {wait > 0 && <Need data-work-waiting action={<button type="button" className="link-button" data-work-waiting-open onClick={goAnswers}>Voir {wait > 1 ? "ces réponses" : "cette réponse"}</button>}>{wait > 1 ? `${wait} réponses restent à confirmer.` : "1 réponse reste à confirmer."}</Need>}
     {doubts.length > 0 && <Need data-work-doubts action={!editing && <button type="button" className="link-button" onClick={() => setEditing(true)}>Préciser</button>}><b>À préciser :</b> {doubts.join(" ; ")}</Need>}
     {editing && <div className="di-form" data-work-form>
       <label>Nom de l’ouvrage<input value={form.name} maxLength={160} data-work-name onChange={(e) => setForm({ ...form, name: e.target.value })} /></label>
       <label>Type d’ouvrage<select value={form.family} data-work-family onChange={(e) => setForm({ ...form, family: e.target.value })}><option value="">Choisir…</option>{families.map((f) => <option key={f.id} value={f.id}>{f.label}</option>)}</select></label>
       <label>Localisation<input value={form.location} placeholder="Non connue" data-work-location onChange={(e) => setForm({ ...form, location: e.target.value })} /></label></div>}
+    <AgencyMatch matches={matches} chosen={agency} onChoose={setAgency} />
     {proposal.matches.length > 0 && <div className="di-choice" role="group" aria-label="Destination" data-work-destination>
       <label><input type="radio" name={proposal.id} checked={!target} data-work-new onChange={() => setTarget("")} /> Créer un nouvel ouvrage</label>
       {proposal.matches.map((w) => <label key={w.workId}><input type="radio" name={proposal.id} checked={target === w.workId} data-work-attach={w.workId} onChange={() => setTarget(w.workId)} /> Compléter « {shortName(w.label)} »{proposal.same.some((s) => s.workId === w.workId) ? " (nom proche)" : ""}</label>)}</div>}
@@ -164,7 +168,7 @@ function LooseCard({ proposal, works, natures, questions, families, base, names,
   </li>;
 }
 
-export function WorkCandidates({ proposals, promoted, onPromote, merged, setMerged, base, names, onSource, busy, act, revision }) {
+export function WorkCandidates({ agencyMatches = {}, proposals, promoted, onPromote, merged, setMerged, base, names, onSource, busy, act, revision }) {
   const all = proposals?.proposals || [];
   const list = all.filter((p) => !merged[p.id]);
   const isWork = (p) => promoted.includes(p.id) || p.nature.code === "AUTONOMOUS";
@@ -186,7 +190,7 @@ export function WorkCandidates({ proposals, promoted, onPromote, merged, setMerg
       {eligible.length > 1 && <div className="di-bulk" data-work-bulk><label><input type="checkbox" data-work-select-all checked={chosen.length === eligible.length} onChange={() => setSelection(chosen.length === eligible.length ? [] : eligible)} /> Sélectionner les ouvrages prêts ({eligible.length})</label>
         <button type="button" className="di-btn is-primary" data-work-create-many disabled={busy || !chosen.length} onClick={createMany}><Check size={15} />{chosen.length > 1 ? `Créer les ${chosen.length} ouvrages` : "Créer l’ouvrage sélectionné"}</button>
         {eligible.length < works.length && <small>Les autres attendent une précision : type d’ouvrage, conflit ou ouvrage déjà présent.</small>}</div>}
-      <ul className="di-list">{works.map((p) => <WorkCard key={p.id} proposal={p} selected={chosen.includes(p.id)} onSelect={() => toggle(p.id)} onForm={onForm} merged={extrasOf(p.id)} onUnmerge={(id) => setMerged((m) => { const n = { ...m }; delete n[id]; return n; })} lotLabel={proposals.lotLabel} lotId={proposals.lotId} {...shared} />)}</ul></section>}
+      <ul className="di-list">{works.map((p) => <WorkCard key={p.id} proposal={p} matches={agencyMatches[p.id]} selected={chosen.includes(p.id)} onSelect={() => toggle(p.id)} onForm={onForm} merged={extrasOf(p.id)} onUnmerge={(id) => setMerged((m) => { const n = { ...m }; delete n[id]; return n; })} lotLabel={proposals.lotLabel} lotId={proposals.lotId} {...shared} />)}</ul></section>}
     {loose.length > 0 && <section className="di-group" data-loose-group><h3>Prestations et informations à rattacher <span className="di-count">{loose.length}</span></h3>
       <p className="di-muted">Ce ne sont pas des ouvrages à part entière, ou Calepin n’a pas de questionnaire pour elles.</p><ul className="di-list">{loose.map(looseCard)}</ul></section>}
     {later.length > 0 && <details className="di-more" data-later-group><summary>Gardées pour plus tard ({later.length})</summary><ul className="di-list">{later.map(looseCard)}</ul></details>}

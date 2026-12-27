@@ -3,7 +3,7 @@ import { fieldChanges } from "./FeasibilityImpactPanel";
 import { openDeliverable, openTarget } from "../utils/openDeliverable";
 import { ArrowUpRight, Check, ChevronDown, FileText, Loader2, Pencil, Sparkles, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { apiFetch } from "../api/client";
+import { apiFetch, getWorkSuggestions } from "../api/client";
 import { SourceViewer } from "./SourceViewer";
 import { DocumentReview } from "./DocumentReview";
 import { AnalysisProgress, AnalysisWorking } from "./AnalysisProgress";
@@ -225,6 +225,7 @@ export function ExtractedFacts({ project, documents = [], onOpenCctpQuestionnair
   const names = useMemo(() => Object.fromEntries(documents.map((d) => [String(d.id), d.filename])), [documents]);
   const [data, setData] = useState(null);
   const [proposals, setProposals] = useState(null);
+  const [agencyMatches, setAgencyMatches] = useState({});
   const [revision, setRevision] = useState(0);
   const [docId, setDocId] = useState(""), [docType, setDocType] = useState("CCTP");
   const [busy, setBusy] = useState(false), [error, setError] = useState(""), [report, setReport] = useState(null), [extracting, setExtracting] = useState(null), [autoRun, setAutoRun] = useState(null);   // 1074 : analyse automatique en cours (état réel de la tâche)
@@ -246,6 +247,14 @@ export function ExtractedFacts({ project, documents = [], onOpenCctpQuestionnair
     } catch (e) { setError(errorText(e)); return null; }
   }, [base]);
   useEffect(() => { load(); }, [load]);
+  // BIB-06 : ouvrages équivalents de l'agence, cherchés après l'affichage ; sans réponse, la revue des documents reste complète
+  const wanted = (proposals?.proposals || []).map((p) => p.id).join(" ");
+  useEffect(() => {
+    if (!wanted) return undefined;
+    let live = true;
+    getWorkSuggestions(project.id).then((found) => live && setAgencyMatches(found.works || {}), () => {});
+    return () => { live = false; };
+  }, [wanted, project.id]);
   useEffect(() => { if (!docId && readable.length) setDocId(String(readable[0].id)); }, [readable, docId]);
   useEffect(() => { const on = (e) => setAuto({ count: Number(e.detail?.count) || 0, total: Number(e.detail?.total) || 0 }); window.addEventListener("calepin:high-candidates", on); return () => window.removeEventListener("calepin:high-candidates", on); }, []);
 
@@ -344,7 +353,7 @@ export function ExtractedFacts({ project, documents = [], onOpenCctpQuestionnair
         {eligible.length > 0 && <><label><input type="checkbox" data-select-all checked={chosen.length === eligible.length} onChange={() => setSelection(chosen.length === eligible.length ? [] : eligible.map((f) => f.fact_id))} /> Tout sélectionner ({eligible.length})</label>
         <button type="button" className="di-btn is-primary" data-validate-selection disabled={busy || !chosen.length} onClick={validateSelection}><Check size={15} />Valider la sélection{chosen.length ? ` (${chosen.length})` : ""}</button><small>Les informations incertaines ou en conflit ne sont jamais incluses.</small></>}</div>}
       <ul className="di-list">{todo.filter(matches).map((f) => <FactCard key={f.fact_id} fact={f} ctx={ctx} selectable={eligible.includes(f)} selected={chosen.includes(f.fact_id)} onSelect={() => toggle(f.fact_id)} />)}</ul></section>}
-    {show("works") && shownWorks && <WorkCandidates proposals={shownWorks} promoted={promoted} onPromote={(id) => setPromoted((p) => [...p, id])} merged={merged} setMerged={setMerged} {...ctx} />}
+    {show("works") && shownWorks && <WorkCandidates agencyMatches={agencyMatches} proposals={shownWorks} promoted={promoted} onPromote={(id) => setPromoted((p) => [...p, id])} merged={merged} setMerged={setMerged} {...ctx} />}
     {show("done") && done.length > 0 && <DoneSection done={done.filter(matches)} total={done.length} counts={counts} ctx={ctx} />}
     {!filter.status && general.length > 0 && <details className="di-more" data-general-group><summary>Prescriptions générales et conditionnelles ({general.length})</summary><p className="di-muted">Ces passages fixent des règles pour l’ensemble du lot ou pour un cas éventuel. Ils ne créent aucun ouvrage ; vous pouvez les rattacher à un ouvrage si besoin.</p><ul className="di-list">{general.map((f) => <FactCard key={f.fact_id} fact={f} ctx={ctx} />)}</ul></details>}
     {!filter.status && reference.length > 0 && <details className="di-more" data-reference-group><summary>Informations sans champ dans Calepin ({reference.length})</summary><p className="di-muted">Calepin les a lues, mais aucun champ ne les reçoit : les valider ne modifie rien.</p><ul className="di-list">{reference.map((f) => <FactCard key={f.fact_id} fact={f} ctx={ctx} />)}</ul></details>}

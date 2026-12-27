@@ -64,7 +64,7 @@ function FirstSteps({ onNew, onDemo }) {
       {canWrite && <button className="primary" data-first-project disabled={busy} onClick={onNew}><Plus size={17} /> Créer mon premier projet</button>}
       {onDemo && canWrite && <button type="button" className="secondary" data-first-demo disabled={busy} onClick={demo}>{busy ? "Ouverture…" : "Découvrir un projet de démonstration"}</button>}</div>
     {error && <p className="err" role="alert">{error}</p>}
-    {onDemo && !loading && (!isAgency || isAdmin) && <p className="first-suggestion">Facultatif : <button type="button" className="link-button" data-first-models onClick={() => setModels(true)}>ajouter vos anciens CCTP comme modèles</button> pour que Calepin reprenne votre présentation et votre style.</p>}
+    {onDemo && !loading && (!isAgency || isAdmin) && <p className="first-suggestion">Facultatif : <button type="button" className="link-button" data-first-models onClick={() => setModels(true)}>importer vos anciens CCTP</button>. Calepin y retrouve vos ouvrages de plâtrerie pour vos prochains projets, et reprend votre présentation.</p>}
     {models && <ReferenceCctpLibrary onClose={() => setModels(false)} />}
   </>;
 }

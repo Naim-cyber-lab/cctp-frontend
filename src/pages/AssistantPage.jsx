@@ -1823,6 +1823,10 @@ export function AssistantPage({
             }));
             setDocumentDirty(true);
           }}
+          onOrigin={(workId, patch) => {
+            setQState((current) => ({ ...current, templateOrigin: { ...(current.templateOrigin || {}), [workId]: { ...(current.templateOrigin?.[workId] || {}), ...patch } } }));
+            setDocumentDirty(true);
+          }}
           onChangeWorkFamily={(workId, family) =>
             setQState((current) => ({
               ...current,

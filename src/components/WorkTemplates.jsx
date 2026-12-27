@@ -86,6 +86,11 @@ export function WorkTemplates({ externalQuery = "" }) {
     {history && <div className="consult-modal-backdrop" data-template-history-modal onMouseDown={(event) => event.target === event.currentTarget && setHistory(null)}>
       <div className="consult-modal" role="dialog" aria-label={`Historique de ${history.item.name}`}>
         <h3>Historique · {history.item.name}</h3>
+        {history.item.origin && <div className="template-origin" data-template-origin-detail>
+          {history.item.origin.sources?.length > 0 && <p><b>Documents d’origine :</b> {history.item.origin.sources.map((row) => [row.title, row.article && `article ${row.article}`, row.page && `page ${row.page}`].filter(Boolean).join(", ")).join(" ; ")}</p>}
+          {history.item.origin.validatedAt && <p><b>Enregistré le</b> {day(history.item.origin.validatedAt)}</p>}
+          {history.item.origin.project?.location && <p><b>Emplacement dans l’ancien projet</b> (jamais repris) : {history.item.origin.project.location}</p>}
+          {history.item.origin.text && <details><summary>Texte d’origine</summary><p className="template-origin-text">{history.item.origin.text}</p></details>}</div>}
         <ul className="template-versions">{history.versions.map((version) => <li key={version.id}><b>Version {version.versionNumber}</b><span>{day(version.createdAt)}{version.createdBy ? ` · ${who(version.createdBy)}` : ""}</span><small>{version.changeNote || `${version.answerCount} réponse${version.answerCount > 1 ? "s" : ""}`}</small></li>)}</ul>
         <div className="consult-buttons"><button type="button" data-template-history-close onClick={() => setHistory(null)}><X size={14} /> Fermer</button></div>
       </div>

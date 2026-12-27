@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ChevronLeft, ChevronRight, Eye, Plus, Search, Star, Upload, X } from "lucide-react";
-import { createWorkTemplate, getPastWorks, listWorkTemplates, uploadReferenceCctp } from "../api/client";
+import { ChevronLeft, ChevronRight, Eye, FolderOpen, Plus, Search, Star, Upload, X } from "lucide-react";
+import { getPastWorks, importWorkTemplates } from "../api/client";
+import { droppedFiles, useReferenceImport } from "../hooks/useReferenceImport";
+import { ImportProgress } from "./ImportProgress";
 import { joinLines } from "../utils/insertPastWork";
 import "../past-works.css";
 
@@ -12,18 +14,19 @@ const telling = (version) => version.answers.filter((row) => !LONG.has(row.quest
 const LONG = new Set(["Q-PERF01", "Q-W05", "Q-W06", "Q-CPL01"]);
 const FAVORITES = "calepin.ouvrages.favoris";
 const readFavorites = () => { try { return JSON.parse(localStorage.getItem(FAVORITES) || "[]"); } catch { return []; } };
-const same = (a, b) => { const flat = (rows) => JSON.stringify(rows.map((row) => [row.questionId, String(row.value)]).sort()); return flat(a) === flat(b); };
+const proofText = (proof) => [proof?.excerpt && `« ${proof.excerpt.length > 150 ? `${proof.excerpt.slice(0, 150)}…` : proof.excerpt} »`, proof?.page && `page ${proof.page}`].filter(Boolean).join(", ");
+const sourceOf = (version) => ({ type: version.source.type, id: version.source.id, title: version.source.title, page: version.page, article: version.article, updatedAt: version.source.updatedAt });
+const sizeOf = (work) => work.versions.length > 1 && work.versions.slice(1).every((version) => version.change?.relation === "IDENTICAL");
 
 /** Ouvrages de l'agence : ses modèles, puis ceux décrits dans les anciens CCTP. `use` : « answers » (questionnaire) ou « text » (page de rédaction). `taken` : noms des ouvrages déjà créés. `onPick` reçoit [{ work, version }]. */
 export function PastWorks({ cctpId, use, onPick, taken = [], families: kinds = [] }) {
   const [data, setData] = useState(null), [error, setError] = useState(""), [again, setAgain] = useState(0);
   const [query, setQuery] = useState(""), [family, setFamily] = useState(""), [open, setOpen] = useState(""), [turns, setTurns] = useState({}), [all, setAll] = useState(false), [busy, setBusy] = useState(false);
-  const [chosen, setChosen] = useState([]), [progress, setProgress] = useState(""), [report, setReport] = useState(null), [dragging, setDragging] = useState(false);
+  const [chosen, setChosen] = useState([]), [asks, setAsks] = useState([]), [report, setReport] = useState(null), [dragging, setDragging] = useState(false);
   const [sort, setSort] = useState(""), [favorites, setFavorites] = useState(readFavorites), [kindOf, setKindOf] = useState({}), [saved, setSaved] = useState("");
   const star = (key) => { const next = favorites.includes(key) ? favorites.filter((one) => one !== key) : [...favorites, key]; setFavorites(next); try { localStorage.setItem(FAVORITES, JSON.stringify(next)); } catch { /* stockage indisponible */ } };
-  const picker = useRef(null), alive = useRef(true);
+  const picker = useRef(null), folder = useRef(null), alive = useRef(true), known = useRef(null);
   useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
-  const importing = Boolean(progress);
   useEffect(() => {
     let current = true;
     setError("");
@@ -36,7 +39,7 @@ export function PastWorks({ cctpId, use, onPick, taken = [], families: kinds = [
   const families = useMemo(() => [...new Map(works.map((work) => [work.family, work.familyLabel])).entries()].sort((a, b) => a[1].localeCompare(b[1], "fr")), [works]);
   const list = useMemo(() => {
     const words = fold(query).split(/\s+/).filter(Boolean);
-    const kept = works.filter((work) => (!family || work.family === family) && (sort !== "favorites" || favorites.includes(work.key)) && (sort !== "recent" || work.lastUsed) && (sort !== "most" || work.uses) && words.every((word) => work.versions.some((version) => fold(`${work.name} ${work.familyLabel} ${version.source.title} ${version.answers.map((row) => row.text).join(" ")} ${version.text}`).includes(word))));
+    const kept = works.filter((work) => (!family || work.family === family) && (sort !== "favorites" || favorites.includes(work.key)) && (sort !== "recent" || work.lastUsed) && (sort !== "most" || work.uses) && words.every((word) => work.versions.some((version) => fold(`${work.name} ${work.familyLabel} ${version.source.title} ${version.answers.map((row) => row.text).join(" ")} ${version.text} ${(work.aliases || []).join(" ")}`).includes(word))));
     if (sort === "recent") kept.sort((a, b) => String(b.lastUsed).localeCompare(String(a.lastUsed)));
     if (sort === "most") kept.sort((a, b) => b.uses - a.uses);
     return kept;
@@ -46,62 +49,65 @@ export function PastWorks({ cctpId, use, onPick, taken = [], families: kinds = [
     setBusy(true); setError("");
     try { await onPick(picked.map((work) => ({ work: { ...work, family: work.family || kindOf[work.key] }, version: versionOf(work) }))); } catch (reason) { if (alive.current) setError(reason.message || "L’ouvrage n’a pas pu être repris."); } finally { if (alive.current) setBusy(false); }
   };
-  // enregistrer sans toucher à l'ancien CCTP : même contenu = déjà là, contenu différent sous le même nom = variante distincte
-  const saveModels = async (picked) => {
+  // enregistrer sans toucher à l'ancien CCTP : identique = une source de plus, différent = variante, impossible à départager = question posée
+  const saveModels = async (items) => {
     setBusy(true); setError(""); setSaved("");
-    let added = 0, already = 0;
     try {
-      const existing = (await listWorkTemplates({ lotId: "06", status: "ACTIVE" })).templates || [];
-      for (const work of picked) {
-        const version = versionOf(work), answers = version.answers.map(({ questionId, value }) => ({ questionId, value }));
-        const alike = (name) => existing.find((item) => fold(item.name).trim() === fold(name).trim());
-        const base = version.title.slice(0, 140); let name = base, twin = alike(name);
-        for (let n = 2; twin && !same(twin.answers || [], answers); n += 1) { name = `${base} (variante ${n})`; twin = alike(name); }
-        if (twin) { already += 1; continue; }
-        existing.push(await createWorkTemplate({ name, lotId: "06", workFamily: work.familyLabel, description: `Repris de « ${version.source.title} »`.slice(0, 2000), answers })); added += 1;
-      }
+      const result = await importWorkTemplates(items.map(({ entry }) => entry));
       const value = await getPastWorks(cctpId);
-      if (alive.current) { setData(value); setChosen([]); }
+      if (!alive.current) return;
+      const added = result.saved.length, already = result.already.length;
+      setData(value); setChosen([]);
+      setAsks(result.ask.map((row) => ({ ...row, entry: items.find(({ entry }) => entry.name === row.name).entry })));
+      setSaved([added && `${added > 1 ? `${added} modèles enregistrés` : "1 modèle enregistré"} dans la bibliothèque de l’agence`, already && `${already} déjà enregistré${already > 1 ? "s" : ""} à l’identique`].filter(Boolean).join(", "));
     } catch (reason) { if (alive.current) setError(reason.message || "Le modèle n’a pas pu être enregistré."); }
-    finally { if (alive.current) { setBusy(false); setSaved([added && `${added > 1 ? `${added} modèles enregistrés` : "1 modèle enregistré"} dans la bibliothèque de l’agence`, already && `${already} déjà enregistré${already > 1 ? "s" : ""} à l’identique`].filter(Boolean).join(", ")); } }
+    finally { if (alive.current) setBusy(false); }
   };
+  const modelOf = (work) => {
+    const version = versionOf(work), alike = work.versions.filter((one) => one === version || (version === work.versions[0] && one.change?.relation === "IDENTICAL"));   // toutes les sources du même ouvrage sont gardées
+    return { entry: { name: version.title.slice(0, 160), workFamily: work.familyLabel, family: work.family, text: version.text.slice(0, 30000), location: (version.location || "").slice(0, 2000), sources: alike.map(sourceOf),
+      answers: version.answers.map(({ questionId, value, proof }) => ({ questionId, value, ...(proof ? { metadata: { proof } } : {}) })) } };
+  };
+  const decide = (ask, decision) => { setAsks(asks.filter((one) => one !== ask)); saveModels([{ entry: { ...ask.entry, decision, templateId: ask.templateId } }]); };
   const picks = chosen.map((key) => works.find((work) => work.key === key)).filter(Boolean);
   const names = new Set(taken.map((name) => fold(name).trim()));
-  // un fichier refusé n'arrête pas les autres
+  const reload = async () => { try { const value = await getPastWorks(cctpId); if (alive.current) setData(value); return value; } catch (reason) { if (alive.current) setError(reason.message || "La liste n’a pas pu être chargée."); return null; } };
+  // les premiers ouvrages apparaissent dès qu'un document est lu ; un document refusé ou illisible n'arrête pas les autres
+  const { rows, busy: importing, add, retry } = useReferenceImport({
+    onReady: () => { reload(); },
+    onSettled: async (result) => {
+      const value = await reload(), before = known.current || new Set();
+      if (alive.current && value) setReport({ ...result, added: value.works.filter((work) => !before.has(work.key) && (use !== "text" || work.versions.some((version) => version.text))).length });
+      known.current = null;
+    },
+  });
   const importFiles = async (selected) => {
-    const files = Array.from(selected || []);
-    if (!files.length || importing) return;
-    const failed = [], known = new Set(works.map((work) => work.key));
-    let done = 0;
-    setReport(null);
-    for (const [i, file] of files.entries()) {
-      if (!alive.current) return;
-      setProgress(`Lecture de « ${file.name} »${files.length > 1 ? ` (${i + 1} sur ${files.length})` : ""}…`);
-      try {
-        if (!/\.(pdf|docx)$/i.test(file.name)) throw new Error("ce n’est ni un PDF ni un Word (.docx).");
-        await uploadReferenceCctp(file); done += 1;
-      } catch (reason) { failed.push(`${file.name} : ${reason.message}`); }
-    }
-    try {
-      const value = await getPastWorks(cctpId);
-      if (!alive.current) return;
-      setData(value); setReport({ done, failed, added: value.works.filter((work) => !known.has(work.key) && (use !== "text" || work.versions.some((version) => version.text))).length });
-    } catch (reason) { if (alive.current) setError(reason.message || "La liste n’a pas pu être chargée."); } finally { if (alive.current) setProgress(""); }
+    if (!selected.length) return;
+    known.current = known.current || new Set(works.map((work) => work.key));
+    setReport(null); setError("");
+    const message = await add(selected);
+    if (message && alive.current) setError(message);
   };
   const drop = {
     onDragOver: (event) => { if (![...event.dataTransfer.types].includes("Files")) return; event.preventDefault(); setDragging(true); },
     onDragLeave: (event) => { if (!event.currentTarget.contains(event.relatedTarget)) setDragging(false); },
-    onDrop: (event) => { if (!event.dataTransfer.files.length) return; event.preventDefault(); event.stopPropagation(); setDragging(false); importFiles(event.dataTransfer.files); },
+    onDrop: (event) => { if (!event.dataTransfer.files.length) return; event.preventDefault(); event.stopPropagation(); setDragging(false); droppedFiles(event.dataTransfer).then(importFiles); },
   };
   const importer = <>
-    <input ref={picker} hidden multiple type="file" accept=".pdf,.docx" data-past-works-files onChange={(event) => { importFiles([...event.target.files]); event.target.value = ""; }} />
-    <button type="button" className="pw-import" data-past-works-import disabled={importing} onClick={() => picker.current.click()}><Upload size={15} aria-hidden="true" /> Importer d’anciens CCTP</button>
+    <input ref={picker} hidden multiple type="file" accept=".pdf,.docx,.xlsx,.csv" data-past-works-files onChange={(event) => { importFiles([...event.target.files]); event.target.value = ""; }} />
+    <input ref={folder} hidden multiple type="file" webkitdirectory="" data-past-works-folder onChange={(event) => { importFiles([...event.target.files]); event.target.value = ""; }} />
+    <span className="pw-importers"><button type="button" className="pw-import" data-past-works-import onClick={() => picker.current.click()}><Upload size={15} aria-hidden="true" /> Importer d’anciens CCTP</button><button type="button" className="pw-import is-second" onClick={() => folder.current.click()}><FolderOpen size={15} aria-hidden="true" /> Un dossier entier</button></span>
   </>;
   const status = <div aria-live="polite" className="pw-status">
-    {importing && <p data-past-works-progress>{progress}</p>}
     {report && report.done > 0 && <p data-past-works-report>{plural(report.done, "CCTP importé")}, {report.added ? `${plural(report.added, "ouvrage")} ${report.added > 1 ? "ajoutés" : "ajouté"} à la liste` : "aucun nouvel ouvrage reconnu"}.</p>}
+    {report?.known > 0 && <p>{plural(report.known, "document")} déjà importé{report.known > 1 ? "s" : ""} : rien n’a été ajouté en double.</p>}
+    {report?.prices.map((row) => <p key={row.key} data-past-works-prices>« {row.name} » : {row.count} prix {row.count > 1 ? "ajoutés" : "ajouté"} à votre bibliothèque de prix.</p>)}
     {saved && <p data-past-works-saved>{saved}.</p>}
-    {report?.failed.map((line) => <p key={line} className="pw-error" role="alert">{line}</p>)}
+    {rows.length > 0 && (importing || report?.failed.length > 0 || rows.some((row) => row.status === "failed")) && <ImportProgress rows={rows} busy={importing} onRetry={retry} />}
+    {asks.map((ask) => <div key={ask.name} className="pw-ask" data-past-work-ask role="group" aria-label={`Départager ${ask.name}`}>
+      <p><b>« {ask.name} » et votre modèle « {ask.templateName} » : est-ce le même ouvrage ?</b> {ask.same.length > 0 && `En commun : ${ask.same.join(", ").toLowerCase()}. `}{ask.missing.length > 0 && `Précisé d’un seul côté : ${ask.missing.join(", ").toLowerCase()}.`}</p>
+      <span><button type="button" className="pw-import" data-ask-same disabled={busy} onClick={() => decide(ask, "same")}>Oui, compléter le modèle</button><button type="button" className="pw-import" data-ask-other disabled={busy} onClick={() => decide(ask, "other")}>Non, garder les deux</button></span>
+      <small>Si vous complétez, vos réponses déjà validées ne changent pas et l’ancienne version reste dans l’historique.</small></div>)}
   </div>;
 
   if (error && !data) return <p className="pw-empty" role="alert">{error} <button type="button" onClick={() => setAgain(again + 1)}>Réessayer</button></p>;
@@ -132,7 +138,7 @@ export function PastWorks({ cctpId, use, onPick, taken = [], families: kinds = [
             <li key={work.key} data-past-work={work.name} className={picked ? "is-picked" : undefined}>
               <div className="pw-head">
                 <label className="pw-check"><input type="checkbox" checked={picked} aria-label={`Choisir ${version.title}`} data-past-work-check onChange={() => setChosen(picked ? chosen.filter((key) => key !== work.key) : [...chosen, work.key])} /></label>
-                <button type="button" className="pw-name" aria-expanded={more} onClick={() => setOpen(more ? "" : work.key)}><b>{version.title}{work.template && <span className="pw-tag" data-past-work-model>Modèle agence</span>}</b><small>{work.familyLabel}{version.answers.length > 0 ? `, ${plural(version.answers.length, "réponse")}` : use === "answers" ? ", réponses à compléter" : ""}{use === "answers" && version.toConfirm.length > 0 && `, ${version.toConfirm.length} à confirmer`}{names.has(fold(version.title).trim()) && <em data-past-work-taken>Déjà dans ce lot</em>}</small></button>
+                <button type="button" className="pw-name" aria-expanded={more} onClick={() => setOpen(more ? "" : work.key)}><b>{version.title}{work.template && <span className="pw-tag" data-past-work-model>Modèle agence</span>}</b><small>{work.familyLabel}{version.answers.length > 0 ? `, ${plural(version.answers.length, "réponse")}` : use === "answers" ? ", réponses à compléter" : ""}{use === "answers" && version.toConfirm.length > 0 && `, ${version.toConfirm.length} à confirmer`}{names.has(fold(version.title).trim()) && <em data-past-work-taken>Déjà dans ce lot</em>}{work.model && <em data-past-work-known>Déjà dans vos modèles</em>}</small></button>
                 {!work.family && <select aria-label={`Type d’ouvrage de ${version.title}`} value={kindOf[work.key] || ""} onChange={(event) => setKindOf({ ...kindOf, [work.key]: event.target.value })}><option value="">Type d’ouvrage…</option>{kinds.map((kind) => <option key={kind.code} value={kind.code}>{kind.label}</option>)}</select>}
                 <button type="button" className="pw-icon" aria-pressed={favorites.includes(work.key)} aria-label={`Favori : ${version.title}`} title="Favori" data-past-work-star onClick={() => star(work.key)}><Star size={17} /></button>
                 <button type="button" className="pw-icon" aria-expanded={more} aria-label={`Voir le détail de ${version.title}`} title="Voir le détail" data-past-work-eye onClick={() => setOpen(more ? "" : work.key)}><Eye size={17} /></button>
@@ -141,13 +147,19 @@ export function PastWorks({ cctpId, use, onPick, taken = [], families: kinds = [
               {!more && telling(version).length > 0 && <p className="pw-short">{telling(version).join(", ")}</p>}
               <div className="pw-source">
                 {work.versions.length > 1 && <button type="button" aria-label="Version précédente" onClick={() => turn(-1)}><ChevronLeft size={15} /></button>}
-                <small title={version.source.title}>{work.versions.length > 1 && `${at + 1}/${work.versions.length}, `}{version.source.title}, {new Date(version.source.updatedAt).toLocaleDateString("fr-FR")}{work.uses > 0 && `, repris ${work.uses} fois`}</small>
+                <small title={version.source.title}>{work.versions.length > 1 && `${at + 1}/${work.versions.length}, `}{version.change?.label && `variante ${version.change.label}, `}{version.source.title}, {new Date(version.source.updatedAt).toLocaleDateString("fr-FR")}{work.uses > 0 && `, repris ${work.uses} fois`}</small>
                 {work.versions.length > 1 && <button type="button" aria-label="Version suivante" data-past-work-next onClick={() => turn(1)}><ChevronRight size={15} /></button>}
               </div>
+              {(work.versions.length > 1 || work.variants?.length > 0) && <p className="pw-kin" data-past-work-kin>{work.versions.length > 1 && <span>{sizeOf(work) ? `Décrit à l’identique dans ${work.versions.length} documents` : `Trouvé dans ${work.versions.length} documents`}</span>}{work.variants?.length > 0 && <button type="button" data-past-work-variants onClick={() => setOpen(more ? "" : work.key)}>{plural(work.variants.length, "variante")} {work.system}</button>}</p>}
               {more && <div className="pw-more" data-past-work-detail>
-                {version.answers.length > 0 && <dl>{version.answers.map((row) => <div key={row.questionId}><dt>{row.label}</dt><dd>{row.text}</dd></div>)}</dl>}
+                {work.variants?.length > 0 && <div className="pw-variants" data-past-work-variant-list><h6>Autres {work.system} de vos documents</h6><ul>{work.variants.map((one) => <li key={one.key}><b>{one.name}</b><small>{one.label ? `Différence : ${one.label}` : one.relation === "UNCERTAIN" ? "Proche, mais une information manque pour dire si c’est le même" : "Réponses différentes"}</small></li>)}</ul></div>}
+                {version.answers.length > 0 && <dl>{version.answers.map((row) => <div key={row.questionId}><dt>{row.label}</dt><dd>{row.text}{proofText(row.proof) && <small data-past-work-proof>{proofText(row.proof)}</small>}</dd></div>)}</dl>}
+                {version.absent?.length > 0 && <p className="pw-absent" data-past-work-absent><b>Non précisé dans ce document :</b> {version.absent.join(", ").toLowerCase()}</p>}
                 {version.toConfirm.length > 0 && <p className="pw-doubt"><b>{use === "answers" ? "À confirmer après la reprise :" : "Lecture incertaine :"}</b> {version.toConfirm.map((row) => `${row.label} : ${row.text}`).join(" ; ")}</p>}
+                {version.origins?.length > 0 && <div className="pw-variants" data-past-work-origins><h6>Documents d’origine</h6><ul>{version.origins.map((one, i) => <li key={i}><b>{one.title}</b>{(one.article || one.page) && <small>{[one.article && `article ${one.article}`, one.page && `page ${one.page}`].filter(Boolean).join(", ")}</small>}</li>)}</ul></div>}
+                {version.original && <details className="pw-original"><summary>Texte d’origine</summary><div className="pw-text">{joinLines(version.original).map((line, i) => <p key={i}>{line}</p>)}</div></details>}
                 {version.sections?.length > 0 ? <div className="pw-sections" data-past-work-sections>{version.sections.map((section) => <div key={section.title}><h6>{section.title}{section.title === "Localisation" && <em>Ancien projet, non reprise</em>}</h6>{section.lines.map((line, i) => <p key={i}>{line.text}{line.conditional && <em>Sous condition</em>}{line.toAdapt && <em>À adapter</em>}</p>)}</div>)}</div> : version.text && !(work.template && use === "answers") && <div className="pw-text">{joinLines(version.text).map((line, i) => <p key={i}>{line}</p>)}</div>}
+                {version.general?.length > 0 && <details className="pw-original" data-past-work-general><summary>Prescriptions générales du document qui visent cet ouvrage ({version.general.length})</summary><p className="pw-absent">Elles ne sont pas reprises avec l’ouvrage : votre lot a ses propres généralités.</p><div className="pw-text">{version.general.map((row, i) => <p key={i}>{row.text}{row.page ? ` (page ${row.page})` : ""}</p>)}</div></details>}
               </div>}
             </li>
           );
@@ -158,7 +170,7 @@ export function PastWorks({ cctpId, use, onPick, taken = [], families: kinds = [
       <div className="pw-foot">
         {picks.length > 0 ? <>
           <span><b>{plural(picks.length, "ouvrage")} {picks.length > 1 ? "sélectionnés" : "sélectionné"}</b><button type="button" className="pw-clear" onClick={() => setChosen([])}>Tout décocher</button></span>
-          <span className="pw-foot-actions">{data.canSaveTemplates && picks.some((work) => !work.template) && <button type="button" className="pw-import" data-past-works-save disabled={busy} onClick={() => saveModels(picks.filter((work) => !work.template))}>Enregistrer comme {picks.filter((work) => !work.template).length > 1 ? "modèles" : "modèle"}</button>}
+          <span className="pw-foot-actions">{data.canSaveTemplates && picks.some((work) => !work.template) && <button type="button" className="pw-import" data-past-works-save disabled={busy} onClick={() => saveModels(picks.filter((work) => !work.template).map(modelOf))}>Enregistrer comme {picks.filter((work) => !work.template).length > 1 ? "modèles" : "modèle"}</button>}
           <button type="button" className="pw-use" data-past-works-take disabled={busy} onClick={() => pick(picks)}><Plus size={15} aria-hidden="true" /> {use === "text" ? "Insérer dans le texte" : "Ajouter au CCTP"}</button></span>
         </> : <><span>Cochez plusieurs ouvrages pour les prendre en une fois.</span>{importer}</>}
       </div>

@@ -1,0 +1,9 @@
+/* Suivi des anciens documents importés (liste d'ouvrages et bibliothèque) */
+.ip{display:grid;gap:10px;min-width:0;padding:14px 16px;border:1px solid #d9e0db;border-radius:12px;background:#fff;color:#1b2f29;font-family:'DM Sans',sans-serif}
+.ip-head{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:4px 14px}.ip-head b{font-size:14.5px;font-weight:600}.ip small{color:#5c6a63;font-size:13px}
+.ip-bar{height:6px;border-radius:3px;background:#e4eae6;overflow:hidden}.ip-bar i{display:block;height:100%;background:#2f7a58;transition:width .3s}
+.ip ul{display:grid;gap:8px;overflow:auto;max-height:220px;margin:0;padding:0;list-style:none}.ip li{display:flex;align-items:flex-start;gap:9px;min-width:0}.ip li>svg{flex:none;margin-top:2px;color:#5c6a63}.ip li.is-done>svg{color:#245c41}.ip li.is-failed>svg,.ip li.is-failed small{color:#a13a2c}
+.ip li>span{flex:1;min-width:0}.ip li b{display:block;font-size:13.5px;font-weight:500;overflow-wrap:anywhere}.ip li small{display:block}
+.ip button{flex:none;min-height:34px;padding:0 12px;border:1px solid #c5d1ca;border-radius:9px;background:#fff;color:#1b2f29;font:600 13px 'DM Sans',sans-serif;cursor:pointer}.ip button:hover{border-color:#2f7a58}.ip button:focus-visible{outline:2px solid #2f7a58;outline-offset:2px}
+@media(max-width:700px){.ip button{min-height:44px}}@media(prefers-reduced-motion:reduce){.ip-bar i{transition:none}}
+.reference-library .ip{margin:10px 0}.reference-folder{display:inline-flex;align-items:center;gap:7px;min-height:36px;margin:8px 0 0;padding:0 13px;border:1px solid #c5d1ca;border-radius:9px;background:#fff;color:#1b2f29;font:600 13.5px 'DM Sans',sans-serif;cursor:pointer}

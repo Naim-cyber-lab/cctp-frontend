@@ -1,0 +1,8 @@
+/* Ouvrage de l'agence qui répond à un ouvrage lu dans les documents du projet */
+.am{display:grid;gap:10px;margin:12px 0;padding:14px 16px;border:1px solid #cfe0d6;border-radius:12px;background:#f6faf7;color:#1b2f29;font-family:'DM Sans',sans-serif}
+.am header{display:flex;align-items:flex-start;justify-content:space-between;gap:12px}.am header>div{min-width:0}.am small{color:#4d5a54;font-size:13px}.am h5{margin:2px 0;font:600 15.5px/1.35 'DM Sans',sans-serif;overflow-wrap:anywhere}.am p{margin:0;color:#4d5a54;font-size:13.5px;line-height:1.5;overflow-wrap:anywhere}
+.am-used{flex:none;padding:2px 10px;border-radius:7px;background:#dcebe2;color:#245c41;font-size:13px;font-weight:600}
+.am ul{display:grid;gap:7px;margin:0;padding:0;list-style:none}.am li{display:flex;gap:9px;font-size:14px;line-height:1.45}.am li>svg{flex:none;margin-top:2px;color:#5c6a63}.am li.is-ok>svg{color:#245c41}.am li.is-adapt>svg{color:#9a5b00}.am li>span{flex:1;min-width:0}
+.am-versus{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-top:6px;padding:9px 12px;border-radius:9px;background:#fff}.am-versus small{display:block}.am-versus b{overflow-wrap:anywhere}.am-versus>span:last-child b{color:#9a5b00}
+.am-actions{display:flex;flex-wrap:wrap;gap:8px}.am-actions:empty{display:none}.am button{min-height:38px;padding:0 14px;border:1px solid #c5d1ca;border-radius:9px;background:#fff;color:#1b2f29;font:600 13.5px 'DM Sans',sans-serif;cursor:pointer}.am button:hover{border-color:#2f7a58}.am button.is-primary{border-color:#1b2f29;background:#1b2f29;color:#fff}.am button:focus-visible{outline:2px solid #2f7a58;outline-offset:2px}
+@media(max-width:700px){.am button{min-height:44px;width:100%}}
