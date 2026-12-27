@@ -194,7 +194,7 @@ export function TeamQuestionnaireEditor({ canPropose, canPublish, refreshKey, ex
       </article>)}
     </div>}
 
-    {usage?.withoutImpact?.length > 0 && <p className="team-q-unused" data-questions-without-impact><b>{usage.withoutImpact.length} question{usage.withoutImpact.length > 1 ? "s" : ""} sans impact détecté :</b> {usage.withoutImpact.join(", ")}. {usage.note}</p>}
+    {usage?.withoutImpact?.length > 0 && <details className="team-q-unused" data-questions-without-impact><summary>Diagnostic : {usage.withoutImpact.length} question{usage.withoutImpact.length > 1 ? "s" : ""} sans impact détecté</summary>{usage.withoutImpact.join(", ")}. {usage.note}</details>}
     {steps.length === 0 && <p className="team-shared-empty">Aucune question ne correspond à « {search} ».</p>}
     {steps.length > 0 && <div className="team-q-lot" data-question-lot={lotId}>
       <button type="button" className="team-q-lot-title" data-question-lot-toggle aria-expanded={lotOpen} onClick={() => setLotClosed((value) => !value)}>

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { ClipboardList, Pencil, X } from "lucide-react";
 import { getOrganization, getQuestionnaireCatalog, setProjectWritingBlock, getWritingBlocks, previewWritingBlockOverride, publishWritingBlockOverride, restoreWritingBlock, saveWritingBlockOverride } from "../api/client";
 import { useWorkspaces } from "../hooks/useWorkspaces";
+import { AgencyWritings } from "./AgencyWritings";
 import { openLibraryAt } from "./InlinePersonalization";
 
 const norm = (value) => String(value || "").replace(/\s+/g, " ").trim();
@@ -103,6 +104,9 @@ export function WritingBlockDrawer({ blockId, projectId, onClose }) {
   const { isAgency } = useWorkspaces();
   const [block, setBlock] = useState(null), [error, setError] = useState(""), [notice, setNotice] = useState(""), [busy, setBusy] = useState(false);
   const [mode, setMode] = useState("REPLACE"), [text, setText] = useState(""), [preview, setPreview] = useState(null), [canPublish, setCanPublish] = useState(!isAgency), [readOnly, setReadOnly] = useState(false);
+  const [writings, setWritings] = useState(false), [taken, setTaken] = useState(null);   // LIB-UX-08 : ancien texte de l'agence repris dans le champ
+  const area = useRef(null);
+  const insertVariable = (name) => { const field = area.current, at = field ? field.selectionStart : text.length, end = field ? field.selectionEnd : at; setText(`${text.slice(0, at)}{${name}}${text.slice(end)}`); setPreview(null); window.setTimeout(() => { field?.focus(); field?.setSelectionRange(at + name.length + 2, at + name.length + 2); }, 0); };
   const [published, setPublished] = useState(false), [sectionOnly, setSectionOnly] = useState(false);
   const [scope, setScope] = useState("agency");   // NOTICE-DOC-002/003 : « Ce projet » (surcharge locale) ou « Mon agence » (brouillon puis publication)
   const [neighbours, setNeighbours] = useState({ before: null, after: null }), [questionSearch, setQuestionSearch] = useState("");
@@ -161,7 +165,10 @@ export function WritingBlockDrawer({ blockId, projectId, onClose }) {
         <div data-writing-block-path style={{ margin: "4px 0" }}>Lot Plâtrerie › {block.section}{!families.length ? "" : ` › ${families.map((f) => FAMILY[f] || f).join(", ")}`}</div>
         {(neighbours.before || neighbours.after) && <div className="muted" data-writing-block-neighbours>{neighbours.before && <>Après « {cut(neighbours.before.text)} »<br /></>}{neighbours.after && <>Avant « {cut(neighbours.after.text)} »</>}</div>}
         <button type="button" className="link-button" data-writing-block-view-cctp onClick={() => { const target = norm(toPlain(block.text)); onClose(); window.setTimeout(() => { const node = [...document.querySelectorAll("p, li")].find((el) => norm(el.textContent) === target); node?.scrollIntoView({ behavior: "smooth", block: "center" }); }, 120); }}>Voir dans le CCTP</button></section>
-      {mode !== "DISABLE" && <label style={{ display: "grid", gap: 4 }}><b>Version de mon agence</b><textarea rows={6} style={{ whiteSpace: "pre-wrap", font: "inherit", lineHeight: 1.5 }} data-writing-block-text readOnly={readOnly} value={text} onChange={(event) => { setText(event.target.value); setPreview(null); }} /></label>}
+      {mode !== "DISABLE" && <label style={{ display: "grid", gap: 4 }}><b>Version de mon agence</b><textarea rows={6} style={{ whiteSpace: "pre-wrap", font: "inherit", lineHeight: 1.5 }} ref={area} data-writing-block-text readOnly={readOnly} value={text} onChange={(event) => { setText(event.target.value); setPreview(null); }} /></label>}
+      {mode !== "DISABLE" && !readOnly && block.kind === "template" && (block.variables || []).length > 0 && <div data-writing-block-insert style={{ display: "flex", flexWrap: "wrap", gap: 6, alignItems: "center", fontSize: 13 }}><span>Insérer une information du projet :</span>{block.variables.map((name) => <button key={name} type="button" className="secondary" data-writing-block-insert-variable={name} onClick={() => insertVariable(name)}>{prettyVar(name)}</button>)}</div>}
+      {mode !== "DISABLE" && !readOnly && isAgency && (writings ? <AgencyWritings blockId={block.id} onClose={() => setWritings(false)} onUse={(row) => { if (text.trim() && text.trim() !== toPlain(block.text).trim() && text !== taken?.text && !window.confirm("Votre texte actuel sera remplacé par l’ancien texte.\nContinuer ?")) return; setText(row.text); setTaken(row); setWritings(false); setPreview(null); }} /> : <button type="button" className="secondary" data-writing-block-reuse onClick={() => setWritings(true)} style={{ justifySelf: "start" }}>Reprendre une rédaction de mon agence</button>)}
+      {taken && !writings && <p data-writing-block-taken className="muted" style={{ fontSize: 13, margin: 0 }}>Texte repris de « {taken.document} »{taken.page ? `, page ${taken.page}` : ""}. Relisez-le : il n’est pas encore enregistré.{taken.fixedValues.length > 0 && <> Valeurs de l’ancien projet à vérifier : <b>{taken.fixedValues.join(", ")}</b>.</>}</p>}
       <section data-writing-block-condition style={{ display: "grid", gap: 4 }}><b>Dans quels cas ?</b>
         <label className="inline-check"><input type="radio" name="wb-cond" data-writing-block-always checked={!condQ} disabled={readOnly} onChange={() => { setCondQ(""); setCondValues([]); }} /> Dans tous les cas</label>
         <label className="inline-check"><input type="radio" name="wb-cond" data-writing-block-conditional checked={Boolean(condQ)} disabled={readOnly || !questions.length} onChange={() => setCondQ(condQ || questions[0]?.id || "")} /> Seulement selon une réponse du questionnaire</label>

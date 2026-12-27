@@ -450,3 +450,9 @@ export const dismissDpgfRuleCandidate = (id) => apiFetch(`/dpgf-rule-candidates/
 export const freezeDevis = (cctpId, reason = '') => apiFetch(`/cctps/${cctpId}/dpgf/devis/freeze`, { method: 'POST', body: JSON.stringify({ reason }) });
 export const unfreezeDevis = (cctpId, reason = '') => apiFetch(`/cctps/${cctpId}/dpgf/devis/unfreeze`, { method: 'POST', body: JSON.stringify({ reason }) });
 export async function getCountryContext(){return apiFetch('/organization/country')}
+
+// Bibliothèque agence : documents historiques, fiche d'ouvrage, rédactions de l'agence
+export const getAgencyHistory = () => apiFetch('/workspaces/history');
+export const ignoreHistoryWork = (key, documents, ignored = true) => apiFetch('/workspaces/history/ignore', { method: 'POST', body: JSON.stringify({ key, documents, ignored }) });
+export const previewWorkTemplate = (id) => apiFetch(`/workspaces/work-templates/${id}/preview`, { method: 'POST', body: '{}' });
+export const getAgencyWritings = (blockId, q = '') => apiFetch(`/writing-blocks/${encodeURIComponent(blockId)}/historical?q=${encodeURIComponent(q)}`);

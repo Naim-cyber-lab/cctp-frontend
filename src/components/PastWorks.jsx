@@ -18,6 +18,13 @@ const proofText = (proof) => [proof?.excerpt && `« ${proof.excerpt.length > 150
 const sourceOf = (version) => ({ type: version.source.type, id: version.source.id, title: version.source.title, page: version.page, article: version.article, updatedAt: version.source.updatedAt });
 const sizeOf = (work) => work.versions.length > 1 && work.versions.slice(1).every((version) => version.change?.relation === "IDENTICAL");
 
+/** Ouvrage lu dans un ancien CCTP → modèle à enregistrer ; toutes les sources du même ouvrage sont gardées. */
+export function modelEntry(work, version = work.versions[0]) {
+  const alike = work.versions.filter((one) => one === version || (version === work.versions[0] && one.change?.relation === "IDENTICAL"));
+  return { name: version.title.slice(0, 160), workFamily: work.familyLabel, family: work.family, text: version.text.slice(0, 30000), location: (version.location || "").slice(0, 2000), sources: alike.map(sourceOf),
+    answers: version.answers.map(({ questionId, value, proof }) => ({ questionId, value, ...(proof ? { metadata: { proof } } : {}) })) };
+}
+
 /** Ouvrages de l'agence : ses modèles, puis ceux décrits dans les anciens CCTP. `use` : « answers » (questionnaire) ou « text » (page de rédaction). `taken` : noms des ouvrages déjà créés. `onPick` reçoit [{ work, version }]. */
 export function PastWorks({ cctpId, use, onPick, taken = [], families: kinds = [] }) {
   const [data, setData] = useState(null), [error, setError] = useState(""), [again, setAgain] = useState(0);
@@ -63,11 +70,7 @@ export function PastWorks({ cctpId, use, onPick, taken = [], families: kinds = [
     } catch (reason) { if (alive.current) setError(reason.message || "Le modèle n’a pas pu être enregistré."); }
     finally { if (alive.current) setBusy(false); }
   };
-  const modelOf = (work) => {
-    const version = versionOf(work), alike = work.versions.filter((one) => one === version || (version === work.versions[0] && one.change?.relation === "IDENTICAL"));   // toutes les sources du même ouvrage sont gardées
-    return { entry: { name: version.title.slice(0, 160), workFamily: work.familyLabel, family: work.family, text: version.text.slice(0, 30000), location: (version.location || "").slice(0, 2000), sources: alike.map(sourceOf),
-      answers: version.answers.map(({ questionId, value, proof }) => ({ questionId, value, ...(proof ? { metadata: { proof } } : {}) })) } };
-  };
+  const modelOf = (work) => ({ entry: modelEntry(work, versionOf(work)) });
   const decide = (ask, decision) => { setAsks(asks.filter((one) => one !== ask)); saveModels([{ entry: { ...ask.entry, decision, templateId: ask.templateId } }]); };
   const picks = chosen.map((key) => works.find((work) => work.key === key)).filter(Boolean);
   const names = new Set(taken.map((name) => fold(name).trim()));
