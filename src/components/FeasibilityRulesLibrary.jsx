@@ -54,6 +54,13 @@ export function FeasibilityRulesLibrary({ canPublish = false, agencyName = "" })
     let preset = null; try { preset = JSON.parse(sessionStorage.getItem("calepin.feasRulePreset") || "null"); sessionStorage.removeItem("calepin.feasRulePreset"); } catch { preset = null; }
     if (preset?.field) edit({ ...emptyRule(), name: `Nouvelle règle : ${preset.label}`, conditions: { operator: "AND", children: [{ field: preset.field, operator: "EQ", value: preset.code ? [preset.code] : [] }] } });
   }, [Boolean(data)]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Échap ferme la fiche ; une saisie en cours n'est jamais perdue sans question
+  useEffect(() => {
+    if (!draft && !detail) return undefined;
+    const onKey = (event) => { if (event.key !== "Escape") return; if (!draft) setDetail(null); else if ((!draft.name && !draft.conditions.children.length && !draft.actions.length) || window.confirm("Fermer cette règle ?\nCe qui n’est pas enregistré sera perdu.")) { setDraft(null); setImpact(null); } };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [draft, detail]);
   const standardById = useMemo(() => Object.fromEntries((data?.standard || []).map((s) => [s.rule_id, s])), [data]);
   if (!data) return <section className="price-library" data-feasibility-rules>{error ? <div className="err" role="alert">{error}</div> : <p>Chargement…</p>}</section>;
   const fields = Object.fromEntries(data.vocabulary.fields.map((f) => [f.key, f]));

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { importPriceLibrary, listReferenceCctps, retryReferenceCctp, uploadReferenceCctp } from "../api/client";
+import { stagePriceImport, listReferenceCctps, retryReferenceCctp, uploadReferenceCctp } from "../api/client";
 
 const READABLE = /\.(pdf|docx)$/i, PRICES = /\.(xlsx|xlsm|csv)$/i;
 const LEFT = new Set(["sending", "processing"]);
@@ -73,7 +73,7 @@ export function useReferenceImport({ onReady, onSettled } = {}) {
     for (const [i, file] of wanted.entries()) {
       const { key } = fresh[i];
       try {
-        if (PRICES.test(file.name)) { const result = await importPriceLibrary(file); patch(key, { status: "prices", count: result.imported }); continue; }
+        if (PRICES.test(file.name)) { const result = await stagePriceImport(file); patch(key, { status: result.toCheck ? "prices" : "known", count: result.toCheck }); continue; }
         if (!READABLE.test(file.name)) throw new Error("ce n’est ni un PDF ni un Word (.docx).");
         const item = await uploadReferenceCctp(file, { background: true });
         patch(key, { id: item.id, status: item.duplicate && item.status === "ready" ? "known" : item.status, error: item.error });

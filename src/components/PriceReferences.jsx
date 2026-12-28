@@ -8,15 +8,16 @@ const date = (value) => new Date(value).toLocaleDateString("fr-FR", { month: "sh
 
 /** Bibliothèque agence › DPGF › Références de prix : UNE mémoire économique (saisies, devis importés et validés, estimations MOE, offres).
  *  Un devis importé n'est jamais enregistré tel quel : les lignes détectées sont montrées, l'utilisateur confirme celles qui sont ambiguës. */
-export function PriceReferences({ onOpenObservations, canWrite = true }) {
-  const [filters, setFilters] = useState({ q: "", lot: "", unit: "", source: "", project: "", dateFrom: "", dateTo: "" });
+export function PriceReferences({ onOpenObservations, canWrite = true, initialQuery = "", initialAdd = false }) {
+  const [filters, setFilters] = useState({ q: initialQuery, lot: "", unit: "", source: "", project: "", dateFrom: "", dateTo: "" });
   const [archived, setArchived] = useState(false);
   const [data, setData] = useState({ total: 0, matching: 0, items: [], facets: { lots: [], units: [], sources: [], projects: [] }, sources: {} });
   const [legacy, setLegacy] = useState(null);
   const [error, setError] = useState(""), [message, setMessage] = useState("");
-  const [adding, setAdding] = useState(false), [preview, setPreview] = useState(null);
+  const [adding, setAdding] = useState(initialAdd), [preview, setPreview] = useState(null);
   const file = useRef(null);
-  const load = useCallback(() => listPriceReferences({ ...filters, status: archived ? "ARCHIVED" : "ACTIVE" }).then(setData).catch((reason) => setError(reason.message)), [filters, archived]);
+  const asked = useRef(0);   // une réponse partie avant la dernière demande ne remplace jamais la liste à jour
+  const load = useCallback(() => { const turn = ++asked.current; return listPriceReferences({ ...filters, status: archived ? "ARCHIVED" : "ACTIVE" }).then((value) => { if (turn === asked.current) setData(value); }).catch((reason) => { if (turn === asked.current) setError(reason.message); }); }, [filters, archived]);
   useEffect(() => { const timer = setTimeout(load, 220); return () => clearTimeout(timer); }, [load]);
   useEffect(() => { getPriceLibrary().then(setLegacy).catch(() => {}); }, [data.total]);
   const set = (key) => (event) => setFilters((current) => ({ ...current, [key]: event.target.value }));
@@ -29,7 +30,7 @@ export function PriceReferences({ onOpenObservations, canWrite = true }) {
   const archive = async (item) => { try { await updatePriceReference(item.id, { status: archived ? "ACTIVE" : "ARCHIVED" }); await load(); } catch (reason) { setError(reason.message); } };
   return <section className="price-library price-references" data-price-library data-price-references>
     <header className="price-references-head">
-      <div><h2>Références de prix</h2><p>La mémoire économique de l’agence : chaque prix cite sa source et n’est jamais appliqué sans votre clic.</p></div>
+      <div><h2>Tous les prix relevés</h2><p>La mémoire économique de l’agence : chaque prix cite sa source et n’est jamais appliqué sans votre clic.</p></div>
       {canWrite && <div className="price-references-actions">
         <button type="button" className="secondary" data-price-import onClick={() => file.current?.click()}><Upload size={15} /> Importer un devis</button>
         <input ref={file} type="file" hidden accept=".xlsx,.xlsm,.csv,.txt" data-price-library-file onChange={onFile} />
@@ -97,7 +98,8 @@ function AddReference({ onOpenObservations, onClose, onSaved }) {
   </div>;
 }
 
-function ImportPreview({ preview, onClose, onImported }) {
+/** `onConfirm(lignes gardées, lignes ignorées)` : enregistrement propre aux documents historiques, où la lecture attend déjà sur le serveur. */
+export function ImportPreview({ preview, onClose, onImported, onConfirm }) {
   const [units, setUnits] = useState({}); // unité confirmée pour chaque ligne « à confirmer »
   const [skipped, setSkipped] = useState({});
   const [busy, setBusy] = useState(false), [error, setError] = useState("");
@@ -109,13 +111,13 @@ function ImportPreview({ preview, onClose, onImported }) {
   const pending = state.filter((line) => !line.unit && !skipped[line.index]);
   const confirm = async () => {
     setBusy(true); setError("");
-    try { await confirmPriceImport({ file: preview.file, lines: valid.map((line) => ({ designation: line.designation, unit: line.unit, unitPrice: line.unitPrice, sheet: line.sheet, row: line.row })) }); onImported(valid.length, preview.file); }
+    try { if (onConfirm) await onConfirm(valid, state.filter((line) => skipped[line.index])); else await confirmPriceImport({ file: preview.file, lines: valid.map((line) => ({ designation: line.designation, unit: line.unit, unitPrice: line.unitPrice, sheet: line.sheet, row: line.row })) }); onImported(valid.length, preview.file); }
     catch (reason) { setError(reason.message); } finally { setBusy(false); }
   };
   return <div className="confirm-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget && !busy) onClose(); }}>
     <section className="estimate-documents price-modal price-import" role="dialog" aria-modal="true" aria-label="Valider les références détectées" data-price-import-preview>
       <header><h2>{preview.detected} référence{preview.detected > 1 ? "s" : ""} détectée{preview.detected > 1 ? "s" : ""}</h2><button type="button" aria-label="Fermer" onClick={onClose}><X size={18} /></button></header>
-      <p className="consult-hint">Fichier : <b>{preview.file}</b>. Rien n’est enregistré avant votre validation ; une ligne dont l’unité n’est pas reconnue doit être confirmée ou ignorée.</p>
+      <p className="consult-hint">Fichier : <b>{preview.file}</b>. {onConfirm ? "Une ligne retirée avec la croix ne sera pas enregistrée ;" : "Rien n’est enregistré avant votre validation ;"} une ligne dont l’unité n’est pas reconnue doit être confirmée ou ignorée.</p>
       {error && <div className="err" role="alert">{error}</div>}
       <ul className="price-import-lines" data-price-import-lines>{state.map((line) => <li key={line.index} className={line.unit ? "ok" : "todo"} data-price-import-line={line.status} hidden={skipped[line.index]}>
         <span className="mark">{line.unit ? "✓" : "?"}</span>
@@ -125,7 +127,7 @@ function ImportPreview({ preview, onClose, onImported }) {
         <button type="button" className="doc-action" title="Ignorer cette ligne" onClick={() => setSkipped({ ...skipped, [line.index]: true })}><X size={13} /></button>
       </li>)}</ul>
       <p className="price-modal-actions"><button type="button" className="secondary" onClick={onClose}>Annuler</button>
-        <button type="button" className="primary" data-price-import-confirm disabled={busy || valid.length === 0 || pending.length > 0} onClick={confirm}>Valider {valid.length} référence{valid.length > 1 ? "s" : ""}</button></p>
+        <button type="button" className="primary" data-price-import-confirm disabled={busy || (valid.length === 0 && !(onConfirm && state.length)) || pending.length > 0} onClick={confirm}>{onConfirm && !valid.length ? "Tout ignorer" : "Valider"} {valid.length || ""} référence{valid.length > 1 ? "s" : ""}</button></p>
       {pending.length > 0 && <small data-price-import-pending>{pending.length} ligne{pending.length > 1 ? "s" : ""} à confirmer ou ignorer avant de valider.</small>}
     </section>
   </div>;

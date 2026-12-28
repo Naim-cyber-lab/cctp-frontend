@@ -119,7 +119,7 @@ function Consequences({ field, ctx }) {
   if (!url) return null;
   const link = (module, c) => (c.nature === "REMOVED" ? null : openDeliverable(module, module === "cctp" ? { lotId: field.lotId, text: c.fullAfter, where: c.where } : { ...c, lotId: field.lotId }));
   return <div className="di-consequences"><button type="button" className="di-accordion" data-fact-consequences aria-expanded={open} onClick={() => setOpen(!open)}><ChevronDown size={15} aria-hidden="true" className="di-chevron" />Conséquences métier{state?.modules ? <span className="di-count">{state.modules.reduce((n, m) => n + m.changes.length, 0)}</span> : null}</button>
-    {open && (!state ? <p className="di-muted">Calcul…</p> : state.error ? <p className="di-muted" role="alert">{state.error}</p> : !state.modules.length ? <p className="di-muted" data-no-consequence>Aucun effet dans les livrables pour le moment.</p>
+    {open && (!state ? <p className="di-muted">Calcul…</p> : state.error ? <p className="di-muted" role="alert">{state.error}</p> : !state.modules.length ? <p className="di-muted" data-no-consequence>L’information est bien enregistrée dans ce champ. Aucun texte, poste ou activité du projet n’en dépend pour le moment : rien d’autre ne change.</p>
       : state.modules.map((m) => <div key={m.module} className="di-block di-impact-group" data-consequence-module={m.module}><h5>{m.title}<small>{countText(m.changes)}</small></h5><Changes changes={m.changes} module={m.module} link={link} /></div>))}</div>;
 }
 

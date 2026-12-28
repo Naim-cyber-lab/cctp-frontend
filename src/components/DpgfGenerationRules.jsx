@@ -174,7 +174,7 @@ export function DpgfGenerationRules({ canPublish = true, focusKey = "", onOpenPr
     </aside>}
     {!data.agency.length && <StandardEmptyState data-dpgf-rules-empty subject="règle de génération DPGF" onStandard={openStandard} createSelector="[data-dpgf-rule-new]" />}
     {standard && <section className="card" data-dpgf-standard-panel style={{ margin: "10px 0", display: "grid", gap: 8 }}>
-      <div style={{ display: "flex", justifyContent: "space-between", gap: 8 }}><b>Règles Standard Calepin — CCTP → DPGF</b><button type="button" className="link-button" data-dpgf-standard-close onClick={() => setStandard(null)}>Fermer</button></div>
+      <div style={{ display: "flex", justifyContent: "space-between", gap: 8 }}><b>Règles Standard Calepin</b><button type="button" className="link-button" data-dpgf-standard-close onClick={() => setStandard(null)}>Fermer</button></div>
       <p className="pln-muted" style={{ margin: 0 }}>Ce que Calepin crée par défaut dans la DPGF à partir des ouvrages du CCTP. Le Standard n’est pas modifiable : pour votre agence, partez d’un poste avec « Adapter pour mon agence ».</p>
       {standard.loading && <p className="pln-muted" data-dpgf-standard-loading>Chargement des règles Standard…</p>}
       {standard.error && <div className="err" role="alert" data-dpgf-standard-error>{standard.error} <button type="button" className="link-button" onClick={openStandard}>Réessayer</button></div>}

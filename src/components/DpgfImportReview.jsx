@@ -24,6 +24,7 @@ export function DpgfImportReview({ canWrite = true }) {
   return <section data-import-review className="card" style={{ margin: "8px 0" }}>
     <h3>Ancien DPGF à relire <small className="muted">({drafts.length} ligne{drafts.length > 1 ? "s" : ""})</small></h3>
     <p className="pln-muted" data-import-review-note>Ces lignes viennent d’un document importé. Les propositions de Calepin (rôle, ouvrage parent, poste du catalogue, unité) sont des <b>candidats</b> : elles ne deviennent ni une référence de prix ni une règle sans votre validation.</p>
+    <ul data-import-consequences style={{ margin: "0 0 12px", paddingLeft: 18, fontSize: 14, display: "grid", gap: 4 }}><li><b>Valider cette ligne</b> : son prix rejoint vos prix relevés et compte dans la médiane du poste choisi. Votre référence d’agence ne change pas.</li><li><b>Rejeter</b> : la ligne quitte cette liste et son prix n’est jamais proposé.</li><li><b>Ne rien faire</b> : la ligne attend ici, sans effet sur vos projets.</li></ul>
     {error && <div className="err" role="alert" data-import-review-error>{error}</div>}
     {message && <p className="ok" role="status" data-import-review-message>{message}</p>}
     <details data-import-cctp-map><summary>Associer un ancien CCTP (facultatif)</summary>

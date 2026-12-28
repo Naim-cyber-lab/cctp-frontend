@@ -30,8 +30,10 @@ export async function apiFetch(path, options = {}){
  if(key&&pendingGets.has(key))return pendingGets.get(key);
  const request=(async()=>{const headers={'Content-Type':'application/json',...authHeaders(),...options.headers};const response=await fetch(`${API_URL}${path}`,{credentials:'include',...options,headers});if(response.status===204)return null;const body=await response.json().catch(()=>({}));if(response.status===401&&!path.startsWith('/auth/'))window.dispatchEvent(new Event('cctp:session-expired'));if(response.status===403&&response.headers.get('X-Calepin-Code')==='EMAIL_NOT_VERIFIED'&&!path.startsWith('/auth/'))window.dispatchEvent(new Event('cctp:email-unverified'));if(!response.ok){const failure=new Error(apiErrorMessage(body.detail));failure.status=response.status;failure.detail=body.detail;throw failure}return captureToken(body)})();
  if(key)pendingGets.set(key,request);
- try{return await request}finally{if(key)pendingGets.delete(key)}
+ try{return await request}finally{if(!key)forgetReads();else if(pendingGets.get(key)===request)pendingGets.delete(key)}
 }
+// Après un enregistrement, une lecture partie AVANT lui ne doit plus être partagée : l'écran relirait l'ancienne liste.
+function forgetReads(){pendingGets.clear();for(const [path,entry] of prefetched)if(entry.usedAt)prefetched.delete(path)}
 export async function downloadCctp(id,format,name,options={}){const query=new URLSearchParams(Object.entries(options).map(([key,value])=>[key,typeof value==='string'?value:String(!!value)])).toString();const response=await fetch(`${API_URL}/cctps/${id}/export.${format}${query?`?${query}`:''}`,{credentials:'include',headers:authHeaders()});if(!response.ok)throw new Error('Impossible de générer le document');const blob=await response.blob();const url=URL.createObjectURL(blob);const link=document.createElement('a');link.href=url;link.download=`${name}.${format}`;document.body.appendChild(link);link.click();link.remove();URL.revokeObjectURL(url)}
 export async function getDpgf(cctpId){return apiFetch(`/cctps/${cctpId}/dpgf`)}
 export async function getDevisSummary(cctpId){return apiFetch(`/cctps/${cctpId}/dpgf/devis/summary`)}
@@ -289,6 +291,10 @@ export async function listPriceReferences(filters={}){const params=new URLSearch
 export async function createPriceReference(body){return apiFetch('/price-references',{method:'POST',body:JSON.stringify(body)})}
 export async function updatePriceReference(id,body){return apiFetch(`/price-references/${id}`,{method:'PATCH',body:JSON.stringify(body)})}
 export async function previewPriceImport(file){const form=new FormData();form.append('file',file);const response=await fetch(`${API_URL}/price-references/import/preview`,{method:'POST',credentials:'include',headers:authHeaders(),body:form});const body=await response.json().catch(()=>({}));if(!response.ok)throw new Error(body.detail||"Lecture du devis impossible");return body}
+export async function stagePriceImport(file){const form=new FormData();form.append('file',file);const response=await fetch(`${API_URL}/price-references/import/stage`,{method:'POST',credentials:'include',headers:authHeaders(),body:form});const body=await response.json().catch(()=>({}));if(!response.ok)throw new Error(typeof body.detail==='string'?body.detail:"Lecture des prix impossible");return body}
+export async function getWaitingPrices(file){return apiFetch(`/price-references/import/waiting?${new URLSearchParams({file})}`)}
+export async function decideWaitingPrices(body){return apiFetch('/price-references/import/waiting',{method:'POST',body:JSON.stringify(body)})}
+export async function getEconomySheet(key){return apiFetch(`/economics/sheets/${encodeURIComponent(key)}`)}
 export async function confirmPriceImport(body){return apiFetch('/price-references/import/confirm',{method:'POST',body:JSON.stringify(body)})}
 export async function listPricingRules(){return apiFetch('/pricing-rules')}
 export async function savePricingRule(code,policy){return apiFetch(`/pricing-rules/${code}`,{method:'PUT',body:JSON.stringify({policy})})}
@@ -439,6 +445,7 @@ export const listRegulatoryTopics = () => apiFetch('/regulatory/topics');
 
 export const getDevisRegeneratePreview = (cctpId) => apiFetch(`/cctps/${cctpId}/dpgf/devis/regenerate/preview`);
 
+export const getHistoricalTexts = (params = {}) => apiFetch(`/agency-texts?${new URLSearchParams(Object.fromEntries(Object.entries(params).filter(([, value]) => value)))}`);
 export const previewWritingBlockOverride = (id, body) => apiFetch(`/writing-blocks/${encodeURIComponent(id)}/preview`, { method: 'POST', body: JSON.stringify(body) });
 export const listProjectsForBlocks = () => apiFetch('/cctps?summary=true');
 

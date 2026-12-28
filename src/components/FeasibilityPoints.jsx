@@ -2,10 +2,11 @@ import { useEffect, useRef, useState } from "react";
 import { FeasibilityRulesBanner, WhyPoint } from "./FeasibilityRulesLibrary";
 import { InlinePersonalizationTrigger } from "./InlinePersonalization";
 import { PointAnswer } from "./PointAnswer";
+import { PointPicker } from "./FeasibilityLibrary";
 import { PointRuleDrawer, setAt } from "./PointRuleDrawer";
 import { ThreadView, useThreadSummary } from "./ProjectThreads";
 import { MessageCircle } from "lucide-react";
-import { actOnFeasibilityConsistency, actOnFeasibilityIssue, getFeasibilityChecklist, patchFeasibilityChecklist, refreshFeasibilityChecklist, uploadAttachment } from "../api/client";
+import { actOnFeasibilityConsistency, apiFetch, actOnFeasibilityIssue, getFeasibilityChecklist, patchFeasibilityChecklist, refreshFeasibilityChecklist, uploadAttachment } from "../api/client";
 
 // Points à traiter (FEAS V2.4) : UNE liste pour ce qui s'appelait « Analyse » et « Études & actions ». Un point = une carte (raison, impact, état, responsable, actions) ; jamais deux lignes pour le même sujet.
 const CATEGORIES = [["PROGRAM", "Programme"], ["TECHNICAL", "Technique"], ["REGULATORY", "Réglementaire"], ["SITE", "Site"], ["ECONOMIC", "Économie"], ["SCHEDULE", "Planning"]];
@@ -84,6 +85,12 @@ export function PointsToTreat({ legacy, questions = {}, state, update, settle, r
   };
   const addPoint = () => update((s) => { s.investigations.push({ id: `INV-${crypto.randomUUID().slice(0, 6).toUpperCase()}`, label: "Nouveau point à traiter", status: "TO_DO", item_type: "OTHER", origin: "USER", result_summary: null, source_refs: [], blocking_for: [], trigger_refs: [], auto_generated: false, user_confirmed: true }); });
 
+  // LIB-UX-06 : points gardés par l'agence, copiés dans ce projet ; ils restent « à faire » et aucune conclusion d'un ancien projet ne suit
+  const [picking, setPicking] = useState(false), [kept, setKept] = useState({});
+  const addFromLibrary = (points) => { setPicking(false); update((s) => { points.forEach((point) => s.investigations.push({ id: `INV-${crypto.randomUUID().slice(0, 6).toUpperCase()}`, label: point.title, status: "TO_DO", item_type: point.itemType, origin: "USER", category: point.category, purpose: point.description || null, impact: point.impact || null, user_note: point.action || null, result_summary: null, source_refs: [], blocking_for: [], trigger_refs: [], auto_generated: false, user_confirmed: true })); }); };
+  const keep = (card) => apiFetch("/feasibility-points", { method: "POST", body: JSON.stringify({ title: card.title, description: card.inv.purpose || "", impact: card.inv.impact || "", category: card.category, itemType: ["STUDY", "DOCUMENT", "VALIDATION", "ACTION"].includes(card.inv.item_type) ? card.inv.item_type : "STUDY", cctpId: id }) })
+    .then(() => setKept((now) => ({ ...now, [card.key]: "Gardé dans votre bibliothèque." })), (reason) => setKept((now) => ({ ...now, [card.key]: errorText(reason) })));
+
   return <section className="feas-panel feas-points" data-feasibility-panel="points" data-overall-status={data.analysis?.overall?.status}>
     <input ref={fileInput} type="file" hidden multiple data-issue-file onChange={(event) => { upload([...event.target.files]); event.target.value = ""; }} />
     <h2>Ce qu’il reste à sécuriser</h2>
@@ -95,7 +102,8 @@ export function PointsToTreat({ legacy, questions = {}, state, update, settle, r
       <ul>{data.consistency.map((item) => <li key={item.id} className={`feas-consistency-item st-${item.status}`} data-consistency={item.ruleKey} data-consistency-status={item.status}><b>{item.typeLabel}</b><p>{item.message}</p>
         {editable && <span className="feas-issue-actions">{item.actions.map((action) => <button key={action.id} type="button" data-consistency-action={action.id} onClick={() => (action.id === "fix_framing" ? goTab("cadrage") : run(() => actOnFeasibilityConsistency(id, item.id, { action: action.id })))}>{action.label}</button>)}</span>}</li>)}</ul></section>}
     <label className="inline-check"><input type="checkbox" data-points-show-closed checked={showClosed} onChange={(event) => setShowClosed(event.target.checked)} /> Afficher les points traités</label>
-    {editable && <p><button type="button" className="secondary" data-points-add onClick={addPoint}>+ Ajouter un point</button></p>}
+    {editable && <p style={{ display: "flex", flexWrap: "wrap", gap: 8 }}><button type="button" className="secondary" data-points-add onClick={addPoint}>+ Ajouter un point</button> <button type="button" className="secondary" data-points-library-open onClick={() => setPicking(true)}>Reprendre un point de mon agence</button></p>}
+    {picking && <PointPicker existing={cards.map((card) => card.title)} onAdd={addFromLibrary} onClose={() => setPicking(false)} />}
     {CATEGORIES.map(([key, label]) => {
       const shown = cards.filter((card) => card.category === key && (showClosed || !card.closed));
       return <details key={key} className="feas-axis" data-points-category={key} open={shown.length > 0}><summary><b>{label}</b><span className="feas-badge" data-points-count>{shown.length ? `${shown.length} point${shown.length > 1 ? "s" : ""}` : "Rien à signaler"}</span></summary>
@@ -105,7 +113,7 @@ export function PointsToTreat({ legacy, questions = {}, state, update, settle, r
           <div className="feas-issue-main">
             <div className="feas-issue-head"><b data-point-title>{card.title}</b>{ruleOf(card.inv) && <InlinePersonalizationTrigger onOpen={() => openRule(card.inv)} />}<span className={`feas-badge st-${card.stateKey}`} data-point-state-label>{card.stateLabel}</span></div>
             {card.reason && <p data-point-reason>{card.reason}</p>}
-            {ruleOf(card.inv) ? <WhyPoint id={id} ruleId={ruleOf(card.inv)} /> : <small className="muted" data-point-by-hand>Point ajouté à la main sur ce projet.</small>}
+            {ruleOf(card.inv) ? <WhyPoint id={id} ruleId={ruleOf(card.inv)} /> : <small className="muted" data-point-by-hand>Point ajouté à la main sur ce projet.{editable && card.title !== "Nouveau point à traiter" && (kept[card.key] ? <> <span role="status" data-point-kept>{kept[card.key]}</span></> : <> <button type="button" className="link-button" data-point-keep onClick={() => keep(card)}>Garder pour mes prochaines études</button></>)}</small>}
             {card.impact && <p className="muted" data-point-impact><b>Impact :</b> {card.impact}</p>}
             {card.stateKey === "planned" && <small className="feas-planned" role="status" data-point-planned>Action prévue, conclusion en attente. Le point reste ouvert jusqu’à sa résolution.</small>}
             {card.inv.result_summary && card.inv.status === "AVAILABLE" && <small data-point-result>{card.inv.result_summary}</small>}

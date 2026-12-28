@@ -1,7 +1,7 @@
 import { AlertTriangle, Check, Loader2 } from "lucide-react";
 import "../import-progress.css";
 
-const LABEL = { sending: "Envoi…", processing: "Lecture en cours…", ready: "Lu", known: "Déjà importé", prices: "Prix ajoutés à votre bibliothèque", failed: "Non lu", refused: "Refusé" };
+const LABEL = { sending: "Envoi…", processing: "Lecture en cours…", ready: "Lu", known: "Déjà importé", prices: "Prix lus, à vérifier", failed: "Non lu", refused: "Refusé" };
 const DONE = new Set(["ready", "known", "prices"]);
 
 /** Suivi unique des documents importés : avancement, résultat de chacun, relance des seuls documents en échec. */

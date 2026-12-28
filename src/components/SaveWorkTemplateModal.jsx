@@ -51,8 +51,8 @@ export function SaveWorkTemplateModal({ projectId, work, origin = null, onClose 
       {error && <div className="login-error" role="alert" data-save-template-error>{error}</div>}
       {saved ? <div data-save-template-done>
         <p><b>Modèle « {saved.template.name} » {target === "update" ? "mis à jour" : "enregistré"}</b> (version {saved.template.versionNumber || 1}, {saved.reusableCount} information{saved.reusableCount > 1 ? "s" : ""} réutilisable{saved.reusableCount > 1 ? "s" : ""}).</p>
-        <p className="consult-hint">Retrouvez-le dans Bibliothèque agence › Modèles d’ouvrages.</p>
-        <div className="consult-buttons"><button type="button" className="primary" onClick={onClose}>Fermer</button></div>
+        <p className="consult-hint">Il est enregistré dans la Bibliothèque de l’agence, CCTP, Mes ouvrages. Il sera proposé dans vos prochains CCTP ; ce projet ne change pas.</p>
+        <div className="consult-buttons"><button type="button" data-save-template-see onClick={() => { onClose(); window.dispatchEvent(new CustomEvent("calepin:open-library", { detail: { projectId, target: { section: "types", focus: saved.template.id } } })); }}>Voir l’ouvrage enregistré</button><button type="button" className="primary" onClick={onClose}>Fermer</button></div>
       </div> : <>
         {source && <fieldset className="template-preview" data-save-template-target style={{ margin: "0 0 12px" }}><legend>Où enregistrer ?</legend>
           <label style={{ display: "flex", gap: 8 }}><input type="radio" name="template-target" checked={target === "new"} onChange={() => setTarget("new")} /> Nouveau modèle, l’original ne change pas</label>
