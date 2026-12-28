@@ -18,10 +18,11 @@ function Fold({ title, count, children, id, onOpen, initial = false }) {
 }
 
 /** LIB-UX-03 : fiche d'un ouvrage de l'agence. Chaque modification crée une nouvelle version ; les projets déjà rédigés ne changent pas. */
-export function WorkSheet({ id, onBack, onChanged, onHistory, onDuplicate, onArchive, onRestore }) {
+export function WorkSheet({ id, startEditing = false, onBack, onChanged, onHistory, onDuplicate, onArchive, onRestore }) {
   const [item, setItem] = useState(null), [catalog, setCatalog] = useState(null), [projectOnly, setProjectOnly] = useState(new Set());
   const [edit, setEdit] = useState(null), [name, setName] = useState(null), [busy, setBusy] = useState(false), [error, setError] = useState(""), [done, setDone] = useState(""), [tab, setTab] = useState("answers"), [viewer, setViewer] = useState(null);
   const preview = useWorkPreview(() => previewWorkTemplate(id), `${item?.versionNumber}`, Boolean(item) && (tab === "writing" || tab === "prescriptions"));
+  const [bulk, setBulk] = useState(startEditing ? {} : null);   // toutes les caractéristiques modifiables d'un coup
   const load = useCallback(() => getWorkTemplate(id).then(setItem), [id]);
   useEffect(() => {
     load().catch((reason) => setError(reason.message || "La fiche n’a pas pu être ouverte."));
@@ -33,7 +34,8 @@ export function WorkSheet({ id, onBack, onChanged, onHistory, onDuplicate, onArc
   const related = (item?.questionIds || []).map((one) => questions.get(one)).filter((question) => question && !have.has(question.id) && question.id !== "Q-W01" && EDITABLE.has(question.answer_type));
   const missing = related.filter((question) => !projectOnly.has(question.id) && question.id !== PRESCRIPTIONS), later = related.filter((question) => projectOnly.has(question.id));
   const editable = Boolean(item?.canManage) && item?.status === "ACTIVE";
-  const dirty = Boolean(edit && JSON.stringify(edit.value) !== JSON.stringify(edit.before)) || (name !== null && name.trim() !== item?.name);
+  const changes = Object.entries(bulk || {}).filter(([key, value]) => JSON.stringify(value) !== JSON.stringify(have.get(key)?.value));
+  const dirty = changes.length > 0 || Boolean(edit && JSON.stringify(edit.value) !== JSON.stringify(edit.before)) || (name !== null && name.trim() !== item?.name);
   useEffect(() => { if (!dirty) return undefined; const warn = (event) => { event.preventDefault(); event.returnValue = ""; }; window.addEventListener("beforeunload", warn); return () => window.removeEventListener("beforeunload", warn); }, [dirty]);
   const leave = () => { if (!dirty || window.confirm("Votre modification n’est pas enregistrée.\nQuitter sans enregistrer ?")) onBack(); };
   const start = (questionId, value) => { if (edit && JSON.stringify(edit.value) !== JSON.stringify(edit.before) && !window.confirm("Votre modification n’est pas enregistrée.\nContinuer sans l’enregistrer ?")) return; setDone(""); setEdit({ questionId, value: value ?? "", before: value ?? "" }); };
@@ -48,6 +50,7 @@ export function WorkSheet({ id, onBack, onChanged, onHistory, onDuplicate, onArc
     if (isFilled(value)) rest.splice(at < 0 ? rest.length : at, 0, { questionId, value });
     return send({ answers: rest, changeNote: `${isFilled(value) ? at < 0 ? "Ajout" : "Modification" : "Retrait"} : ${label}` }, "Enregistré. Les prochains projets utiliseront cette version.");
   };
+  const storeAll = () => { const next = Object.fromEntries(changes); return send({ answers: (item.answers || []).map(({ questionId, value, metadata }) => (questionId in next ? { questionId, value: next[questionId] } : { questionId, value, metadata })).filter((row) => isFilled(row.value)), changeNote: `Modification de ${changes.length} réponse${changes.length > 1 ? "s" : ""}` }, "Enregistré. Les prochains projets utiliseront cette version.").then((ok) => ok && setBulk(null)); };
   const texts = item?.origin?.texts || {};
   const setText = async (block, body) => { await setWorkTemplateText(id, block, body); await load(); onChanged?.(); };
   const targets = (block) => (editable ? [{ id: "model", label: "Cet ouvrage seulement", note: "Une nouvelle version de l’ouvrage est créée. Vos autres ouvrages et vos projets déjà commencés ne changent pas.", saved: texts[block], done: "Enregistré pour cet ouvrage, dans une nouvelle version.",
@@ -69,8 +72,8 @@ export function WorkSheet({ id, onBack, onChanged, onHistory, onDuplicate, onArc
     <div aria-live="polite">{done && <p className="lib-done" data-sheet-done>{done}</p>}</div>{error && <p className="lib-error" role="alert">{error}</p>}
     <WorkTabs label="Fiche de l’ouvrage" tab={tab} onTab={(next) => { if (edit && JSON.stringify(edit.value) !== JSON.stringify(edit.before) && !window.confirm("Votre modification n’est pas enregistrée.\nContinuer sans l’enregistrer ?")) return; setEdit(null); setTab(next); }} tabs={[["answers", "Caractéristiques"], ["prescriptions", "Prescriptions"], ["writing", "Aperçu CCTP"], ["source", "Source"]]} />
     {tab === "answers" && <>
-    <h3>Caractéristiques techniques</h3>
-    {answers.some((row) => row.questionId !== PRESCRIPTIONS) ? <dl className="lib-table" data-sheet-answers>{answers.filter((row) => row.questionId !== PRESCRIPTIONS).map((row) => { const question = questions.get(row.questionId); return <div key={row.questionId} data-sheet-answer={row.questionId}><dt>{question?.label || row.questionId}</dt><dd>{edit?.questionId === row.questionId ? editor(question) : <><span>{answerText(row.value)}</span>{editable && question && EDITABLE.has(question.answer_type) && <button type="button" className="lib-icon" data-sheet-edit={row.questionId} aria-label={`Modifier : ${question.label}`} title="Modifier" onClick={() => start(row.questionId, row.value)}><Pencil size={15} /></button>}</>}</dd></div>; })}</dl>
+    <div className="lib-sheet-head"><h3>Caractéristiques techniques</h3>{editable && (bulk ? <div className="lib-actions"><button type="button" className="lib-main" data-sheet-save-all disabled={busy || !changes.length} onClick={storeAll}>{busy ? "Enregistrement…" : "Enregistrer"}</button><button type="button" data-sheet-cancel-all disabled={busy} onClick={() => setBulk(null)}>Annuler</button></div> : <button type="button" data-sheet-edit-all onClick={() => { setEdit(null); setDone(""); setBulk({}); }}><Pencil size={15} /> Modifier</button>)}</div>
+    {answers.some((row) => row.questionId !== PRESCRIPTIONS) ? <dl className="lib-table" data-sheet-answers>{answers.filter((row) => row.questionId !== PRESCRIPTIONS).map((row) => { const question = questions.get(row.questionId); return <div key={row.questionId} data-sheet-answer={row.questionId}><dt>{question?.label || row.questionId}</dt><dd>{editable && bulk && question && EDITABLE.has(question.answer_type) ? <div className="lib-editing"><AnswerField question={question} value={row.questionId in bulk ? bulk[row.questionId] : row.value} disabled={busy} onChange={(value) => setBulk({ ...bulk, [row.questionId]: value })} /></div> : edit?.questionId === row.questionId ? editor(question) : <><span>{answerText(row.value)}</span>{editable && question && EDITABLE.has(question.answer_type) && <button type="button" className="lib-icon" data-sheet-edit={row.questionId} aria-label={`Modifier : ${question.label}`} title="Modifier" onClick={() => start(row.questionId, row.value)}><Pencil size={15} /></button>}</>}</dd></div>; })}</dl>
       : <p className="lib-empty">Aucune caractéristique pour l’instant. Renseignez-les dans « Questions sans réponse ».</p>}
     <Fold id="missing" title="Questions sans réponse" count={missing.length}>
       <p className="lib-hint">Une question laissée vide sera posée dans chaque projet.</p>

@@ -10,6 +10,7 @@ import { DpgfGenerationRules } from "../components/DpgfGenerationRules";
 import { DpgfConsultationPolicy } from "../components/DpgfConsultationPolicy";
 import { PricingRules } from "../components/PricingRules";
 import { WorkTemplates } from "../components/WorkTemplates";
+import { HistoryCheck } from "../components/HistoryCheck";
 import { AgencyHistory } from "../components/AgencyHistory";
 import { EconomySheets } from "../components/EconomySheets";
 import { PlanningLibrary } from "../components/PlanningLibrary";
@@ -100,6 +101,7 @@ export function AgencyLibraryPage({ user, onOpenSettings, kind = "cctp", insertC
     {models && <ReferenceCctpLibrary onClose={() => setModels(false)} />}
     {activeKey === "generation" && <nav className="lib lib-switch" aria-label="Règles de chiffrage">{[["generation", "Lignes créées dans la DPGF"], ["dpgfrules", "Compris ou chiffré à part"]].map(([key, name]) => <button key={key} type="button" className={(section === "pricing" ? "dpgfrules" : section) === key ? "lib-main" : ""} data-library-rules={key} aria-pressed={(section === "pricing" ? "dpgfrules" : section) === key} onClick={() => setSection(key)}>{name}</button>)}</nav>}
     {((cctpSection && !["types", "templates"].includes(section) && !(writingKind === "historical" && activeKey === "clauses")) || ["prices", "feaspoints", "feasprices", "feasnotice"].includes(section) || section === "tasks" || section === "structure" || section === "writingblocks") && <label className="library-search"><Search size={15} /><input type="search" data-library-search value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Filtrer cette catégorie…" aria-label="Filtrer cette catégorie" /></label>}
+    {["feasframing", "feasnotice", "feasrules", "tasks"].includes(section) && <HistoryCheck key={section} section={section} start={priceStart.check} />}
     {section === "tasks" && <><nav className="library-filters" data-library-origin-filters aria-label="Origine" style={{ display: "flex", gap: 8, flexWrap: "wrap", margin: "8px 0" }}>{ORIGINS.map(([id, label]) => <button key={id} type="button" className={origin === id ? "active" : "secondary"} data-library-origin={id} aria-pressed={origin === id} onClick={() => setOrigin(id)}>{label}</button>)}</nav><PlanningLibrary focusKey={focusRule} query={query} origin={origin} /></>}
     {section === "prices" && <EconomySheets checkPrices={priceStart.check} onNavigateSection={(key, start) => (key === "historical" && !isAgency ? openPrices("references") : openPrices(key, start))} onOpenWork={isAgency ? (id) => { setOpenWork(id); setSection("types"); setQuery(""); } : undefined} onOpenRule={(ruleKey) => { setFocusRule(ruleKey); setSection("generation"); setQuery(""); }} canWrite={canWriteEstimation} query={query} origin={origin} onOriginChange={setOrigin} onOpenOperations={() => { setSection("history"); setQuery(""); }} />}
     {section === "questions" && team && <div className="team-grid team-grid-single"><TeamQuestionnaireEditor canPropose={canPropose} canPublish={canPublish} refreshKey={team} externalQuery={query} /></div>}
@@ -115,11 +117,11 @@ export function AgencyLibraryPage({ user, onOpenSettings, kind = "cctp", insertC
       {["all", "clauses"].includes(writingKind) && <AgencyClauses canPropose={canPropose} canPublish={canPublish} userEmail={user?.email} query={query} insertContext={insertContext} onUseInCctp={onUseInCctp} />}
       {["all", "blocks"].includes(writingKind) && <section className="library-text-blocks" data-library-text-blocks style={{ marginTop: 16 }}><h3>Blocs automatiques</h3><WritingBlocksLibrary focusKey={focusRule} query={query} canPublish={!isAgency || canPublish} hideClauses /></section>}</>}
     {section === "feasframing" && team && <FramingLibrary canEdit={canPublish} />}
-    {section === "feaspoints" && team && <PointsLibrary canEdit={canPublish} query={query} onOpenRules={() => { setSection("feasrules"); setQuery(""); }} />}
-    {section === "feasprices" && <EconomySheets key="feasibility" granularity="FEASIBILITY" canWrite={canWriteEstimation} query={query} origin={origin === "history" ? "all" : origin} onOriginChange={setOrigin} />}
+    {section === "feaspoints" && team && <PointsLibrary check={priceStart.check} canEdit={canPublish} query={query} onOpenRules={() => { setSection("feasrules"); setQuery(""); }} />}
+    {section === "feasprices" && <EconomySheets key="feasibility" checkPrices={priceStart.check} granularity="FEASIBILITY" canWrite={canWriteEstimation} query={query} origin={origin === "history" ? "all" : origin} onOriginChange={setOrigin} />}
     {section === "feasnotice" && team && <WritingBlocksLibrary key="notice" fixedDocument="notice" query={query} canPublish={canPublish} hideClauses />}
     {section === "feasrules" && <FeasibilityRulesLibrary canPublish={!isAgency || canPublish} agencyName={active?.name || ""} />}
-    {section === "historical" && <AgencyHistory onOpenWorks={(start) => { setOpenWork(""); setWorksStart(start); setSection("types"); }} onCheckPrices={(check) => openPrices("prices", { check })} onOpenSection={(key) => { setSection(key); setQuery(""); }} onOpenPrices={(name) => openPrices("references", { query: name })} />}
+    {section === "historical" && <AgencyHistory onOpenWorks={(start) => { setOpenWork(""); setWorksStart(start); setSection("types"); }} onOpenSection={(key, check) => openPrices(key, { check })} onOpenPrices={(name) => openPrices("references", { query: name })} />}
     {section === "types" && <WorkTemplates openId={openWork} start={worksStart} onImport={() => setSection("historical")} />}
     {section === "references" && <PriceReferences key={`${priceStart.query || ""}:${Boolean(priceStart.add)}`} initialQuery={priceStart.query} initialAdd={priceStart.add} canWrite={canWriteEstimation} onOpenObservations={() => { setSection("history"); setQuery(""); }} />}
     {section === "history" && <DpgfHistory canWrite={canWriteEstimation} />}

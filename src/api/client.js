@@ -292,8 +292,6 @@ export async function createPriceReference(body){return apiFetch('/price-referen
 export async function updatePriceReference(id,body){return apiFetch(`/price-references/${id}`,{method:'PATCH',body:JSON.stringify(body)})}
 export async function previewPriceImport(file){const form=new FormData();form.append('file',file);const response=await fetch(`${API_URL}/price-references/import/preview`,{method:'POST',credentials:'include',headers:authHeaders(),body:form});const body=await response.json().catch(()=>({}));if(!response.ok)throw new Error(body.detail||"Lecture du devis impossible");return body}
 export async function stagePriceImport(file){const form=new FormData();form.append('file',file);const response=await fetch(`${API_URL}/price-references/import/stage`,{method:'POST',credentials:'include',headers:authHeaders(),body:form});const body=await response.json().catch(()=>({}));if(!response.ok)throw new Error(typeof body.detail==='string'?body.detail:"Lecture des prix impossible");return body}
-export async function getWaitingPrices(file){return apiFetch(`/price-references/import/waiting?${new URLSearchParams({file})}`)}
-export async function decideWaitingPrices(body){return apiFetch('/price-references/import/waiting',{method:'POST',body:JSON.stringify(body)})}
 export async function getEconomySheet(key){return apiFetch(`/economics/sheets/${encodeURIComponent(key)}`)}
 export async function confirmPriceImport(body){return apiFetch('/price-references/import/confirm',{method:'POST',body:JSON.stringify(body)})}
 export async function listPricingRules(){return apiFetch('/pricing-rules')}
@@ -460,6 +458,11 @@ export async function getCountryContext(){return apiFetch('/organization/country
 
 // Bibliothèque agence : documents historiques, fiche d'ouvrage, rédactions de l'agence
 export const getAgencyHistory = () => apiFetch('/workspaces/history');
+export const getHistoryItems = ({ section = '', document = '' } = {}) => apiFetch(`/workspaces/history/items?${new URLSearchParams({ section, document })}`);
+export const decideHistoryItems = (ids, decision) => apiFetch('/workspaces/history/items/decision', { method: 'POST', body: JSON.stringify({ ids, decision }) });
+export const correctHistoryItem = (id, body) => apiFetch(`/workspaces/history/items/${id}`, { method: 'PUT', body: JSON.stringify(body) });
+export const getHistorySheet = (id) => apiFetch(`/workspaces/history/items/${id}/sheet`);
+export const setHistoryType = (id, type) => apiFetch(`/workspaces/history/documents/${id}/type`, { method: 'PUT', body: JSON.stringify({ type }) });
 export const ignoreHistoryWork = (key, documents, ignored = true) => apiFetch('/workspaces/history/ignore', { method: 'POST', body: JSON.stringify({ key, documents, ignored }) });
 export const previewDraftWork = (body) => apiFetch('/workspaces/work-templates/preview', { method: 'POST', body: JSON.stringify(body) });
 export const locateInReference = (id, body) => apiFetch(`/account/reference-cctps/${id}/locate`, { method: 'POST', body: JSON.stringify(body) });
@@ -470,4 +473,3 @@ export const getAgencyWritings = (blockId, q = '') => apiFetch(`/writing-blocks/
 export const checkWorkText = (blockId, body) => apiFetch(`/writing-blocks/${encodeURIComponent(blockId)}/check`, { method: 'POST', body: JSON.stringify(body) });
 export const setWorkTemplateText = (id, blockId, body) => apiFetch(`/workspaces/work-templates/${id}/texts/${encodeURIComponent(blockId)}`, { method: 'PUT', body: JSON.stringify(body) });
 export const previewPastWork = (cctpId, body) => apiFetch(`/cctps/${cctpId}/past-works/preview`, { method: 'POST', body: JSON.stringify(body) });
-export const getWaitingPriceFiles = () => apiFetch('/price-references/import/waiting-files');

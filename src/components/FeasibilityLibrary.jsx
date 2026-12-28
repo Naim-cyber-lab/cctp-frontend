@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { ChevronRight, Plus } from "lucide-react";
 import { apiFetch } from "../api/client";
+import { HistoryCheck } from "./HistoryCheck";
 import { LibDrawer } from "./LibDrawer";
 import { QuestionForm, reloadCustomQuestions, useCustomQuestions } from "./FeasibilityCustomQuestions";
 import { reloadSectionConfig, useSectionConfig } from "./FeasibilitySections";
@@ -75,7 +76,7 @@ function PointSheet({ point, canEdit, onClose, onDone }) {
 }
 
 /** Points de vigilance : ceux qu'une règle crée (automatiques) et ceux que l'agence reprend à la main. Un point n'est dit automatique que si une règle active le déclenche. */
-export function PointsLibrary({ canEdit, query = "", onOpenRules }) {
+export function PointsLibrary({ canEdit, query = "", check, onOpenRules }) {
   const [points, setPoints] = useState(null), [rules, setRules] = useState(null), [kind, setKind] = useState("all"), [open, setOpen] = useState(null), [note, setNote] = useState(""), [error, setError] = useState("");
   const load = useCallback(() => Promise.all([apiFetch("/feasibility-points"), apiFetch("/feasibility-rules")]).then(([mine, all]) => { setPoints(mine.points); setRules(all); }, (reason) => setError(errorText(reason))), []);
   useEffect(() => { load(); }, [load]);
@@ -90,6 +91,7 @@ export function PointsLibrary({ canEdit, query = "", onOpenRules }) {
   ];
   const typed = query.trim().toLowerCase(), shown = rows.filter((row) => (kind === "all" || row.kind === kind) && (!typed || `${row.title} ${row.text}`.toLowerCase().includes(typed)));
   return <section className="lib" data-points-library>
+    <HistoryCheck section="feaspoints" start={check} onChanged={load} />
     <div className="lib-filters"><nav className="library-filters" aria-label="Type de point">{[["all", "Tous"], ["manual", "Ajoutés à la main"], ["auto", "Créés par une règle"]].map(([id, label]) => <button key={id} type="button" className={kind === id ? "lib-main" : ""} data-points-kind={id} aria-pressed={kind === id} onClick={() => setKind(id)}>{label}</button>)}</nav>{canEdit && <button type="button" data-agency-point-add onClick={() => setOpen({ point: EMPTY })}><Plus size={16} /> Ajouter un point</button>}</div>
     {note && <p className="lib-done" role="status">{note}</p>}{error && <p className="lib-error" role="alert">{error}</p>}
     {!shown.length ? <p className="lib-empty" data-points-library-empty>{kind === "manual" && !typed ? "Aucun point gardé par votre agence. Ajoutez-en un ici, ou gardez un point depuis un projet." : "Aucun point ne correspond."}</p> : <ul className="lib-rows">{shown.map((row) => <li key={row.key} data-library-point={row.kind}><button type="button" onClick={() => setOpen(row)}><span><b>{row.title}</b><small>{row.from}</small><em className={`lib-status ${row.status[1]}`}>{row.status[0]}</em></span><ChevronRight size={18} aria-hidden="true" /></button></li>)}</ul>}
