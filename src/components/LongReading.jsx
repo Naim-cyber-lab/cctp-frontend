@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { apiFetch } from "../api/client";
+import { apiFetch, attachmentFileUrl } from "../api/client";
+import { ReadingAnswers } from "./ReadingAnswers";
+import { Fold } from "./ReviewParts";
 import { ReadingFindings } from "./ReadingFindings";
 import "../long-reading.css";
 
@@ -34,6 +36,8 @@ export function useReadings(base, onDone, onAnswers) {
   return { readings, act, refresh };
 }
 
+const left = (seconds) => { const m = Math.round(seconds / 60); return m < 1 ? "moins d’une minute" : m < 60 ? `environ ${many(m, "minute", "minutes")}` : `environ ${Math.floor(m / 60)} h${m % 60 >= 5 ? ` ${String(Math.round((m % 60) / 5) * 5 % 60).padStart(2, "0")}` : ""}`; };
+
 function describe(r) {
   const { pages, parts, status } = r;
   if (status === "queued") return { text: "En attente de lecture" };
@@ -41,7 +45,7 @@ function describe(r) {
   if (status === "saving") return { text: "Préparation des propositions…" };
   if (status === "answering") {
     const l = r.local || {}, w = l.works, p = l.pages;
-    if (l.state === "questions" && w) return { text: `Recherche des réponses du questionnaire : ${w.done} ${w.done > 1 ? "parties lues" : "partie lue"} sur ${w.total}`, ratio: w.done / w.total };
+    if (l.state === "questions" && w) return { text: l.questions?.total ? `Recherche des réponses : ${l.questions.done} questions sur ${l.questions.total}` : `Recherche des réponses du questionnaire : ${w.done} ${w.done > 1 ? "parties lues" : "partie lue"} sur ${w.total}`, ratio: w.done / w.total };
     if (l.state === "pages" && p) return { text: `Fiches des pages : ${p.done} sur ${p.total}`, ratio: p.total ? p.done / p.total : 1 };
     return { text: l.state === "waiting" && r.seconds > 20 ? "En attente : un autre document est en cours de lecture" : "Préparation de la recherche des réponses…" };
   }
@@ -55,26 +59,44 @@ function problems(r) {
   if (r.pages.error && r.pages.error !== r.error) out.push(r.pages.error);
   if (r.pages.failed.length) out.push(`${many(r.pages.failed.length, "page n’a pas pu être lue", "pages n’ont pas pu être lues")} : p. ${r.pages.failed.join(", ")}.`);
   if (r.pages.unreadable.length) out.push(`Aucun texte lisible p. ${r.pages.unreadable.join(", ")} : vérifiez si ces pages sont utiles.`);
+  const doubts = Object.entries(r.pages.doubts || {});
+  if (doubts.length) out.push(`Valeurs à comparer avec le document, deux lectures ne donnent pas la même : ${doubts.map(([n, v]) => `p. ${n} (${v.join(", ")})`).join(" ; ")}.`);
+  if (r.budget?.startsWith?.("near-")) out.push(`Attention : le plafond ${r.budget.endsWith("month") ? "du mois" : "de ce document"} pour l’IA en ligne est presque atteint.`);
   if (r.status === "done" && r.local?.state === "unavailable") out.push("Le modèle local ne répond pas : la recherche des réponses n’est pas terminée. Ce qui est déjà lu est gardé.");
-  if (r.status === "done" && r.ai) out.push(r.local && r.local.state !== "unavailable"
+  if (r.status === "done" && r.ai === "budget") out.push(`Le plafond ${r.budget === "month" ? "du mois" : "de ce document"} pour l’IA en ligne est atteint : la recherche complémentaire est arrêtée et tout ce qui est lu est gardé. L’administrateur de l’agence peut changer ce plafond, puis « Relancer ce qui manque ».`);
+  else if (r.status === "done" && r.ai) out.push(r.local && r.local.state !== "unavailable"
     ? "La recherche complémentaire par l’IA en ligne est indisponible pour le moment. Les réponses ci-dessous viennent de la lecture faite sur le serveur de Calepin."
     : "La recherche par l’IA est indisponible pour le moment : Calepin a seulement lu les articles du document. Ce qui est déjà lu est gardé.");
   else if (r.status === "done" && r.parts?.failed) out.push(`${many(r.parts.failed, "partie du document n’a pas pu être analysée", "parties du document n’ont pas pu être analysées")}.`);
   return out;
 }
 
-export function LongReadings({ readings, names, act, onError, base }) {
+/** Pages scannées mal lues : chacune peut être relue seule, en plus haute résolution. */
+function WeakPages({ r, base, id, onError, refresh }) {
+  const [busy, setBusy] = useState(0);
+  const rows = Object.entries(r.pages.levels || {}).filter(([n, level]) => level !== "bonne" || r.pages.failed.includes(Number(n)));
+  if (!rows.length) return null;
+  const again = async (n) => { setBusy(n); try { await apiFetch(`${base}/reading/${id}/page/${n}`, { method: "POST" }); await refresh(); } catch (e) { onError(e); } finally { setBusy(0); } };
+  return <Fold id={`reading-weak-${id}`} title="Pages scannées à relire" count={many(rows.length, "page", "pages")}><ul className="lr-weak">{rows.map(([n, level]) => <li key={n} data-weak-page={n}>
+    <span>Page {n} : lisibilité {level}</span>
+    <a className="di-btn" href={`${attachmentFileUrl(base.split("/")[2], id)}#page=${n}`} target="_blank" rel="noreferrer">Ouvrir la page</a>
+    <button type="button" className="di-btn" data-reread-page={n} disabled={Boolean(busy)} onClick={() => again(Number(n))}>Relire cette page</button></li>)}</ul></Fold>;
+}
+
+export function LongReadings({ readings, names, act, onError, base, refresh, onApplied }) {
   const [sending, setSending] = useState("");
   const rows = Object.entries(readings).filter(([id, r]) => names[id] && (isShown(r) || r.status === "paused" || (r.status !== "cancelled" && problems(r).length) || r.local?.works?.done));
+  const read = Object.values(readings).some((r) => r.local);
   if (!rows.length) return null;
   const send = async (id, action) => { setSending(id); try { await act(`/${id}/${action}`); } catch (e) { onError(e); } finally { setSending(""); } };
   const button = (id, action, label) => <button type="button" className="di-btn" data-reading-action={action} disabled={sending === id} onClick={() => send(id, action)}>{label}</button>;
-  return <div className="lr" data-long-readings>
+  return <><div className="lr" data-long-readings>
     <ul>{rows.map(([id, r]) => {
       const active = isReading(r), paused = r.status === "paused", now = active || paused || busyPages(r), { text, ratio } = describe(r), notes = problems(r);
       return <li key={id} data-reading={id} data-reading-status={r.status || "pages"}>
         <div className="lr-text"><b title={names[id]}>{names[id]}</b>
           {now && <span role="status">{paused ? `En pause${r.pages.total ? ` : ${r.pages.read} pages lues sur ${r.pages.total}` : ""}` : text}</span>}
+          {now && !paused && r.remaining > 0 && <small data-reading-left>Il reste {left(r.remaining)} pour cette étape</small>}
           {now && ratio !== undefined && <progress max="1" value={ratio} aria-label={text} />}
           {!now && r.status === "done" && r.pages.total > 0 && <span>{`${r.pages.read} pages lues sur ${r.pages.total}`}</span>}
           {notes.map((note) => <small key={note} className="lr-note">{note}</small>)}</div>
@@ -84,8 +106,10 @@ export function LongReadings({ readings, names, act, onError, base }) {
           {(active || paused) && button(id, "cancel", "Annuler")}
           {!now && (r.status === "failed" || (r.status === "done" && (r.ai || r.local?.state === "unavailable" || r.parts?.failed || r.pages.failed.length))) && button(id, "retry", "Relancer ce qui manque")}
         </div>
+        {!active && !busyPages(r) && <WeakPages r={r} base={base} id={id} onError={onError} refresh={refresh} />}
         {r.local?.works?.done > 0 && <ReadingFindings base={base} docId={id} stamp={`${r.local.works.done}-${r.local.pages.done}`} />}</li>;
     })}</ul>
-    {rows.some(([, r]) => isShown(r)) && <p>Un long document peut demander plusieurs heures. Vous pouvez fermer cette page : la lecture continue.</p>}
-  </div>;
+    {rows.some(([, r]) => isShown(r)) && <p>Un long document peut demander plusieurs heures. Vous pouvez fermer cette page : la lecture continue, et une notification vous prévient à la fin.</p>}
+  </div>
+  {read && <ReadingAnswers base={base} stamp={Object.values(readings).map((r) => `${r.local?.state || ""}${r.local?.works?.done || 0}`).join("-")} onApplied={onApplied} />}</>;
 }

@@ -272,7 +272,7 @@ export function ExtractedFacts({ project, documents = [], onOpenCctpQuestionnair
     } catch (e) { setError(errorText(e)); return false; } finally { setBusy(false); }
   };
   const send = (path, body) => apiFetch(`${base}${path}`, { method: "POST", body: JSON.stringify(body || {}) });
-  const { readings, act: actReading } = useReadings(base, (id, r) => {   // SCAN-01 : lecture terminée, même si elle a été lancée avant d'ouvrir cette page
+  const { readings, act: actReading, refresh: refreshReadings } = useReadings(base, (id, r) => {   // SCAN-01 : lecture terminée, même si elle a été lancée avant d'ouvrir cette page
     const found = r.result || {};
     run(async () => found, () => ({ title: !found.created && !found.unchanged ? "Analyse terminée : aucune information exploitable dans ce document." : found.created ? `Analyse terminée : ${plural(found.created, "nouvelle information", "nouvelles informations")}.` : "Analyse terminée : rien de nouveau, tout était déjà connu.", lines: [names[id]].filter(Boolean) }));
   }, () => { apiFetch(`${base}/work-proposals`).then(setProposals, () => {}); });   // SCAN-06 : réponses d'un ouvrage de plus, sans recharger le reste
@@ -336,7 +336,7 @@ export function ExtractedFacts({ project, documents = [], onOpenCctpQuestionnair
         <select value={docType} onChange={(e) => setDocType(e.target.value)} disabled={busy} aria-label="Type de document">{DOC_TYPES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>
         <button type="button" className="di-btn" data-extract disabled={busy || !docId || extracting} onClick={extract}>{extracting ? <Loader2 size={15} className="spin" /> : <Sparkles size={15} />}{extracting ? "Analyse en cours…" : "Extraire les informations"}</button></div></header>
     {docId && !extracting && <CoverageReport base={base} docId={docId} revision={revision} />}
-    <LongReadings base={base} readings={readings} names={names} act={actReading} onError={(e) => setError(errorText(e))} />
+    <LongReadings base={base} readings={readings} names={names} act={actReading} refresh={refreshReadings} onError={(e) => setError(errorText(e))} />
     {autoRun && <div data-analysis-progress-single>{autoRun.running && !isShown(readings[(autoRun.docs || []).find((d) => d.state === "running")?.id]) && <AnalysisProgress stage={autoRun.stage} filename={(autoRun.docs || []).find((d) => d.state === "running")?.filename || autoRun.filename} documentType={autoRun.documentType} pages={autoRun.pages} page={autoRun.page} found={autoRun.found} />}
         {autoRun.docs?.length > 1 || autoRun.docs?.some((d) => d.state === "error") ? <DocQueue docs={autoRun.docs} onRetry={autoRun.retry} running={autoRun.running} /> : null}
         {autoRun.running && <small className="di-muted">Les informations déjà disponibles restent consultables et validables pendant l’analyse. Vous pouvez aussi passer à la Faisabilité, au CCTP, à la DPGF ou au Planning.</small>}</div>}

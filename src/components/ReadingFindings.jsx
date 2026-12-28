@@ -13,8 +13,11 @@ function Questions({ part }) {
       const rows = part.questions.filter((q) => q.state === state);
       return rows.length > 0 && <section key={state} data-findings={state}><h5>{title}</h5><ul>{rows.map((q) => <li key={q.questionId} data-finding={q.questionId}>
         <span>{q.label}</span> <b>{[q.answer, ...(q.others || []).map((o) => o.answer)].join(" / ")}</b>
-        <q>{q.passage}</q> <small>{q.page ? `Page ${q.page}` : "Page non indiquée"}{q.article ? `, ${q.article}` : ""}</small></li>)}</ul></section>;
+        <q>{q.passage}</q> <small>{q.page ? `Page ${q.page}` : "Page non indiquée"}{q.article ? `, ${q.article}` : ""}{q.where ? `, ${q.where}` : ""}</small>{q.why && <small data-finding-why> {q.why}</small>}
+        {(q.others || []).map((o, i) => <div key={i}><b>{o.answer}</b> <q>{o.passage}</q> <small>{o.page ? `Page ${o.page}` : "Page non indiquée"}{o.where ? `, ${o.where}` : ""}</small></div>)}</li>)}</ul></section>;
     })}
+    {part.doubts?.length > 0 && <section data-findings="doubts"><h5>Calepin hésite entre plusieurs ouvrages</h5><ul>{part.doubts.map((d) => <li key={d}>{d}</li>)}</ul></section>}
+    {part.rejected?.length > 0 && <details data-findings="rejected"><summary>{many(part.rejected.length, "réponse écartée au contrôle", "réponses écartées au contrôle")}</summary><ul>{part.rejected.map((q, i) => <li key={i}><span>{q.label}</span> <b>{q.answer}</b> <q>{q.passage}</q> <small>{q.why}</small></li>)}</ul></details>}
     {absent.length > 0 && <details data-findings="absent"><summary>{many(absent.length, "question cherchée deux fois, sans réponse trouvée", "questions cherchées deux fois, sans réponse trouvée")}</summary><ul>{absent.map((q) => <li key={q.questionId}>{q.label}</li>)}</ul></details>}
     {closed.length > 0 && <details data-findings="closed"><summary>{many(closed.length, "question sans objet d’après les autres réponses", "questions sans objet d’après les autres réponses")}</summary><ul>{closed.map((q) => <li key={q.questionId}>{q.label}</li>)}</ul></details>}
   </div>;
@@ -32,9 +35,12 @@ export function ReadingFindings({ base, docId, stamp }) {
   if (error) return <p className="lr-note">Le résultat de la lecture n’a pas pu être affiché. Rechargez la page.</p>;
   if (!data || (!data.works.length && !data.project && !data.pages.length)) return null;
   const parts = [...data.works, ...(data.project ? [{ ...data.project, name: "Ensemble du projet" }] : [])];
+  const { counts = {}, tables = [] } = data;
   return <div data-reading-findings>
+    <p className="lr-sum" data-reading-summary>{[many(counts.found || 0, "réponse sûre", "réponses sûres"), `${counts.confirm || 0} à confirmer`, counts.conflict ? many(counts.conflict, "contradiction", "contradictions") : null, many(counts.absent || 0, "question sans réponse", "questions sans réponse")].filter(Boolean).join(", ")}{data.complete ? "" : " (lecture en cours)"}</p>
     <Fold id="reading-answers" title="Réponses trouvées, question par question" count={many(parts.reduce((n, p) => n + p.questions.filter((q) => q.answer).length, 0), "réponse", "réponses")}>
       {parts.map((p, i) => <Fold key={`${p.number}-${i}`} id={`reading-${p.number || "projet"}`} title={[p.number, p.name].filter(Boolean).join(" ")} count={title(p)}><Questions part={p} /></Fold>)}</Fold>
+    {tables.length > 0 && <Fold id="reading-tables" title="Tableaux reconnus" count={many(tables.length, "tableau", "tableaux")}><div className="lr-find"><ul>{tables.map((t, i) => <li key={i} data-read-table><b>{t.title}</b> <span>{t.kind}, {many(t.rows, "ligne", "lignes")}{t.page ? `, page ${t.page}` : ""}</span> <small>{t.columns.join(", ")}</small></li>)}</ul></div></Fold>}
     {data.pages.length > 0 && <Fold id="reading-pages" title="Fiches des pages" count={many(data.pages.length, "page", "pages")}>
       {data.pages.map((p) => <Fold key={p.page} id={`page-${p.page}`} title={`Page ${p.page} : ${p.content}`} count={many(p.items.length, "information", "informations")}>
         <div className="lr-find"><p>{p.summary}</p>{p.items.length > 0 && <ul>{p.items.map((item, i) => <li key={i} data-page-item><span>{item.kind}</span> <b>{item.value}</b> <q>{item.passage}</q></li>)}</ul>}</div></Fold>)}</Fold>}

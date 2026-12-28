@@ -1,4 +1,4 @@
-import { AtSign, BadgeCheck, Bell, BellRing, Check, CheckCheck, CircleCheckBig, CornerDownRight, Handshake, MessageSquare, ShieldCheck, X } from "lucide-react";
+import { AtSign, BadgeCheck, Bell, BellRing, Check, CheckCheck, CircleCheckBig, CornerDownRight, FileCheck2, Handshake, MessageSquare, ShieldCheck, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { disablePush, enablePush, isSubscribed, pushPermission, testPush } from "../utils/push";
 import "../notifications.css";
@@ -8,11 +8,11 @@ const COPY = {
   reply: { icon: CornerDownRight, text: "a répondu à une discussion" },
   comment: { icon: MessageSquare, text: "a commenté votre CCTP" },
   resolved: { icon: Check, text: "a résolu une discussion" },
-  consult: { icon: Handshake, text: "" },
+  consult: { icon: Handshake, text: "" }, reading: { icon: FileCheck2, text: "" },
   task_assigned: { icon: CircleCheckBig, text: "" }, permission_changed: { icon: ShieldCheck, text: "" }, validation: { icon: BadgeCheck, text: "" },
   devis_shared: { icon: Handshake, text: "" }, devis_role: { icon: Handshake, text: "" }, devis_changed: { icon: Handshake, text: "" }, devis_access: { icon: Handshake, text: "" }, devis_mention: { icon: AtSign, text: "" },
 };
-const TITLES = { task_assigned: "Tâche assignée", permission_changed: "Droits de modification", validation: "Validation demandée" };
+const TITLES = { reading: "Lecture terminée", task_assigned: "Tâche assignée", permission_changed: "Droits de modification", validation: "Validation demandée" };
 export const notificationLabel = (item) => TITLES[item.kind] || (item.kind === "consult" ? "Consultation des entreprises" : String(item.kind).startsWith("devis_") ? "DPGF" : `${(item.actorEmail || "Quelqu’un").split("@")[0]} ${(COPY[item.kind] || COPY.comment).text}`);
 const relative = (value) => {
   const seconds = Math.round((new Date(value).getTime() - Date.now()) / 1000);

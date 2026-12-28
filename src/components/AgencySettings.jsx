@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
-import { BadgeCheck, Building2, Check, Globe2, MailPlus, ShieldCheck, Trash2, UserPlus, Users, X } from "lucide-react";
+import { BadgeCheck, Building2, Check, Globe2, MailPlus, ShieldCheck, Trash2, UserPlus, Users, X, Coins } from "lucide-react";
+import { ReadingCosts } from "./ReadingCosts";
 import {
   acceptWorkspaceRequest, addOrganizationMember, cancelOrganizationInvitation, createOrganization, getOrganization, getWorkspaceDomain, listWorkspaceRequests,
   myWorkspaceRequests, rejectWorkspaceRequest, removeOrganizationMember, removeWorkspaceDomain, renameOrganization, setWorkspaceDomainPolicy, updateOrganizationMember, verifyWorkspaceDomain,
@@ -8,7 +9,7 @@ import { useWorkspaces } from "../hooks/useWorkspaces";
 import { resetCountryContext, useCountryContext } from "../hooks/useCountryContext";
 
 export const ROLE_LABEL = { admin: "Administrateur", member: "Membre", viewer: "Lecteur" };
-const SECTIONS = [["info", "Informations", Building2], ["members", "Membres", Users], ["invitations", "Invitations", MailPlus], ["roles", "Rôles et permissions", BadgeCheck], ["domain", "Domaine professionnel", Globe2], ["security", "Sécurité", ShieldCheck]];
+const SECTIONS = [["info", "Informations", Building2], ["members", "Membres", Users], ["invitations", "Invitations", MailPlus], ["roles", "Rôles et permissions", BadgeCheck], ["domain", "Domaine professionnel", Globe2], ["security", "Sécurité", ShieldCheck], ["costs", "Coût des lectures", Coins]];
 const MATRIX = [
   ["Voir les CCTP", true, true, true], ["Voir les DPGF", true, true, true], ["Modifier par défaut", true, true, false], ["Créer un document", true, true, false],
   ["Modifier la bibliothèque agence", true, "selon droit", false], ["Inviter des membres", true, false, false], ["Gérer les rôles", true, false, false], ["Paramétrer l’espace", true, false, false],
@@ -154,6 +155,8 @@ export function AgencySettings({ user }) {
           {domain.domain && <p><button type="button" className="secondary" disabled={busy} onClick={() => act(() => removeWorkspaceDomain(), "Domaine retiré.")}>Retirer le domaine</button></p>}
         </> : <p className="settings-readonly">Seul un administrateur gère le domaine professionnel. {organization.emailDomain ? `Domaine : ${organization.emailDomain}${organization.domainVerified ? " (vérifié)" : ""}.` : ""}</p>}
       </section>}
+
+      {section === "costs" && (isAdmin ? <ReadingCosts /> : <section className="settings-section"><h2>Coût des lectures</h2><p className="settings-readonly">Seul un administrateur voit le coût des lectures.</p></section>)}
 
       {section === "security" && <section className="settings-section" data-section="security">
         <h2>Sécurité</h2>

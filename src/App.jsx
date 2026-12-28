@@ -547,6 +547,7 @@ function AuthenticatedApp({ user, onLogout }) {
       return;
     }
     if (item.kind === "devis_access") { openPreview(item.cctpId); return; }
+    if (item.kind === "reading") { openProject(item.cctpId); setTimeout(() => navigateProjectRef.current?.("documents"), 0); return; }
     if (item.kind === "task_assigned") { setTasksOpen(true); return; }
     if (item.kind === "validation") { setCctpSection("library"); changeWorkspaceTab("cctp"); return; }
     if (item.kind === "permission_changed") { if (item.target?.devis) openDevis(item.cctpId); else openPreview(item.cctpId); return; }

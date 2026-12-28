@@ -19,3 +19,19 @@
 .lr-find q, .wr-suggest q { display: block; color: #5d6b64; font-size: 13px; }
 .lr-find small, .wr-suggest small { color: #5d6b64; font-size: 13px; }
 .lr-find summary { cursor: pointer; }
+
+/* SCAN-09/10 : bilan, pages à relire et remplissage du questionnaire */
+.lr .lr-sum { margin: 0 0 8px; font-size: 14px; color: #17231f; }
+.lr .lr-weak { padding: 4px 0; gap: 10px; }
+.lr .lr-weak li { justify-content: flex-start; font-size: 14px; }
+.lr .lr-weak span { flex: 1 1 200px; }
+.ra > header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 20px; margin-bottom: 10px; }
+.ra > header > div:first-child { flex: 1 1 280px; min-width: 0; }
+.ra h3 { margin: 0 0 4px; font-size: 17px; color: #17231f; }
+.ra header p { margin: 0; font-size: 14px; line-height: 1.45; color: #5d6b64; }
+.ra .di-btn.is-main { background: #17372e; border-color: #17372e; color: #fff; }
+.ra .ra-done { margin: 0 0 10px; font-size: 14px; color: #17372e; }
+.ra .ra-option { margin: 6px 0 8px; }
+.ra .ra-option label { display: inline-flex; align-items: center; gap: 8px; min-height: 28px; cursor: pointer; }
+.ra .ra-source svg { flex: none; }
+.ra .ra-source { display: inline-flex; align-items: center; gap: 6px; padding: 4px 0; border: 0; background: none; color: #17372e; font: inherit; font-size: 13px; text-align: left; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
