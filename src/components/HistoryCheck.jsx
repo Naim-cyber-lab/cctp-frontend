@@ -49,7 +49,7 @@ function Editor({ item, natures, busy, onSave, onClose }) {
   </form>;
 }
 
-function Card({ item, natures, busy, editing, sourced, onEdit, onSource, onDecide, onSave }) {
+function Card({ onQuestion, item, natures, busy, editing, sourced, onEdit, onSource, onDecide, onSave }) {
   const data = item.payload, value = main(item.kind, data), [label, tone] = STATUS[item.status], [copied, setCopied] = useState(false);
   const details = priced(item.kind) ? [data.quantity && `${number.format(data.quantity)} ${data.unit || ""}`.trim(), data.unitPrice && data.amount && `${euro.format(data.amount)} HT`, data.date && day(data.date), item.natureLabel].filter(Boolean).join(" · ") : "";
   const where = item.source.row ? `${item.source.sheet ? `Feuille ${item.source.sheet} · ` : ""}Ligne ${item.source.row}` : item.source.page ? `Page ${item.source.page}` : "";
@@ -67,12 +67,13 @@ function Card({ item, natures, busy, editing, sourced, onEdit, onSource, onDecid
       <footer>{item.canDecide && <>{item.status !== "VALID" && <button type="button" className="hc-ok" data-history-item-valid disabled={busy || (item.kind === "PRICE" && !data.unit)} title={item.kind === "PRICE" && !data.unit ? "Indiquez d’abord l’unité" : ""} onClick={() => onDecide("VALID")}><Check size={15} /> Valider</button>}
         <button type="button" data-history-item-edit disabled={busy} onClick={() => onEdit(true)}><Pencil size={15} /> {item.kind === "PRICE" && !data.unit ? "Préciser l’unité" : "Modifier"}</button>
         {item.status === "TO_CHECK" ? <button type="button" className="hc-no" data-history-item-reject disabled={busy} onClick={() => onDecide("REJECTED")}><X size={15} /> Rejeter</button> : <button type="button" data-history-item-undo disabled={busy} onClick={() => onDecide("TO_CHECK")}><Undo2 size={15} /> Annuler la décision</button>}</>}
+        {onQuestion && item.status === "VALID" && item.kind === "METHOD" && <button type="button" data-history-item-question onClick={() => onQuestion({ label: data.title, help: data.text || "" })}>En faire une question</button>}
         {item.status === "VALID" && data.text && <button type="button" data-history-item-copy onClick={() => navigator.clipboard?.writeText(data.text).then(() => setCopied(true), () => {})}><Copy size={15} /> {copied ? "Copié" : "Copier le texte"}</button>}</footer></>}
   </li>;
 }
 
 /** Vérification des éléments lus dans les anciens documents. `section` : un module de la bibliothèque ; `document` : un seul document. Ce sont les mêmes lignes et les mêmes statuts. */
-export function HistoryCheck({ section = "", document: only = "", start = "", onChanged }) {
+export function HistoryCheck({ onQuestion, section = "", document: only = "", start = "", onChanged }) {
   const [data, setData] = useState(null), [tab, setTab] = useState("TO_CHECK"), [doc, setDoc] = useState(typeof start === "string" ? start : ""), [limit, setLimit] = useState(only ? 30 : 6), [open, setOpen] = useState(Boolean(only || start));
   const [edit, setEdit] = useState(""), [source, setSource] = useState(""), [busy, setBusy] = useState(false), [error, setError] = useState(""), [report, setReport] = useState(""), [keep, setKeep] = useState([]), alive = useRef(true), told = useRef(onChanged);
   told.current = onChanged;
@@ -96,7 +97,7 @@ export function HistoryCheck({ section = "", document: only = "", start = "", on
       {!only && names.length > 1 && <select aria-label="Document d’origine" data-history-items-document value={names.includes(doc) ? doc : ""} onChange={(event) => { setDoc(event.target.value); setKeep([]); }}><option value="">Tous les documents</option>{names.map((name) => <option key={name}>{name}</option>)}</select>}</div>
     {error && <p className="lib-error" role="alert">{error}</p>}<div aria-live="polite">{report && <p className="lib-done" data-history-items-report>{report}</p>}</div>
     {!rows.length && <p className="lib-empty" data-history-items-none>{!all.length ? "Aucun élément à vérifier dans ce document." : tab === "TO_CHECK" ? "Tout est vérifié." : "Rien ici pour l’instant."}</p>}
-    {kinds.map((kind) => <section key={kind} data-history-items-kind={kind}>{(only || kinds.length > 1) && <h3>{KINDS[kind][0]}{only && <small> {rows.find((item) => item.kind === kind).place}</small>}</h3>}<ul>{visible.filter((item) => item.kind === kind).map((item) => <Card key={`${item.id}:${item.kind}`} item={item} natures={data.natures} busy={busy} editing={edit === item.id} sourced={source === item.id} onEdit={(on) => setEdit(on ? item.id : "")} onSource={() => setSource(source === item.id ? "" : item.id)} onDecide={(decision) => decide([item.id], decision)} onSave={(next) => save(item, next)} />)}</ul></section>)}
+    {kinds.map((kind) => <section key={kind} data-history-items-kind={kind}>{(only || kinds.length > 1) && <h3>{KINDS[kind][0]}{only && <small> {rows.find((item) => item.kind === kind).place}</small>}</h3>}<ul>{visible.filter((item) => item.kind === kind).map((item) => <Card key={`${item.id}:${item.kind}`} onQuestion={onQuestion} item={item} natures={data.natures} busy={busy} editing={edit === item.id} sourced={source === item.id} onEdit={(on) => setEdit(on ? item.id : "")} onSource={() => setSource(source === item.id ? "" : item.id)} onDecide={(decision) => decide([item.id], decision)} onSave={(next) => save(item, next)} />)}</ul></section>)}
     {rows.length > limit && <button type="button" data-history-items-more onClick={() => setLimit(limit + 30)}>Afficher la suite ({rows.length - limit})</button>}
     {only && context.length > 0 && <details className="hc-context" data-history-context><summary>{KINDS.CONTEXT[0]} ({context.length})</summary><p className="lib-hint">Ces informations décrivent l’ancien projet. Elles ne sont jamais reprises dans un nouveau.</p><dl>{context.map((item) => <div key={item.id}><dt>{item.payload.title}</dt><dd>{item.payload.value}</dd></div>)}</dl></details>}
     {mine.length > 0 && <div className="hc-foot"><span data-history-items-progress>{plural(done, "élément traité", "éléments traités")} sur {mine.length}</span>{tab === "TO_CHECK" && deciding.length > 1 && <button type="button" className="lib-main" data-history-items-all disabled={busy} onClick={() => window.confirm(`Valider les ${deciding.length} éléments restants ?\nVous pourrez annuler chaque décision ensuite.`) && decide(deciding.map((item) => item.id), "VALID")}>Valider les {deciding.length} restants</button>}</div>}

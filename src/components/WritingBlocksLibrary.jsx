@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { apiFetch, getQuestionnaireCatalog, getWritingBlocks, listProjectsForBlocks, previewWritingBlockOverride, publishWritingBlockOverride, restoreWritingBlock, saveWritingBlockOverride } from "../api/client";
 import { AgencyWritings } from "./AgencyWritings";
+import { NoticeLibrary } from "./NoticeLibrary";
 
 /** Bibliothèque › Ouvrages & rédaction › Blocs de rédaction : les textes Standard Calepin du CCTP Plâtrerie et les dérogations de l'agence.
  *  Le Standard n'est jamais modifié : une dérogation (brouillon → publiée) remplace le texte d'un paragraphe complet dans les chapitres que l'agence (re)génère. */
@@ -27,7 +28,7 @@ function technicalChanges(before, after) {
 const MODE_LABEL = { REPLACE: "Texte remplacé", COMPLETE: "Texte complété", DISABLE: "Bloc masqué" };
 const fmtDate = (iso) => (iso ? new Date(iso).toLocaleString("fr-FR", { dateStyle: "medium", timeStyle: "short" }) : "");
 
-export function WritingBlocksLibrary({ query = "", canPublish = true, focusKey = "", hideClauses = false, fixedDocument = "" }) {
+export function WritingBlocksLibrary({ query = "", canPublish = true, focusKey = "", hideClauses = false }) {
   const [data, setData] = useState(null);
   const [section, setSection] = useState("");
   const [error, setError] = useState("");
@@ -38,7 +39,7 @@ export function WritingBlocksLibrary({ query = "", canPublish = true, focusKey =
   const [origin, setOrigin] = useState("");
   const [activation, setActivation] = useState("");
   const [hist, setHist] = useState(null);   // LIB-008 : { id, data, diff: version affichée en différences }
-  const [documentKind, setDocumentKind] = useState(fixedDocument || (String(focusKey || "").startsWith("NOTICE.") ? "notice" : "cctp"));   // NOTICE-LIB-001 : « Blocs CCTP » | « Blocs Notice travaux » (même bibliothèque, mêmes objets)
+  const [documentKind, setDocumentKind] = useState(String(focusKey || "").startsWith("NOTICE.") ? "notice" : "cctp");   // NOTICE-LIB-001 : « Blocs CCTP » | « Blocs Notice travaux » (même bibliothèque, mêmes objets)
   const [projects, setProjects] = useState([]);
   const [test, setTest] = useState(null);       // { id, projectId, result } : « Tester sur un projet » (aperçu avant / après, rien n'est enregistré)
   const [review, setReview] = useState(null);   // { id } : revue d'impact avant publication
@@ -63,13 +64,12 @@ export function WritingBlocksLibrary({ query = "", canPublish = true, focusKey =
   const act = async (fn, done) => { setBusy(true); setError(""); setMessage(""); try { await fn(); await load(); setMessage(done); } catch (e) { setError(e.message || "Action impossible."); } finally { setBusy(false); } };
   if (error && !data) return <p className="err" role="alert" data-writing-blocks-error>{error}</p>;
   if (!data) return <p className="pln-muted" data-writing-blocks-loading>Chargement des blocs de rédaction…</p>;
-  const isNotice = documentKind === "notice";
-  const shown = isNotice ? data.blocks.filter((block) => block.kind === "static") : data.blocks;   // Notice : les morceaux de phrases dynamiques ne se personnalisent pas seuls
-  const hiddenPieces = isNotice ? data.blocks.length - shown.length : 0;
+  const isNotice = documentKind === "notice", shown = data.blocks;
   const grouped = shown.reduce((acc, block) => ({ ...acc, [block.section]: [...(acc[block.section] || []), block] }), {});
   return <section data-writing-blocks data-writing-blocks-document={documentKind}>
-    {!fixedDocument && <div role="tablist" data-writing-blocks-documents style={{ display: "flex", gap: 6, margin: "0 0 8px" }}>{[["cctp", "Blocs CCTP"], ["notice", "Blocs Notice travaux"]].map(([id, label]) => <button key={id} type="button" role="tab" aria-selected={documentKind === id} className={documentKind === id ? "primary" : "secondary"} data-writing-blocks-document={id} onClick={() => { setDocumentKind(id); setSection(""); setEditing(null); setData(null); }}>{label}</button>)}</div>}
-    <p className="pln-muted">Les textes que Calepin utilise pour rédiger {isNotice ? "la notice" : "le CCTP Plâtrerie"}. Le Standard Calepin n’est jamais modifié : vous pouvez adapter un paragraphe complet pour votre agence. Votre texte s’applique aux chapitres que vous (re)générez ; <b>les CCTP déjà rédigés ne changent pas</b>.</p>
+    <div role="tablist" data-writing-blocks-documents style={{ display: "flex", gap: 6, margin: "0 0 8px" }}>{[["cctp", "Blocs CCTP"], ["notice", "Blocs Notice travaux"]].map(([id, label]) => <button key={id} type="button" role="tab" aria-selected={documentKind === id} className={documentKind === id ? "primary" : "secondary"} data-writing-blocks-document={id} onClick={() => { setDocumentKind(id); setSection(""); setEditing(null); setData(null); }}>{label}</button>)}</div>
+    {isNotice ? <NoticeLibrary canPublish={canPublish} focusKey={String(focusKey || "").startsWith("NOTICE.") ? focusKey : ""} /> : <>
+    <p className="pln-muted">Les textes que Calepin utilise pour rédiger le CCTP Plâtrerie. Le Standard Calepin n’est jamais modifié : vous pouvez adapter un paragraphe complet pour votre agence. Votre texte s’applique aux chapitres que vous (re)générez ; <b>les CCTP déjà rédigés ne changent pas</b>.</p>
     {error && <div className="err" role="alert" data-writing-blocks-error>{error}</div>}
     {message && <p className="ok" role="status" data-writing-blocks-message>{message}</p>}
     <div data-writing-blocks-filters style={{ display: "flex", gap: 8, flexWrap: "wrap", margin: "8px 0", alignItems: "center" }}><small className="muted">Mode d’utilisation :</small>
@@ -79,7 +79,6 @@ export function WritingBlocksLibrary({ query = "", canPublish = true, focusKey =
     </div>
     <label>Section <select data-writing-blocks-section value={section} onChange={(e) => setSection(e.target.value)}><option value="">Toutes les sections ({shown.length})</option>{(data.sections || []).map((s) => <option key={s.key} value={s.key}>{s.label}</option>)}</select></label>
     {!shown.length && <p className="pln-muted" data-writing-blocks-empty>Aucun bloc ne correspond à cette recherche.</p>}
-    {isNotice && hiddenPieces > 0 && <p className="pln-muted" data-notice-pieces-note>{hiddenPieces} morceaux de phrases construites à partir de vos réponses ne sont pas listés : ils se personnalisent avec la phrase entière qui les contient.</p>}
     {!hideClauses && (data.clauses || []).length > 0 && <div data-writing-clauses style={{ marginTop: 12 }}>
       <h3>Clauses de l’agence <small className="muted">({data.clauses.length})</small></h3>
       <p className="pln-muted">Créées et validées dans « Clauses » ; présentées ici avec les blocs Calepin pour voir tout ce qui compose vos CCTP. Elles sont proposées au MOE, jamais insérées seules.</p>
@@ -90,8 +89,6 @@ export function WritingBlocksLibrary({ query = "", canPublish = true, focusKey =
         <small className="muted" data-clause-activation style={{ display: "block" }}>{clause.activationLabel}{clause.tags.length ? ` · étiquettes : ${clause.tags.join(", ")}` : ""}</small></li>)}</ul></div>}
     {Object.entries(grouped).map(([title, blocks]) => <div key={title} data-writing-blocks-group={title} style={{ marginTop: 12 }}>
       <h3>{title} <small className="muted">({blocks.length})</small></h3>
-      {isNotice && <><p className="muted" data-notice-activation style={{ margin: "2px 0" }}>{blocks[0].blockActivation}</p>
-        <details data-notice-data><summary>Voir les données utilisées</summary><p style={{ margin: "4px 0" }}>Alimenté par : {(blocks[0].blockData || []).length ? blocks[0].blockData.join(" ; ") : "aucune réponse (texte fixe)"}.</p>{(blocks[0].blockQids || []).length > 0 && <small className="muted" data-notice-qids>Questions : {blocks[0].blockQids.join(", ")}</small>}</details></>}
       <ul className="plain-list" style={{ display: "grid", gap: 8 }}>{blocks.map((block) => <li key={block.id} className="card" data-focused={focusKey && focusKey === block.id ? "true" : "false"} ref={focusKey && focusKey === block.id ? (node) => node?.scrollIntoView?.({ block: "center" }) : undefined} data-writing-block={block.id} data-origin={block.origin} data-reachable={block.reachable ? "true" : "false"} data-editable={block.editable ? "true" : "false"} style={{ padding: 10 }}>
         <span className={`canon-badge ${block.origin === "AGENCY" ? "agency" : ""}`} data-writing-kind-badge="block" style={{ fontSize: 11 }}>Bloc automatique · {block.origin === "AGENCY" ? "Personnalisé agence" : "Standard Calepin"}</span>
         <p style={{ margin: 0 }}>{open[block.id] || block.text.length <= 220 ? block.text : `${block.text.slice(0, 220)}…`}</p>
@@ -158,6 +155,6 @@ export function WritingBlocksLibrary({ query = "", canPublish = true, focusKey =
             </section>}
           </span>}
       </li>)}</ul>
-    </div>)}
+    </div>)}</>}
   </section>;
 }

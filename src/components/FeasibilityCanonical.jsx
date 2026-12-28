@@ -169,7 +169,7 @@ function CadrageSection({ id, title, summary, children, projectId, editable, men
 }
 function CanonProject({ state, update, editable, enums, labels, id, settle, refresh }) {
   const p = state.project, ov = useFeasOverrides(id), sl = useSectionLayouts(id), moves = movesOf(ov), dnd = editable ? { enabled: true, projectId: id, overrides: ov, getScope: getSectionScope, reloadOverrides } : null; useMovedSlots();
-  const building = p.cadrage_drivers?.building_type || "UNKNOWN", natures = visibleCodes(ov, "project_nature", enums.projectNature, p.project_nature).map((v) => [v, v === "UNKNOWN" ? NOT_KNOWN : answerText(ov, "project_nature", v, labels[v])]), own = (key) => !(sl?.layouts?.project?.hidden || []).includes(key) && (!moves[key] || moves[key] === "project");
+  const building = p.cadrage_drivers?.building_type || "UNKNOWN", natures = visibleCodes(ov, "project_nature", enums.projectNature, p.project_nature).map((v) => [v, v === "UNKNOWN" ? NOT_KNOWN : answerText(ov, "project_nature", v, labels[v])]), own = (key) => asked(ov, key, requiredGetters(state)[key]) && !(sl?.layouts?.project?.hidden || []).includes(key) && (!moves[key] || moves[key] === "project");
   const answers = [   // FEAS-UX : questions de cette section, réponse actuelle et champ de saisie
     { path: "project.location.city", label: "Commune", value: p.location?.city, input: (value, onChange, attrs) => <input value={value || ""} onChange={(e) => onChange(e.target.value)} {...attrs} />, write: (s, v) => { (s.project.location ||= {}).city = v || null; } },
     { path: "project.project_nature", key: "project_nature", label: fieldLabel(ov, "project_nature", "Nature du projet"), value: p.project_nature, text: natures.find(([code]) => code === p.project_nature)?.[1], selector: '[data-canon-field="project.project_nature"]', input: (value, onChange, attrs) => <AnswerChoice ov={ov} fieldKey="project_nature" value={value || "UNKNOWN"} options={natures} attrs={attrs} onChange={onChange} />, write: (s, v) => { s.project.project_nature = v; } },
@@ -186,7 +186,7 @@ function CanonProject({ state, update, editable, enums, labels, id, settle, refr
       ["building_type", <label><FieldTitle ov={ov} fieldKey="building_type" standard="Destination du bâtiment" id={id} /><select data-canon-driver="building_type" disabled={!editable} value={p.cadrage_drivers?.building_type || "UNKNOWN"} onChange={(e) => update((s) => { (s.project.cadrage_drivers ||= newDrivers()).building_type = e.target.value; })}>{Object.entries(BUILDING_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></label>],
       ["target_date", <label><FieldTitle ov={ov} fieldKey="target_date" standard="Échéance souhaitée de livraison" id={id} type="date" /> (facultative)<input type="date" data-canon-field="project.target_date" disabled={!editable} value={p.target_date || ""} onChange={(e) => update((s) => { s.project.target_date = e.target.value || null; })} /></label>],
       ["programme_summary", <label><FieldTitle ov={ov} fieldKey="programme_summary" standard="Programme / besoin principal" id={id} /><textarea data-canon-programme rows={3} disabled={!editable} value={p.programme_summary || ""} onChange={(e) => update((s) => { s.project.programme_summary = e.target.value || null; })} /></label>],
-    ], moves, dnd)}
+    ].filter(([key]) => asked(ov, key, requiredGetters(state)[key])), moves, dnd)}
   </section>;
 }
 
@@ -214,7 +214,7 @@ function CanonComplements({ d, update, editable, id, ov }) {
   const c = d.complements || {};
   const set = (key, value) => update((s) => { const drivers = (s.project.cadrage_drivers ||= newDrivers()); (drivers.complements ||= {})[key] = value === "" ? null : value; });
   return <fieldset data-canon-complements><legend>Compléments du cadrage <small>(laissez vide si inconnu)</small></legend>
-    {COMPLEMENT_GROUPS.map(([title, fields]) => <div key={title} data-canon-complement-group={title}><b className="canon-sub">{title}</b><div className="canon-row">
+    {COMPLEMENT_GROUPS.map(([title, all]) => [title, all.filter(([key]) => asked(ov, `complement_${key}`, c[key]))]).filter(([, fields]) => fields.length).map(([title, fields]) => <div key={title} data-canon-complement-group={title}><b className="canon-sub">{title}</b><div className="canon-row">
       {fields.map(([key, label, type]) => <label key={key} className={type === "textarea" ? "wide" : ""}><FieldTitle ov={ov} fieldKey={`complement_${key}`} standard={label} id={id} type={type === "number" ? "number" : undefined} />
         {type === "tri" ? <TriState value={c[key] || "UNKNOWN"} disabled={!editable} label={label} data-canon-complement={key} onChange={(v) => set(key, v)} />
           : type === "textarea" ? <textarea rows={2} disabled={!editable} data-canon-complement={key} value={c[key] || ""} onChange={(e) => set(key, e.target.value)} />
@@ -237,9 +237,9 @@ function CanonDrivers({ state, update, editable, id }) {
       ["soil_knowledge", <label>{fieldLabel(ov, "soil_knowledge", "Connaissance du sol")}<FeasFieldPencil fieldKey="soil_knowledge" code={d.soil_knowledge} label={fieldLabel(ov, "soil_knowledge", "Connaissance du sol")} options={Object.entries(KNOWLEDGE_LABEL).map(([code, label]) => ({ code, label }))} projectId={id} /><AnswerChoice ov={ov} fieldKey="soil_knowledge" value={d.soil_knowledge || "UNKNOWN"} disabled={!editable} attrs={{ "data-canon-driver": "soil_knowledge" }} onChange={(v) => set("soil_knowledge", v)} options={visibleCodes(ov, "soil_knowledge", Object.keys(KNOWLEDGE_LABEL), d.soil_knowledge || "UNKNOWN").map((k) => [k, answerText(ov, "soil_knowledge", k, KNOWLEDGE_LABEL[k])])} /></label>],
       ["structural_knowledge", <label>{fieldLabel(ov, "structural_knowledge", "Connaissance de la structure")}<FeasFieldPencil fieldKey="structural_knowledge" code={d.structural_knowledge} label={fieldLabel(ov, "structural_knowledge", "Connaissance de la structure")} options={Object.entries(KNOWLEDGE_LABEL).map(([code, label]) => ({ code, label }))} projectId={id} /><AnswerChoice ov={ov} fieldKey="structural_knowledge" value={d.structural_knowledge || "UNKNOWN"} disabled={!editable} attrs={{ "data-canon-driver": "structural_knowledge" }} onChange={(v) => set("structural_knowledge", v)} options={visibleCodes(ov, "structural_knowledge", Object.keys(KNOWLEDGE_LABEL), d.structural_knowledge || "UNKNOWN").map((k) => [k, answerText(ov, "structural_knowledge", k, KNOWLEDGE_LABEL[k])])} /></label>],
       ["asbestos_status", <label>{fieldLabel(ov, "asbestos_status", "Amiante")}<FeasFieldPencil fieldKey="asbestos_status" code={d.asbestos_status} label={fieldLabel(ov, "asbestos_status", "Amiante")} options={Object.entries(ASBESTOS_LABEL).map(([code, label]) => ({ code, label }))} projectId={id} /><AnswerChoice ov={ov} fieldKey="asbestos_status" value={d.asbestos_status || "UNKNOWN"} disabled={!editable} attrs={{ "data-canon-driver": "asbestos_status" }} onChange={(v) => set("asbestos_status", v)} options={visibleCodes(ov, "asbestos_status", Object.keys(ASBESTOS_LABEL), d.asbestos_status || "UNKNOWN").map((k) => [k, answerText(ov, "asbestos_status", k, ASBESTOS_LABEL[k])])} /></label>],
-    ], moves, dnd)}</div>
-    <fieldset data-canon-areas><legend>Surfaces <small>(laissez vide si inconnu)</small></legend><div className="canon-row">{AREAS.map(([k, label]) => <label key={k}><FieldTitle ov={ov} fieldKey={`area_${k}`} standard={label} id={id} type="number" /><input type="number" min="0" disabled={!editable} data-canon-area={k} value={asInput((d.areas || {})[k])} onChange={(e) => update((s) => { (s.project.cadrage_drivers ||= newDrivers()).areas[k] = toNum(e.target.value); })} /></label>)}</div></fieldset>
-    <fieldset data-canon-interventions><legend>Interventions prévues</legend><div className="canon-grid">{INTERVENTIONS.map(([k, label]) => <label key={k}><FieldTitle ov={ov} fieldKey={`intervention_${k}`} standard={label} id={id} /><TriState value={(d.interventions || {})[k]} disabled={!editable} label={label} data-canon-intervention={k} onChange={(v) => update((s) => { (s.project.cadrage_drivers ||= newDrivers()).interventions[k] = v; })} /></label>)}</div></fieldset>
+    ].filter(([key]) => asked(ov, key, d[key])), moves, dnd)}</div>
+    <fieldset data-canon-areas><legend>Surfaces <small>(laissez vide si inconnu)</small></legend><div className="canon-row">{AREAS.filter(([k]) => asked(ov, `area_${k}`, (d.areas || {})[k])).map(([k, label]) => <label key={k}><FieldTitle ov={ov} fieldKey={`area_${k}`} standard={label} id={id} type="number" /><input type="number" min="0" disabled={!editable} data-canon-area={k} value={asInput((d.areas || {})[k])} onChange={(e) => update((s) => { (s.project.cadrage_drivers ||= newDrivers()).areas[k] = toNum(e.target.value); })} /></label>)}</div></fieldset>
+    <fieldset data-canon-interventions><legend>Interventions prévues</legend><div className="canon-grid">{INTERVENTIONS.filter(([k]) => asked(ov, `intervention_${k}`, (d.interventions || {})[k])).map(([k, label]) => <label key={k}><FieldTitle ov={ov} fieldKey={`intervention_${k}`} standard={label} id={id} /><TriState value={(d.interventions || {})[k]} disabled={!editable} label={label} data-canon-intervention={k} onChange={(v) => update((s) => { (s.project.cadrage_drivers ||= newDrivers()).interventions[k] = v; })} /></label>)}</div></fieldset>
     <CanonComplements d={d} update={update} editable={editable} id={id} ov={ov} />
   </section>;
 }
@@ -252,8 +252,12 @@ function AnswerChoice({ ov, fieldKey, value, options, onChange, disabled, attrs 
   return <select {...attrs} disabled={disabled} value={value} onChange={(event) => onChange(event.target.value)}>{options.map(([code, label]) => <option key={code} value={code}>{label}</option>)}</select>;
 }
 
+/** FEAS-LIB : une question retirée par l'agence n'est plus posée, sauf si ce projet y a déjà répondu. */
+const OFF = "__off__";
+const asked = (ov, key, value) => ov?.overrides?.[key]?.section !== OFF || !missingValue(value);
+
 /** FEAS-SECTIONS-MOVE-001 : { clé de champ: section choisie } d'après les personnalisations (agence ou projet). */
-const movesOf = (ov) => Object.fromEntries(Object.entries(ov?.overrides || {}).filter(([, value]) => value?.section).map(([key, value]) => [key, value.section]));
+const movesOf = (ov) => Object.fromEntries(Object.entries(ov?.overrides || {}).filter(([, value]) => value?.section && value.section !== OFF).map(([key, value]) => [key, value.section]));
 
 /** FEAS-FIELDS-EDITABLE-001 : libellé d'un champ (celui de l'agence ou du projet s'il existe) + crayon qui ouvre le même panneau que les autres champs. */
 function FieldTitle({ ov, fieldKey, standard, id, type = "text" }) {
@@ -278,7 +282,7 @@ function RequiredBanner({ state, id }) {
   const required = Object.entries(ov?.overrides || {}).filter(([, value]) => value?.required === true).map(([key]) => key);
   if (!required.length) return null;
   const values = requiredGetters(state);
-  const missing = required.filter((key) => key in values && missingValue(values[key]));
+  const missing = required.filter((key) => asked(ov, key) && key in values && missingValue(values[key]));
   if (!missing.length) return null;
   return <div data-required-banner role="status" style={{ border: "1px solid #e4d9b8", background: "#fbf6e6", borderRadius: 10, padding: "8px 12px", margin: "0 0 8px" }}>
     <b>{missing.length} champ{missing.length > 1 ? "s" : ""} obligatoire{missing.length > 1 ? "s" : ""} à compléter :</b> {missing.map((key) => fieldLabel(ov, key, ov?.catalog?.[key]?.label || key)).join(", ")}.
@@ -290,14 +294,14 @@ function CanonSites({ state, update, editable, enums, labels, id }) {
   const referenced = (siteId) => state.scenarios.some((sc) => sc.site_id === siteId);
   return <section className="canon-card" data-canon-sites><h3>Sites, foncier et servitudes</h3>
     <p className="muted" data-canon-site-fields style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "center", margin: "4px 0" }}>Champs d’un site :
-      {[["site_address", "Adresse du site"], ["site_land_control", "Maîtrise foncière"], ["site_constraints", "Contraintes du site"], ["site_servitudes", "Servitudes"]].map(([key, standard]) => <span key={key}><FieldTitle ov={ov} fieldKey={key} standard={standard} id={id} /></span>)}</p>
+      {[["site_address", "Adresse du site"], ["site_land_control", "Maîtrise foncière"], ["site_constraints", "Contraintes du site"], ["site_servitudes", "Servitudes"]].filter(([key]) => asked(ov, key)).map(([key, standard]) => <span key={key}><FieldTitle ov={ov} fieldKey={key} standard={standard} id={id} /></span>)}</p>
     {!state.sites.length && <p className="muted" data-canon-no-site>Aucun site renseigné : ce n’est pas une réponse « non », simplement une information absente.</p>}
     {state.sites.map((site, i) => <div className="canon-site" key={site.id} data-canon-scope={site.id} data-canon-site={site.id}>
       <input aria-label="Libellé du site" disabled={!editable} value={site.label} onChange={(e) => update((s) => { s.sites[i].label = e.target.value; })} />
-      <input aria-label="Adresse" placeholder="Adresse (facultative)" disabled={!editable} value={site.address || ""} onChange={(e) => update((s) => { s.sites[i].address = e.target.value || null; })} />
-      <select aria-label="Maîtrise foncière" disabled={!editable} value={site.land_control} onChange={(e) => update((s) => { s.sites[i].land_control = e.target.value; })}>{enums.landControl.map((v) => <option key={v} value={v}>{v === "UNKNOWN" ? NOT_KNOWN : labels[v]}</option>)}</select>
-      <textarea aria-label="Contraintes du site (une par ligne)" placeholder="Contraintes (une par ligne)" rows={2} disabled={!editable} value={(site.constraints || []).join("\n")} onChange={(e) => update((s) => { s.sites[i].constraints = lines(e.target.value); })} />
-      <textarea aria-label="Servitudes (une par ligne)" placeholder="Servitudes (une par ligne)" rows={2} disabled={!editable} value={(site.servitudes || []).join("\n")} onChange={(e) => update((s) => { s.sites[i].servitudes = lines(e.target.value); })} />
+      {asked(ov, "site_address", site.address) && <input aria-label="Adresse" placeholder="Adresse (facultative)" disabled={!editable} value={site.address || ""} onChange={(e) => update((s) => { s.sites[i].address = e.target.value || null; })} />}
+      {asked(ov, "site_land_control", site.land_control) && <select aria-label="Maîtrise foncière" disabled={!editable} value={site.land_control} onChange={(e) => update((s) => { s.sites[i].land_control = e.target.value; })}>{enums.landControl.map((v) => <option key={v} value={v}>{v === "UNKNOWN" ? NOT_KNOWN : labels[v]}</option>)}</select>}
+      {asked(ov, "site_constraints", site.constraints) && <textarea aria-label="Contraintes du site (une par ligne)" placeholder="Contraintes (une par ligne)" rows={2} disabled={!editable} value={(site.constraints || []).join("\n")} onChange={(e) => update((s) => { s.sites[i].constraints = lines(e.target.value); })} />}
+      {asked(ov, "site_servitudes", site.servitudes) && <textarea aria-label="Servitudes (une par ligne)" placeholder="Servitudes (une par ligne)" rows={2} disabled={!editable} value={(site.servitudes || []).join("\n")} onChange={(e) => update((s) => { s.sites[i].servitudes = lines(e.target.value); })} />}
       {editable && <button type="button" className="link-button" data-canon-remove-site onClick={() => { if (!referenced(site.id) || window.confirm("Ce site est utilisé par un scénario : le retirer créera un point à traiter. Continuer ?")) update((s) => { s.sites.splice(i, 1); }); }}>Retirer ce site</button>}
     </div>)}
     {editable && <button type="button" className="secondary" data-canon-add-site onClick={() => update((s) => { s.sites.push({ id: uid("SITE"), label: `Site ${s.sites.length + 1}`, address: null, constraints: [], servitudes: [], land_control: "UNKNOWN", source_refs: [] }); })}>Ajouter un site</button>}
@@ -309,7 +313,7 @@ function CanonRegulatory({ state, update, editable, id }) {
   const ov = useFeasOverrides(id);
   return <section className="canon-card" data-canon-regulatory><h3>Contraintes réglementaires et d’exploitation</h3>
     <p className="muted">Quatre catégories distinctes ; rien n’est déduit de la nature du projet.</p>
-    {REGULATORY.map(([key, label]) => <label key={key}><FieldTitle ov={ov} fieldKey={key} standard={label} id={id} /> <small>(une par ligne)</small><textarea rows={2} disabled={!editable} data-canon-regulatory-field={key} value={(state.site_and_regulatory[key] || []).join("\n")} onChange={(e) => update((s) => { s.site_and_regulatory[key] = lines(e.target.value); })} /></label>)}
+    {REGULATORY.filter(([key]) => asked(ov, key, state.site_and_regulatory[key])).map(([key, label]) => <label key={key}><FieldTitle ov={ov} fieldKey={key} standard={label} id={id} /> <small>(une par ligne)</small><textarea rows={2} disabled={!editable} data-canon-regulatory-field={key} value={(state.site_and_regulatory[key] || []).join("\n")} onChange={(e) => update((s) => { s.site_and_regulatory[key] = lines(e.target.value); })} /></label>)}
   </section>;
 }
 
@@ -317,10 +321,10 @@ function CanonFramework({ state, update, editable, id }) {
   const f = state.financial_framework, ov = useFeasOverrides(id);
   return <section className="canon-card canon-budget" data-canon-framework><h3>Cadre financier</h3>
     <div className="canon-ceiling" data-canon-ceiling><b>Budget travaux annoncé</b> <small>Repère de comparaison : il ne crée aucun coût et n’est pas une estimation.</small>
-      <label><FieldTitle ov={ov} fieldKey="budget_ceiling_eur" standard="Montant du budget travaux (€ HT)" id={id} type="number" /> — facultatif<input type="number" min="0" disabled={!editable} data-canon-field="financial_framework.budget_ceiling_eur" value={asInput(f.budget_ceiling_eur)} onChange={(e) => update((s) => { s.financial_framework.budget_ceiling_eur = toNum(e.target.value); })} /></label>
-      <label><FieldTitle ov={ov} fieldKey="budget_source" standard="Source du montant" id={id} /><input disabled={!editable} value={(f.budget_ceiling_source_refs || []).join(", ")} onChange={(e) => update((s) => { s.financial_framework.budget_ceiling_source_refs = e.target.value.split(",").map((x) => x.trim()).filter(Boolean); })} /></label></div>
-    <label><FieldTitle ov={ov} fieldKey="funding_constraints" standard="Contraintes de financement" id={id} /> <small>(une par ligne)</small><textarea rows={2} disabled={!editable} value={(f.funding_constraints || []).join("\n")} onChange={(e) => update((s) => { s.financial_framework.funding_constraints = lines(e.target.value); })} /></label>
-    <label><FieldTitle ov={ov} fieldKey="framework_notes" standard="Notes" id={id} /><textarea rows={2} disabled={!editable} value={f.notes || ""} onChange={(e) => update((s) => { s.financial_framework.notes = e.target.value || null; })} /></label>
+      {asked(ov, "budget_ceiling_eur", f.budget_ceiling_eur) && <label><FieldTitle ov={ov} fieldKey="budget_ceiling_eur" standard="Montant du budget travaux (€ HT)" id={id} type="number" /> — facultatif<input type="number" min="0" disabled={!editable} data-canon-field="financial_framework.budget_ceiling_eur" value={asInput(f.budget_ceiling_eur)} onChange={(e) => update((s) => { s.financial_framework.budget_ceiling_eur = toNum(e.target.value); })} /></label>}
+      {asked(ov, "budget_source", f.budget_ceiling_source_refs) && <label><FieldTitle ov={ov} fieldKey="budget_source" standard="Source du montant" id={id} /><input disabled={!editable} value={(f.budget_ceiling_source_refs || []).join(", ")} onChange={(e) => update((s) => { s.financial_framework.budget_ceiling_source_refs = e.target.value.split(",").map((x) => x.trim()).filter(Boolean); })} /></label>}</div>
+    {asked(ov, "funding_constraints", f.funding_constraints) && <label><FieldTitle ov={ov} fieldKey="funding_constraints" standard="Contraintes de financement" id={id} /> <small>(une par ligne)</small><textarea rows={2} disabled={!editable} value={(f.funding_constraints || []).join("\n")} onChange={(e) => update((s) => { s.financial_framework.funding_constraints = lines(e.target.value); })} /></label>}
+    {asked(ov, "framework_notes", f.notes) && <label><FieldTitle ov={ov} fieldKey="framework_notes" standard="Notes" id={id} /><textarea rows={2} disabled={!editable} value={f.notes || ""} onChange={(e) => update((s) => { s.financial_framework.notes = e.target.value || null; })} /></label>}
     {f.notes && <label><input type="checkbox" disabled={!editable} checked={!!f.include_notes_in_notice} onChange={e => update(s => { s.financial_framework.include_notes_in_notice = e.target.checked; })} /> Inclure cette note dans la notice</label>}
     {f.notes && <label><input type="checkbox" disabled={!editable} checked={!!f.create_action} onChange={e => update(s => { s.financial_framework.create_action = e.target.checked; })} /> Créer un point à traiter à partir de cette note</label>}
   </section>;

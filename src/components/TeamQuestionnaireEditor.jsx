@@ -1,5 +1,6 @@
 import { Check, ChevronDown, History, Pencil, Plus, Search, ShieldCheck, Trash2, Undo2, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { QuestionEffects } from "./QuestionEffects";
 import { RuleEditor, RuleModal } from "./RuleEditor";
 import { deleteQuestionChange, getQuestionnaireCatalog, getQuestionUsage, getRuleDefault, listQuestionChanges, proposeQuestionChange, rejectQuestionChange, restoreQuestionChange, validateQuestionChange } from "../api/client";
 
@@ -43,7 +44,7 @@ function ConditionAndImpact({ editing, setEditing, questions, questionById }) {
 }
 /** Bibliothèque de l'équipe : on y modifie les questions du questionnaire et les règles métier (phrase du CCTP) associées.
  *  Une modification est proposée à l'équipe ; une fois validée, elle s'applique à tous les CCTP de ses membres. */
-export function TeamQuestionnaireEditor({ canPropose, canPublish, refreshKey, externalQuery = "" }) {
+export function TeamQuestionnaireEditor({ canPropose, canPublish, refreshKey, externalQuery = "", onOpenBlock }) {
   const [catalog, setCatalog] = useState(null);
   const [changes, setChanges] = useState([]);
   const [error, setError] = useState("");
@@ -194,7 +195,8 @@ export function TeamQuestionnaireEditor({ canPropose, canPublish, refreshKey, ex
       </article>)}
     </div>}
 
-    {usage?.withoutImpact?.length > 0 && <details className="team-q-unused" data-questions-without-impact><summary>Diagnostic : {usage.withoutImpact.length} question{usage.withoutImpact.length > 1 ? "s" : ""} sans impact détecté</summary>{usage.withoutImpact.join(", ")}. {usage.note}</details>}
+    {(usage?.withoutImpact?.length > 0 || usage?.informative?.length > 0) && <details className="team-q-unused" data-questions-without-impact><summary>Diagnostic : {usage.withoutImpact.length ? `${usage.withoutImpact.length} question${usage.withoutImpact.length > 1 ? "s" : ""} sans impact` : "toutes les questions ont un effet ou une utilité"}</summary>
+      {[...usage.withoutImpact, ...(usage.informative || [])].map((id) => <button key={id} type="button" className="team-q-link" data-diagnostic-question={id} onClick={() => { setSearch(id); setLotClosed(false); }}>{id} : {usage.usage[id].statusLabel}</button>)}<p>{usage.note}</p></details>}
     {steps.length === 0 && <p className="team-shared-empty">Aucune question ne correspond à « {search} ».</p>}
     {steps.length > 0 && <div className="team-q-lot" data-question-lot={lotId}>
       <button type="button" className="team-q-lot-title" data-question-lot-toggle aria-expanded={lotOpen} onClick={() => setLotClosed((value) => !value)}>
@@ -219,7 +221,7 @@ export function TeamQuestionnaireEditor({ canPropose, canPublish, refreshKey, ex
               <header><small>{question.id}</small>{(qChange || rChange) && <em className="pill grn">Modifiée par l’équipe</em>}</header>
               <b>{label}</b>
               {options.length > 0 && <p className="team-q-options">{options.join(" · ")}</p>}
-              {usage?.usage?.[question.id] && <p className={`team-q-usage ${usage.usage[question.id].hasImpact ? "" : "none"}`} data-question-usage={question.id}><b>{usage.usage[question.id].summary}</b> · Impact : {usage.usage[question.id].impact.join(" ; ")}</p>}
+              {usage?.usage?.[question.id] && <div data-question-usage={question.id}><QuestionEffects question={question} usage={usage.usage[question.id]} onOpenBlock={onOpenBlock} /></div>}
               <p className="team-q-rule">{rChange ? <><span>Règle de l’équipe :</span> {rChange.template}</> : <span>Règle métier : standard (générée par le moteur)</span>}</p>
               {history.length > 0 && <button type="button" className="team-q-history-toggle" data-question-history-toggle onClick={() => setOpenHistory(openHistory === question.id ? "" : question.id)}><History size={13} /> Voir la modification et son historique ({history.length}) <ChevronDown size={13} /></button>}
               {openHistory === question.id && <ol className="team-q-history" data-question-history>{history.map((change) => <li key={change.id}><span>{change.status === "validated" ? "Version actuelle" : change.status === "replaced" ? "Version remplacée" : "Proposition refusée"}</span><b>{kindLabel(change)} · {change.author || "Équipe"}</b><small>{new Date(change.validatedAt || change.createdAt).toLocaleString("fr-FR")}</small>{describe(change)}{canPublish&&change.status!=="validated"&&<button type="button" className="secondary" disabled={busy} onClick={()=>run(()=>restoreQuestionChange(change.id),"Cette version a été restaurée.")}><Undo2 size={12}/> Restaurer</button>}</li>)}</ol>}

@@ -44,10 +44,10 @@ export function CustomAnswerInput({ question, value, disabled, onChange }) {
   return <>{input}{question.allowUnknown && t !== "yes_no_unknown" && <label className="inline-check" style={{ marginTop: 4 }}><input type="checkbox" disabled={disabled} checked={unknown} onChange={(e) => set(e.target.checked ? "UNKNOWN" : "")} /> Non connu à ce stade</label>}</>;
 }
 
-export function QuestionForm({ sectionId: initialSection, projectId, types, initial, onDone, onCancel, chooseSection = false }) {
+export function QuestionForm({ sectionId: initialSection, projectId, types, initial, onDone, onCancel, chooseSection = false, draft }) {
   const sections = useSectionConfig(projectId)?.sections || [], [sectionId, setSectionId] = useState(initialSection);
   const editing = Boolean(initial);
-  const [label, setLabel] = useState(initial?.label || ""), [help, setHelp] = useState(initial?.help || ""), [type, setType] = useState(initial?.answerType || "short_text");
+  const [label, setLabel] = useState(initial?.label || draft?.label || ""), [help, setHelp] = useState(initial?.help || draft?.help || ""), [type, setType] = useState(initial?.answerType || "short_text");
   const [options, setOptions] = useState((initial?.options || []).join("\n")), [required, setRequired] = useState(initial?.required || false), [allowUnknown, setAllowUnknown] = useState(initial?.allowUnknown ?? true);
   const [defaultValue, setDefaultValue] = useState(initial?.defaultValue || ""), [also, setAlso] = useState(true), [scope, setScope] = useState(projectId ? "project" : "agency"), [busy, setBusy] = useState(false), [error, setError] = useState("");
   const [purpose, setPurpose] = useState("info");   // « info » : renseigne le contexte seulement · « rule » : règle et impacts définis dans la foulée

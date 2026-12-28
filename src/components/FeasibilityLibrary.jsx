@@ -3,54 +3,10 @@ import { ChevronRight, Plus } from "lucide-react";
 import { apiFetch } from "../api/client";
 import { HistoryCheck } from "./HistoryCheck";
 import { LibDrawer } from "./LibDrawer";
-import { QuestionForm, reloadCustomQuestions, useCustomQuestions } from "./FeasibilityCustomQuestions";
-import { reloadSectionConfig, useSectionConfig } from "./FeasibilitySections";
 import "../library.css";
 
 const errorText = (reason) => reason?.detail?.message || reason?.message || "Action impossible.";
 const send = (path, method, body) => apiFetch(path, { method, ...(body ? { body: JSON.stringify(body) } : {}) });
-const SECTIONS = "/feasibility-fields/section-config", QUESTIONS = "/feasibility-fields/custom-questions";
-
-function SectionSheet({ section, canEdit, onClose, onDone }) {
-  const [title, setTitle] = useState(section?.title || ""), [description, setDescription] = useState(section?.description || ""), [busy, setBusy] = useState(false), [error, setError] = useState("");
-  const dirty = title !== (section?.title || "") || description !== (section?.description || "");
-  const act = async (fn, note) => { setBusy(true); setError(""); try { await fn(); await reloadSectionConfig(null); onDone(note); } catch (reason) { setError(errorText(reason)); setBusy(false); } };
-  const body = (hidden) => ({ scope: "agency", title: section && title.trim() === section.standardTitle ? "" : title.trim(), description: description.trim(), hidden });
-  return <LibDrawer title={section ? section.title : "Nouvelle section"} onClose={onClose} dirty={canEdit && dirty} data-framing-section-sheet>
-    {error && <p className="lib-error" role="alert">{error}</p>}
-    <form className="lib-form" onSubmit={(event) => { event.preventDefault(); act(() => (section ? send(`${SECTIONS}/${section.key}`, "PUT", body(section.hidden)) : send(SECTIONS, "POST", body(false))), section ? "Section enregistrée." : "Section ajoutée."); }}>
-      <label>Titre<input data-framing-section-title maxLength={120} value={title} disabled={!canEdit} onChange={(event) => setTitle(event.target.value)} /></label>
-      <label>Description<textarea rows={3} maxLength={400} value={description} disabled={!canEdit} onChange={(event) => setDescription(event.target.value)} /></label>
-      <p className="lib-hint">Utilisée dans vos prochains projets. Ceux déjà créés ne changent pas.</p>
-      {canEdit && <div className="lib-actions"><button type="submit" className="lib-main" data-framing-section-save disabled={busy || !title.trim() || !dirty}>Enregistrer</button>
-        {section && <button type="button" data-framing-section-hide disabled={busy || dirty} onClick={() => act(() => send(`${SECTIONS}/${section.key}`, "PUT", body(!section.hidden)), section.hidden ? "Section de nouveau affichée." : "Section masquée.")}>{section.hidden ? "Afficher la section" : "Masquer la section"}</button>}</div>}
-    </form></LibDrawer>;
-}
-
-/** Cadrage : sections et questions de l'agence, avec ce que chaque question déclenche. Aucune réponse d'un ancien projet n'est montrée ni reprise. */
-export function FramingLibrary({ canEdit }) {
-  const sections = useSectionConfig(null)?.sections, data = useCustomQuestions(null);
-  const [rules, setRules] = useState([]), [section, setSection] = useState(null), [question, setQuestion] = useState(null), [note, setNote] = useState(""), [error, setError] = useState("");
-  const loadRules = useCallback(() => apiFetch("/feasibility-rules").then((value) => setRules(value.agency.filter((rule) => rule.status !== "ARCHIVED")), (reason) => setError(errorText(reason))), []);
-  useEffect(() => { loadRules(); }, [loadRules]);
-  if (!sections || !data) return <p className="lib">{error || "Chargement…"}</p>;
-  const linked = (id) => rules.filter((rule) => (rule.conditions?.children || []).some((one) => one.field === `cq:${id}`));
-  const effect = (id) => { const own = linked(id), live = own.filter((rule) => rule.status === "PUBLISHED").length; return live ? { text: `${live} règle${live > 1 ? "s" : ""} selon la réponse`, tone: "is-ok" } : own.length ? { text: "Règle en brouillon, sans effet", tone: "is-warn" } : { text: "Information seule, sans effet automatique", tone: "" }; };
-  const closed = (text) => { setSection(null); setQuestion(null); setNote(text); loadRules(); };
-  const archive = async (row) => { if (!window.confirm(`Retirer la question « ${row.label} » de vos prochains projets ?\nLes réponses déjà données sont conservées.`)) return; try { await send(`${QUESTIONS}/${row.id}`, "DELETE"); await reloadCustomQuestions(null); closed("Question retirée."); } catch (reason) { setError(errorText(reason)); } };
-  return <section className="lib" data-framing-library>
-    {canEdit && <div className="lib-actions"><button type="button" className="lib-main" data-framing-add-question onClick={() => setQuestion({ sectionId: sections.find((one) => !one.hidden)?.key })}><Plus size={16} /> Ajouter une question</button><button type="button" data-framing-add-section onClick={() => setSection({})}><Plus size={16} /> Ajouter une section</button></div>}
-    {note && <p className="lib-done" role="status" data-framing-note>{note}</p>}{error && <p className="lib-error" role="alert">{error}</p>}
-    {sections.map((one) => { const own = data.questions.filter((row) => row.sectionId === one.key); return <section key={one.key} className="lib" data-framing-section={one.key}>
-      <div className="lib-sheet-head"><div><h3>{one.title} <span className={`lib-status ${one.origin === "agency" ? "is-ok" : ""}`}>{one.custom ? "Ajoutée par l’agence" : one.origin === "agency" ? "Modifiée par l’agence" : "Standard Calepin"}</span>{one.hidden && <span className="lib-status is-warn">Masquée</span>}</h3>{one.description && <p>{one.description}</p>}</div><button type="button" data-framing-section-open onClick={() => setSection(one)}>{canEdit ? "Modifier la section" : "Voir la section"}</button></div>
-      {own.length ? <ul className="lib-rows">{own.map((row) => { const now = effect(row.id); return <li key={row.id}><button type="button" data-framing-question={row.id} onClick={() => setQuestion(row)}><span><b>{row.label}</b><em className={`lib-status ${now.tone}`}>{now.text}</em></span><ChevronRight size={18} aria-hidden="true" /></button></li>; })}</ul> : <p className="lib-empty">Aucune question ajoutée par l’agence.</p>}</section>; })}
-    {section && <SectionSheet section={section.key ? section : null} canEdit={canEdit} onClose={() => setSection(null)} onDone={closed} />}
-    {question && <LibDrawer title={question.id ? question.label : "Nouvelle question"} onClose={() => setQuestion(null)} dirty={canEdit && !question.id} data-framing-question-sheet>
-      {question.id && <section><h3>Ce que la réponse déclenche</h3>{linked(question.id).length ? <ul className="lib-list">{linked(question.id).map((rule) => <li key={rule.rule_key}><div><b>{rule.name}</b><p>{rule.status === "PUBLISHED" ? "Règle publiée" : "Brouillon, pas encore appliqué"}</p></div></li>)}</ul> : <p className="lib-empty">Rien : la réponse renseigne seulement le projet.</p>}</section>}
-      {canEdit ? <QuestionForm sectionId={question.sectionId} projectId={null} types={data.types} initial={question.id ? question : undefined} chooseSection onDone={(text) => closed(text)} onCancel={() => setQuestion(null)} /> : <p>{question.help || "Aucune aide renseignée."}</p>}
-      {canEdit && question.id && <div className="lib-actions"><button type="button" data-framing-question-archive onClick={() => archive(question)}>Retirer cette question</button></div>}</LibDrawer>}
-  </section>;
-}
 
 export const POINT_CATEGORIES = [["PROGRAM", "Programme"], ["TECHNICAL", "Technique"], ["REGULATORY", "Réglementaire"], ["SITE", "Site"], ["ECONOMIC", "Économie"], ["SCHEDULE", "Planning"]];
 const TYPES = [["STUDY", "Étude ou vérification"], ["DOCUMENT", "Document à obtenir"], ["VALIDATION", "Décision ou confirmation"], ["ACTION", "Action à mener"]];

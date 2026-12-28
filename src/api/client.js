@@ -292,6 +292,9 @@ export async function createPriceReference(body){return apiFetch('/price-referen
 export async function updatePriceReference(id,body){return apiFetch(`/price-references/${id}`,{method:'PATCH',body:JSON.stringify(body)})}
 export async function previewPriceImport(file){const form=new FormData();form.append('file',file);const response=await fetch(`${API_URL}/price-references/import/preview`,{method:'POST',credentials:'include',headers:authHeaders(),body:form});const body=await response.json().catch(()=>({}));if(!response.ok)throw new Error(body.detail||"Lecture du devis impossible");return body}
 export async function stagePriceImport(file){const form=new FormData();form.append('file',file);const response=await fetch(`${API_URL}/price-references/import/stage`,{method:'POST',credentials:'include',headers:authHeaders(),body:form});const body=await response.json().catch(()=>({}));if(!response.ok)throw new Error(typeof body.detail==='string'?body.detail:"Lecture des prix impossible");return body}
+export const getAgencyPrices=()=>apiFetch('/economics/prices')
+export const createAgencyPrice=(body)=>apiFetch('/economics/prices',{method:'POST',body:JSON.stringify(body)})
+export const changeAgencyPrice=(id,body)=>apiFetch(`/economics/prices/${encodeURIComponent(id)}`,{method:'PATCH',body:JSON.stringify(body)})
 export async function getEconomySheet(key){return apiFetch(`/economics/sheets/${encodeURIComponent(key)}`)}
 export async function confirmPriceImport(body){return apiFetch('/price-references/import/confirm',{method:'POST',body:JSON.stringify(body)})}
 export async function listPricingRules(){return apiFetch('/pricing-rules')}

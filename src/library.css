@@ -37,3 +37,16 @@
 .work-templates .template-facts{color:#17372e;font-size:13.5px}.work-templates .template-actions{display:flex;align-items:center;gap:4px}.work-templates .template-actions>button{display:inline-flex;align-items:center;justify-content:center;width:36px;height:36px;padding:0;border-color:transparent;background:none;color:#4d5a54}.work-templates .template-actions>button:hover{border-color:#cfd9d4;background:#f4f7f5}.work-templates .template-actions>button:focus-visible{outline:2px solid #2f7a58;outline-offset:2px}
 @media(max-width:700px){.lib.work-list .lib-filters{grid-template-columns:1fr 1fr}.lib.work-list .lib-filters label:first-child{grid-column:1/-1}.template-list li:has(.template-facts){flex-wrap:wrap}}
 .lib-type{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:4px;color:#56645d;font-size:13.5px}.lib-type label{display:inline-flex;align-items:center;gap:6px}.lib .lib-type select{min-height:32px;padding:3px 8px;font-size:13.5px}.lib-type small{color:#74500f}
+/* Documents historiques : quatre colonnes stables (document, statut, action principale, action secondaire), même sans bouton */
+.history-docs>li{display:grid;grid-template-columns:minmax(0,1fr) 116px 176px 40px;align-items:center;gap:6px 14px}
+.history-docs .history-state{display:flex;justify-content:center}.history-docs .history-main{display:grid;gap:6px}.history-docs .history-main button{width:100%;min-height:36px}.history-docs .history-side{display:flex;justify-content:flex-end}
+@media(max-width:720px){.history-docs>li{grid-template-columns:minmax(0,1fr) 40px}.history-docs>li>div{grid-column:1/-1}.history-docs .history-state{justify-content:flex-start;grid-column:1;grid-row:2}.history-docs .history-side{grid-column:2;grid-row:2}.history-docs .history-main{grid-column:1/-1}.history-docs .history-main:empty{display:none}}
+
+/* CCTP-IMPACT : conséquences d'une question */
+.question-effects{display:block;margin:6px 0}
+.question-effects h5{margin:10px 0 4px;font-size:.88rem}
+.question-effects ul{margin:0;padding-left:18px;display:grid;gap:8px}
+.question-effects li{overflow-wrap:anywhere}
+.question-effects li small{display:block;color:var(--lib-muted,#5b6b66)}
+.question-effects li button{margin-top:4px}
+.team-q-unused .team-q-link{display:block;margin:6px 0;padding:4px 0;border:0;background:none;color:#1d4f91;text-decoration:underline;cursor:pointer;text-align:left}

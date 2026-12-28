@@ -5,7 +5,7 @@ const ROLE = { MAIN: "Ouvrage principal", PLUS_VALUE: "Plus-value", OPTION: "Opt
 
 /** Relecture d'un ancien DPGF importé : chaque ligne extraite est un BROUILLON avec des propositions CANDIDATES (rôle, parent, famille, unité, poste du catalogue, article de l'ancien CCTP).
  *  Rien n'entre dans l'historique de prix ni dans les règles sans « Valider cette ligne » : les valeurs proposées sont préremplies mais restent à confirmer. */
-export function DpgfImportReview({ canWrite = true }) {
+export function DpgfImportReview({ canWrite = true, quiet = false, onChanged }) {
   const [drafts, setDrafts] = useState(null);
   const [types, setTypes] = useState([]);
   const [forms, setForms] = useState({});
@@ -15,9 +15,9 @@ export function DpgfImportReview({ canWrite = true }) {
   const [busy, setBusy] = useState(false);
   const load = useCallback(() => apiFetch("/dpgf-library/import-drafts").then((r) => { setDrafts(r.drafts || []); setError(""); }).catch((e) => setError(e.message || "Brouillons indisponibles.")), []);
   useEffect(() => { load(); apiFetch("/dpgf-library/codes").then((r) => setTypes(r.types || [])).catch(() => setTypes([])); }, [load]);
-  const act = async (fn, done) => { setBusy(true); setError(""); setMessage(""); try { await fn(); await load(); setMessage(done); } catch (e) { setError(e?.detail?.message || e.message || "Action impossible."); } finally { setBusy(false); } };
+  const act = async (fn, done) => { setBusy(true); setError(""); setMessage(""); try { await fn(); await load(); onChanged?.(); setMessage(done); } catch (e) { setError(e?.detail?.message || e.message || "Action impossible."); } finally { setBusy(false); } };
   if (drafts === null) return error ? <p className="err" role="alert" data-import-review-error>{error}</p> : null;
-  if (!drafts.length) return <p className="pln-muted" data-import-review-empty>Aucun ancien DPGF à relire pour l’instant.</p>;
+  if (!drafts.length) return quiet ? (message ? <p className="ok" role="status" data-import-review-message>{message}</p> : null) : <p className="pln-muted" data-import-review-empty>Aucun ancien DPGF à relire pour l’instant.</p>;
   const formOf = (item) => forms[item.id] || { type: item.draft.canonicalLineTypeCandidate || item.draft.inference?.canonicalLineTypeCandidate || "", unit: item.draft.normalizedUnitCandidate || item.draft.rawUnit || "", quantity: item.draft.quantityCandidate ?? "", price: item.draft.unitPriceHTCandidate ?? "", project: "" };
   const set = (item, patch) => setForms({ ...forms, [item.id]: { ...formOf(item), ...patch } });
   const batches = [...new Set(drafts.map((d) => d.draft.importBatchId || ""))];
