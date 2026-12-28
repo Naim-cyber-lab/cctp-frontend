@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Archive, ArrowLeft, ChevronDown, Clock3, Copy, FileSearch, Pencil } from "lucide-react";
-import { getQuestionnaireCatalog, getWorkTemplate, getWorkTemplateEligibility, previewWorkTemplate, updateWorkTemplate } from "../api/client";
+import { getQuestionnaireCatalog, getWorkTemplate, getWorkTemplateEligibility, previewDraftWork, previewWorkTemplate, setWorkTemplateText, updateWorkTemplate } from "../api/client";
 import { chapters } from "../data/chapters";
 import { AnswerField, EDITABLE, answerText } from "./AnswerField";
-import { WorkCoverage, WorkTabs, WorkWriting, joinPrescription, useWorkPreview } from "./WorkFidelity";
+import { WorkCoverage, WorkTabs, WorkWriting, blockLines, joinPrescription, useWorkPreview } from "./WorkFidelity";
 import { WorkSourceViewer } from "./WorkSourceViewer";
 import "../library.css";
 
@@ -48,6 +48,11 @@ export function WorkSheet({ id, onBack, onChanged, onHistory, onDuplicate, onArc
     if (isFilled(value)) rest.splice(at < 0 ? rest.length : at, 0, { questionId, value });
     return send({ answers: rest, changeNote: `${isFilled(value) ? at < 0 ? "Ajout" : "Modification" : "Retrait"} : ${label}` }, "Enregistré. Les prochains projets utiliseront cette version.");
   };
+  const texts = item?.origin?.texts || {};
+  const setText = async (block, body) => { await setWorkTemplateText(id, block, body); await load(); onChanged?.(); };
+  const targets = (block) => (editable ? [{ id: "model", label: "Cet ouvrage seulement", note: "Une nouvelle version de l’ouvrage est créée. Vos autres ouvrages et vos projets déjà commencés ne changent pas.", saved: texts[block], done: "Enregistré pour cet ouvrage, dans une nouvelle version.",
+    save: (mode, text) => setText(block, { mode, text }), reset: () => setText(block, { mode: "INHERIT" }),
+    test: async (mode, text) => blockLines(await previewDraftWork({ name: item.name, workFamily: item.workFamily, answers: (item.answers || []).map(({ questionId, value }) => ({ questionId, value })), texts: { ...texts, [block]: { mode, text } } }), block) }] : null);
   const save = () => store(edit.questionId, edit.value);
   const editor = (question) => <div className="lib-editing"><AnswerField question={question} value={edit.value} onChange={(value) => setEdit({ ...edit, value })} disabled={busy} /><span><button type="button" className="lib-main" data-sheet-save disabled={busy || JSON.stringify(edit.value) === JSON.stringify(edit.before)} onClick={save}>{busy ? "Enregistrement…" : "Enregistrer"}</button><button type="button" onClick={() => setEdit(null)}>Annuler</button></span></div>;
   if (!item || !catalog) return <section className="lib" data-work-sheet><button type="button" className="lib-back" onClick={onBack}><ArrowLeft size={16} /> Mes ouvrages</button>{error ? <p className="lib-error" role="alert">{error}</p> : <p>Ouverture de la fiche…</p>}</section>;
@@ -77,7 +82,7 @@ export function WorkSheet({ id, onBack, onChanged, onHistory, onDuplicate, onArc
       {edit?.questionId === PRESCRIPTIONS ? editor(questions.get(PRESCRIPTIONS)) : <>{prescriptions ? <p className="lib-text">{answerText(prescriptions.value)}</p> : <p className="lib-empty">Aucune prescription complémentaire.</p>}{editable && questions.has(PRESCRIPTIONS) && <button type="button" data-sheet-edit={PRESCRIPTIONS} onClick={() => start(PRESCRIPTIONS, prescriptions?.value)}>{prescriptions ? "Modifier" : "Ajouter une prescription"}</button>}</>}
       {origin?.text && <WorkCoverage state={preview} busy={busy} onAdd={editable ? (line) => store(PRESCRIPTIONS, joinPrescription(answerText(prescriptions?.value), line)) : null} />}
     </div>}
-    {tab === "writing" && <WorkWriting state={preview} questions={questions} original={origin?.text} onSource={openable ? () => setViewer(openable) : null} />}
+    {tab === "writing" && <WorkWriting state={preview} questions={questions} original={origin?.text} onSource={openable ? () => setViewer(openable) : null} texts={texts} targets={targets} onReset={editable ? (block) => setText(block, { mode: "INHERIT" }).catch((reason) => setError(reason.message)) : null} />}
     {tab === "source" && <div className="lib-panel" data-sheet-section="sources">
       {origin?.sources?.length ? <><ul className="lib-sources">{origin.sources.map((row, index) => <li key={index} data-sheet-source>{sourceText(row)}{row.type === "reference" && <button type="button" data-sheet-open-source onClick={() => setViewer(row)}><FileSearch size={15} /> Voir la source</button>}</li>)}</ul>{origin.project?.location && <p><b>Emplacement dans l’ancien projet, jamais repris :</b> {origin.project.location}</p>}</> : <p className="lib-empty">Cet ouvrage a été créé dans Calepin, sans document d’origine.</p>}
       {proofs.length > 0 && <dl className="lib-table is-proof">{proofs.map((row) => <div key={row.questionId}><dt>{questions.get(row.questionId)?.label || row.questionId}</dt><dd><span>« {row.metadata.proof.excerpt} »{row.metadata.proof.page ? `, page ${row.metadata.proof.page}` : ""}</span></dd></div>)}</dl>}

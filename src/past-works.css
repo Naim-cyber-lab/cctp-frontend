@@ -43,3 +43,7 @@
 .pw-status{display:grid;gap:8px}.pw-ask{display:grid;gap:8px;padding:12px 14px;border:1px solid #e3c98f;border-radius:12px;background:#fffaf0}.pw .pw-status .pw-ask p{color:#36433d}.pw-ask>span{display:flex;flex-wrap:wrap;gap:8px}.pw-ask small{color:#5c6a63;font-size:12.5px}
 @media(max-width:700px){.pw .pw-kin{margin-left:0}.pw .pw-kin button{min-height:44px}.pw-original summary{min-height:44px;align-content:center}}
 .template-origin{display:grid;gap:6px;margin:0 0 14px;font-size:14px;line-height:1.5}.template-origin p{margin:0;overflow-wrap:anywhere}.template-origin summary{min-height:28px;font-weight:600;cursor:pointer}.template-origin-text{overflow:auto;max-height:240px;white-space:pre-wrap}
+.pw .pw-name em.is-check{background:#fcefd5;color:#74500f}.work-peek{display:grid;gap:12px;min-width:0}.pw-peek-foot{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:8px}.pw .pw-peek-foot .pw-use{width:auto;padding:0 14px;gap:6px;font-size:13.5px}
+.work-peek .lib-tabs button{white-space:nowrap}.work-peek .wf-sides>section{padding:12px}.lib-drawer .work-peek .wf-sides{grid-template-columns:1fr}.pl-work-context [data-work-peek-open]{margin-left:8px}
+
+.lib-drawer .work-peek .pw-more{margin:0;padding:0;border:0}.work-peek [data-past-work-view-source]{justify-self:start;width:auto}

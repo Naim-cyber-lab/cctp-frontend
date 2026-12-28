@@ -33,7 +33,7 @@ function Field({ field, applied }) {
   </div>;
 }
 
-function Editor({ fact, busy, onSave, onCancel }) {
+export function Editor({ fact, busy, onSave, onCancel }) {
   const [value, setValue] = useState(fact.options ? (fact.value?.data ?? fact.options[0].value) : (fact.value?.data ?? ""));
   const [unit, setUnit] = useState(fact.value?.unit || "");
   const long = !fact.options && fact.datatype !== "QUANTITY" && String(value).length > 60;

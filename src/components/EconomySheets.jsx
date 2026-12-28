@@ -3,6 +3,7 @@ import { ChevronRight, Pencil } from "lucide-react";
 import { archiveAgencyReference, createAgencyReference, getEconomySheet, listAgencyReferences, listEconomySheets, updateAgencyReference } from "../api/client";
 import { money } from "./DevisPlatrerie";
 import { LibDrawer } from "./LibDrawer";
+import { PricesToCheck } from "./PricesToCheck";
 import "../library.css";
 
 const FILTERS = [["all", "Tout"], ["agency", "Personnalisé par l’agence"], ["history", "Historique"], ["standard", "Standard Calepin"]];
@@ -53,7 +54,7 @@ function PriceSheet({ sheet, canWrite, onClose, onChanged, onOpenRule, onOpenOpe
 }
 
 /** LIB-UX-09, DPGF › Prix et références : une ligne par poste ; la fiche réunit référence agence, prix relevés, prix importés proches et standard Calepin. */
-export function EconomySheets({ onNavigateSection, onOpenRule, canWrite, query = "", origin, onOriginChange, onOpenOperations, onOpenWork, openKey = "", granularity = "DPGF" }) {
+export function EconomySheets({ onNavigateSection, onOpenRule, canWrite, query = "", origin, onOriginChange, onOpenOperations, onOpenWork, openKey = "", granularity = "DPGF", checkPrices }) {
   const [data, setData] = useState(null), [error, setError] = useState(""), [unit, setUnit] = useState(""), [open, setOpen] = useState(openKey);
   const asked = useRef(0);   // filtres enchaînés : seule la dernière demande compte
   const load = useCallback(async () => {
@@ -72,6 +73,7 @@ export function EconomySheets({ onNavigateSection, onOpenRule, canWrite, query =
       {canWrite && granularity === "DPGF" && <button type="button" data-economy-import onClick={() => onNavigateSection?.("historical")}>Importer des prix</button>}
     </div>
     {error && <p className="lib-error" role="alert" data-economy-error>{error}</p>}
+    {granularity === "DPGF" && <PricesToCheck start={checkPrices} canWrite={canWrite} onChanged={load} />}
     {!data ? !error && <p>Chargement…</p> : !shown.length ? <p className="lib-empty" data-economy-empty>{origin === "agency" || origin === "history" ? "Aucun prix de votre agence ici pour l’instant. Importez vos anciennes DPGF ou définissez une référence depuis un poste." : "Aucun poste ne correspond à ce filtre."}</p>
       : <ul className="lib-rows">{shown.map((sheet) => { const now = standing(sheet); return <li key={sheet.itemKey} data-economy-sheet={sheet.itemKey} data-customized={sheet.customized ? "1" : "0"}><button type="button" data-economy-open onClick={() => setOpen(sheet.itemKey)}>
         <span><b>{sheet.label}</b><small>{granularity === "FEASIBILITY" ? `Ratio par ${unitText(sheet.unit)}` : sheet.history.operations ? `${sheet.history.operations} prix relevé${sheet.history.operations > 1 ? "s" : ""}` : "Aucun prix relevé"}</small><em className={`lib-status ${now.tone}`}>{now.label}</em></span>

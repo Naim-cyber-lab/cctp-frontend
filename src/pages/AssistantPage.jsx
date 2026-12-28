@@ -58,7 +58,7 @@ import { WritingBlockDrawer, WritingBlockPencils } from "../components/WritingBl
 import { mergeRegeneration, plain as plainHtml, toText as htmlToText } from "../utils/regenerationMerge";
 import { RegenerationPanel } from "../components/RegenerationPanel";
 import { AnswerTrace, fillTemplate } from "../components/AnswerTrace";
-import { useChapterTrace } from "../utils/answerTraceState";
+import { useChapterTrace, workTextsLine } from "../utils/answerTraceState";
 import { keepListOnEnter } from "../utils/listEnter";
 import { changedLines, clearMarks, markChanges } from "../utils/aiChange";
 import { diffRows } from "../utils/lineDiff";
@@ -1067,6 +1067,7 @@ export function AssistantPage({
       // deux ouvrages distincts de la même famille (ex. deux cloisons différentes).
       const source = [
         `###MODE ${mode}`,
+        ...workTextsLine(qState),
         // règles métier personnalisées de l'utilisateur : elles remplacent la phrase produite pour la question concernée
         ...(Object.keys(ruleOverrides).length ? [`###RULES ${JSON.stringify(ruleOverrides)}`] : []),
         ...answeredLines(qState.project),
@@ -1814,13 +1815,18 @@ export function AssistantPage({
               ),
             }, workId, id, value))
           }
-          onCreateWork={(family, label, extra = {}, id = crypto.randomUUID(), origin = null, doubts = []) => {
+          onCreateWork={(family, label, extra = {}, id = crypto.randomUUID(), origin = null, doubts = [], texts = {}) => {
             setQState((current) => ({
               ...current,
               works: [...current.works, { id, family, label, answers: { "Q-W01": label, ...extra } }],
               ...(origin ? { templateOrigin: { ...(current.templateOrigin || {}), [id]: origin } } : {}), // modèle d'agence d'origine (identifiant + version), conservé avec l'état de l'ouvrage
+              ...(Object.keys(texts || {}).length ? { workTexts: { ...(current.workTexts || {}), [id]: texts } } : {}), // textes du CCTP propres à cet ouvrage
               ...(doubts.length ? { conflicts: [...(current.conflicts || []), ...doubts.map((row) => ({ id: crypto.randomUUID(), kind: "to_confirm", resolved: false, past: origin?.past || "", questionId: row.questionId, workId: id, label: row.label, gates: row.gates || {}, candidates: [{ value: row.value, documentName: origin?.past || "" }] }))] } : {}), // lectures incertaines d'un ancien CCTP
             }));
+            setDocumentDirty(true);
+          }}
+          onWorkTexts={(workId, change) => {
+            setQState((current) => ({ ...current, workTexts: { ...(current.workTexts || {}), [workId]: change(current.workTexts?.[workId] || {}) } }));
             setDocumentDirty(true);
           }}
           onOrigin={(workId, patch) => {
@@ -1841,13 +1847,15 @@ export function AssistantPage({
             setQState((current) => {
               const source = current.works.find((work) => work.id === workId);
               if (!source) return current;
+              const id = crypto.randomUUID();
               return {
                 ...current,
+                ...(current.workTexts?.[workId] ? { workTexts: { ...current.workTexts, [id]: current.workTexts[workId] } } : {}),
                 works: [
                   ...current.works,
                   {
                     ...source,
-                    id: crypto.randomUUID(),
+                    id,
                     label: `${source.answers["Q-W01"] || source.label} (copie)`,
                     answers: { ...source.answers, "Q-W01": `${source.answers["Q-W01"] || source.label} (copie)` },
                   },

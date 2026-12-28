@@ -7,6 +7,9 @@ import "../work-fidelity.css";
 const STATUS = { TAKEN: ["Reprise dans le CCTP", "is-ok"], TO_ADD: ["À intégrer", "is-warn"], HISTORICAL: ["Référence historique", ""] };
 export const joinPrescription = (value, line) => [...String(value || "").split("\n").map((one) => one.trim()).filter(Boolean), line.trim()].join("\n");
 
+/** Lignes de l'aperçu écrites par ce bloc. */
+export const blockLines = (data, block) => (data.lines || []).filter((line) => line.blockId === block).map((line) => line.text);
+
 /** Aperçu calculé par le vrai moteur. Relancé quand `signature` change ; l'ancien aperçu reste affiché pendant le calcul. */
 export function useWorkPreview(load, signature, active) {
   const [state, setState] = useState({ data: null, error: "", busy: false }), [turn, setTurn] = useState(0), latest = useRef(load), seen = useRef("");
@@ -28,21 +31,22 @@ export function WorkTabs({ tab, onTab, tabs, label }) {
 const Waiting = ({ state }) => (state.error ? <p className="lib-error" role="alert">{state.error} <button type="button" onClick={state.refresh}>Réessayer</button></p> : !state.data ? <p>Rédaction de l’aperçu…</p> : null);
 
 /** Aperçu de l'article, seul ou à côté de l'ancien texte. Le crayon ouvre la fenêtre habituelle du bloc. */
-export function WorkWriting({ state, questions, original, onSource }) {
+export function WorkWriting({ state, questions, original, onSource, texts = {}, targets, onReset, projectId }) {
   const { data, busy, refresh } = state, [compare, setCompare] = useState(false), [block, setBlock] = useState("");
   const rows = data?.coverage?.lines || [], left = rows.filter((row) => row.status === "TO_ADD").length, missing = (data?.missing || []).map((id) => questions.get(id)?.label).filter(Boolean);
   if (!data) return <Waiting state={state} />;
   return <div className="wf" data-work-writing aria-busy={busy}>
     <Waiting state={state} />
-    <div className="wf-bar">{original && data.text && <div className="lib-pair" role="group" aria-label="Affichage"><button type="button" aria-pressed={!compare} onClick={() => setCompare(false)}>CCTP généré</button><button type="button" aria-pressed={compare} data-work-compare onClick={() => setCompare(true)}>Comparer avec l’ancien texte</button></div>}<small aria-live="polite">{busy ? "Mise à jour de l’aperçu…" : "Aperçu à jour."}</small></div>
+    <div className="wf-bar">{original && data.text && <div className="lib-pair" role="group" aria-label="Affichage"><button type="button" aria-pressed={!compare} onClick={() => setCompare(false)}>CCTP généré</button><button type="button" aria-pressed={compare} data-work-compare onClick={() => setCompare(true)}>Comparer avec l’ancien texte</button></div>}{data.text && <span className="lib-status" data-work-wording>{Object.keys(texts).length ? "Rédaction adaptée à cet ouvrage" : data.customized ? "Rédaction de votre agence" : "Rédaction standard Calepin"}</span>}<small aria-live="polite">{busy ? "Mise à jour de l’aperçu…" : "Aperçu à jour."}</small></div>
     {missing.length > 0 && <details className="lib-later" data-work-missing><summary>{missing.length} {missing.length > 1 ? "informations manquent" : "information manque"} pour un article complet</summary><p>{missing.join(", ")}</p><p className="lib-hint">Calepin les demandera dans chaque projet si vous ne les renseignez pas ici.</p></details>}
     {compare && data.coverage?.lost.length > 0 && <p className="wf-lost" data-work-lost><b>Valeurs de l’ancien texte absentes du nouveau :</b> {data.coverage.lost.join(", ")}</p>}
     <div className={compare ? "wf-sides" : ""}>
       {compare && <section data-work-original><h4>Rédaction d’origine</h4>{rows.length ? rows.map((row, index) => <p key={index} className={row.status === "TO_ADD" ? "is-left" : ""}>{row.text}{row.status === "TO_ADD" && <em>Pas dans le nouveau texte</em>}</p>) : <p className="lib-text">{original}</p>}{onSource && <button type="button" onClick={onSource}>Voir dans le document</button>}</section>}
       <section>{compare && <h4>Rédaction Calepin</h4>}<div data-sheet-preview className="wf-article">{data.text ? data.lines.map((line, index) => <div key={index} className={`${line.bullet ? "is-bullet" : ""}${line.blockId ? " is-block" : ""}`}><p>{line.text}</p>{line.blockId && <button type="button" className="lib-icon" data-work-block={line.blockId} aria-label={`Personnaliser : ${line.text.slice(0, 60)}`} title="Personnaliser ce texte" onClick={() => setBlock(line.blockId)}><Pencil size={14} /></button>}</div>) : <p>{data.reason}</p>}</div></section>
     </div>
-    {data.text && <p className="lib-hint">Le crayon modifie le texte pour tous les ouvrages de votre agence. Les lignes sans crayon viennent de vos réponses ou du texte standard de Calepin.{left > 0 && ` ${left} ${left > 1 ? "phrases" : "phrase"} de l’ancien texte ${left > 1 ? "restent" : "reste"} à examiner dans « Prescriptions ».`}</p>}
-    {block && <WritingBlockDrawer blockId={block} onClose={() => { setBlock(""); refresh(); }} />}
+    {Object.keys(texts).length > 0 && <details className="lib-later" data-work-own-texts><summary>{Object.keys(texts).length} {Object.keys(texts).length > 1 ? "textes propres" : "texte propre"} à cet ouvrage</summary><ul className="lib-list">{Object.entries(texts).map(([id, own]) => <li key={id}><div><p>{own.mode === "DISABLE" ? "Texte retiré du CCTP" : String(own.text).replace(/<[^>]+>/g, " ").trim()}</p></div><button type="button" data-work-own-edit onClick={() => setBlock(id)}>Modifier</button>{onReset && <button type="button" data-work-own-reset onClick={() => onReset(id)}>Rétablir</button>}</li>)}</ul></details>}
+    {data.text && <p className="lib-hint">{targets ? "Le crayon ouvre le texte. Vous choisissez ensuite s’il change pour cet ouvrage seulement ou pour tous." : "Le crayon modifie le texte pour tous les ouvrages de votre agence."} Les lignes sans crayon viennent de vos réponses ou du texte standard de Calepin.{left > 0 && ` ${left} ${left > 1 ? "phrases" : "phrase"} de l’ancien texte ${left > 1 ? "restent" : "reste"} à examiner dans « Prescriptions ».`}</p>}
+    {block && <WritingBlockDrawer blockId={block} projectId={projectId} targets={targets?.(block)} onClose={() => { setBlock(""); refresh(); }} />}
   </div>;
 }
 

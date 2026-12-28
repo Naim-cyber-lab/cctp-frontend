@@ -3,7 +3,8 @@ import { ChevronLeft, ChevronRight, Eye, FolderOpen, Plus, Search, Star, Upload,
 import { getPastWorks, importWorkTemplates } from "../api/client";
 import { droppedFiles, useReferenceImport } from "../hooks/useReferenceImport";
 import { ImportProgress } from "./ImportProgress";
-import { joinLines } from "../utils/insertPastWork";
+import { openLibraryAt } from "./InlinePersonalization";
+import { VersionFacts, VersionSources, WorkPeek } from "./WorkPeek";
 import "../past-works.css";
 
 const fold = (value) => String(value || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
@@ -14,7 +15,6 @@ const telling = (version) => version.answers.filter((row) => !LONG.has(row.quest
 const LONG = new Set(["Q-PERF01", "Q-W05", "Q-W06", "Q-CPL01"]);
 const FAVORITES = "calepin.ouvrages.favoris";
 const readFavorites = () => { try { return JSON.parse(localStorage.getItem(FAVORITES) || "[]"); } catch { return []; } };
-const proofText = (proof) => [proof?.excerpt && `« ${proof.excerpt.length > 150 ? `${proof.excerpt.slice(0, 150)}…` : proof.excerpt} »`, proof?.page && `page ${proof.page}`].filter(Boolean).join(", ");
 const sourceOf = (version) => ({ type: version.source.type, id: version.source.id, title: version.source.title, page: version.page, article: version.article, updatedAt: version.source.updatedAt });
 const sizeOf = (work) => work.versions.length > 1 && work.versions.slice(1).every((version) => version.change?.relation === "IDENTICAL");
 
@@ -26,11 +26,12 @@ export function modelEntry(work, version = work.versions[0]) {
 }
 
 /** Ouvrages de l'agence : ses modèles, puis ceux décrits dans les anciens CCTP. `use` : « answers » (questionnaire) ou « text » (page de rédaction). `taken` : noms des ouvrages déjà créés. `onPick` reçoit [{ work, version }]. */
-export function PastWorks({ cctpId, use, onPick, taken = [], families: kinds = [] }) {
+export function PastWorks({ cctpId, use, onPick, taken = [], families: kinds = [], project, questions }) {
   const [data, setData] = useState(null), [error, setError] = useState(""), [again, setAgain] = useState(0);
   const [query, setQuery] = useState(""), [family, setFamily] = useState(""), [open, setOpen] = useState(""), [turns, setTurns] = useState({}), [all, setAll] = useState(false), [busy, setBusy] = useState(false);
   const [chosen, setChosen] = useState([]), [asks, setAsks] = useState([]), [report, setReport] = useState(null), [dragging, setDragging] = useState(false);
   const [sort, setSort] = useState(""), [favorites, setFavorites] = useState(readFavorites), [kindOf, setKindOf] = useState({}), [saved, setSaved] = useState("");
+  const [texts, setTexts] = useState({}), textsOf = (work) => texts[work.key] || versionOf(work).texts || {};   // textes adaptés avant la reprise, pour ce projet
   const star = (key) => { const next = favorites.includes(key) ? favorites.filter((one) => one !== key) : [...favorites, key]; setFavorites(next); try { localStorage.setItem(FAVORITES, JSON.stringify(next)); } catch { /* stockage indisponible */ } };
   const picker = useRef(null), folder = useRef(null), alive = useRef(true), known = useRef(null);
   useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
@@ -54,7 +55,7 @@ export function PastWorks({ cctpId, use, onPick, taken = [], families: kinds = [
   const versionOf = (work) => work.versions[(turns[work.key] || 0) % work.versions.length];
   const pick = async (picked) => {
     setBusy(true); setError("");
-    try { await onPick(picked.map((work) => ({ work: { ...work, family: work.family || kindOf[work.key] }, version: versionOf(work) }))); } catch (reason) { if (alive.current) setError(reason.message || "L’ouvrage n’a pas pu être repris."); } finally { if (alive.current) setBusy(false); }
+    try { await onPick(picked.map((work) => ({ work: { ...work, family: work.family || kindOf[work.key] }, version: { ...versionOf(work), texts: textsOf(work) } }))); } catch (reason) { if (alive.current) setError(reason.message || "L’ouvrage n’a pas pu être repris."); } finally { if (alive.current) setBusy(false); }
   };
   // enregistrer sans toucher à l'ancien CCTP : identique = une source de plus, différent = variante, impossible à départager = question posée
   const saveModels = async (items) => {
@@ -104,7 +105,7 @@ export function PastWorks({ cctpId, use, onPick, taken = [], families: kinds = [
   const status = <div aria-live="polite" className="pw-status">
     {report && report.done > 0 && <p data-past-works-report>{plural(report.done, "CCTP importé")}, {report.added ? `${plural(report.added, "ouvrage")} ${report.added > 1 ? "ajoutés" : "ajouté"} à la liste` : "aucun nouvel ouvrage reconnu"}.</p>}
     {report?.known > 0 && <p>{plural(report.known, "document")} déjà importé{report.known > 1 ? "s" : ""} : rien n’a été ajouté en double.</p>}
-    {report?.prices.map((row) => <p key={row.key} data-past-works-prices>« {row.name} » : {row.count} prix à vérifier dans la Bibliothèque, Documents historiques. Ils ne sont pas proposés avant.</p>)}
+    {report?.prices.map((row) => <p key={row.key} data-past-works-prices>« {row.name} » : {row.count} prix à vérifier dans la Bibliothèque, DPGF, Prix et références. Ils ne sont pas proposés avant.</p>)}
     {saved && <p data-past-works-saved>{saved}.</p>}
     {rows.length > 0 && (importing || report?.failed.length > 0 || rows.some((row) => row.status === "failed")) && <ImportProgress rows={rows} busy={importing} onRetry={retry} />}
     {asks.map((ask) => <div key={ask.name} className="pw-ask" data-past-work-ask role="group" aria-label={`Départager ${ask.name}`}>
@@ -141,7 +142,7 @@ export function PastWorks({ cctpId, use, onPick, taken = [], families: kinds = [
             <li key={work.key} data-past-work={work.name} className={picked ? "is-picked" : undefined}>
               <div className="pw-head">
                 <label className="pw-check"><input type="checkbox" checked={picked} aria-label={`Choisir ${version.title}`} data-past-work-check onChange={() => setChosen(picked ? chosen.filter((key) => key !== work.key) : [...chosen, work.key])} /></label>
-                <button type="button" className="pw-name" aria-expanded={more} onClick={() => setOpen(more ? "" : work.key)}><b>{version.title}{work.template && <span className="pw-tag" data-past-work-model>Modèle agence</span>}</b><small>{work.familyLabel}{version.answers.length > 0 ? `, ${plural(version.answers.length, "réponse")}` : use === "answers" ? ", réponses à compléter" : ""}{use === "answers" && version.toConfirm.length > 0 && `, ${version.toConfirm.length} à confirmer`}{use === "answers" && version.absent?.length > 0 && `, ${version.absent.length} à compléter`}{names.has(fold(version.title).trim()) && <em data-past-work-taken>Déjà dans ce lot</em>}{work.model && <em data-past-work-known>Déjà dans vos modèles</em>}</small></button>
+                <button type="button" className="pw-name" aria-expanded={more} onClick={() => setOpen(more ? "" : work.key)}><b>{version.title}{work.template && <span className="pw-tag" data-past-work-model>Modèle agence</span>}</b><small>{work.familyLabel}{version.answers.length > 0 ? `, ${plural(version.answers.length, "réponse")}` : use === "answers" ? ", réponses à compléter" : ""}{use === "answers" && version.toConfirm.length > 0 && `, ${version.toConfirm.length} à confirmer`}{use === "answers" && version.absent?.length > 0 && `, ${version.absent.length} à compléter`}{names.has(fold(version.title).trim()) && <em data-past-work-taken>Déjà dans ce lot</em>}{work.model ? <em data-past-work-known>Déjà dans vos modèles</em> : !work.template && <em className="is-check" data-past-work-to-check>À vérifier</em>}{use === "answers" && Object.keys(textsOf(work)).length > 0 && <em data-past-work-adapted>Texte adapté</em>}</small></button>
                 {!work.family && <select aria-label={`Type d’ouvrage de ${version.title}`} value={kindOf[work.key] || ""} onChange={(event) => setKindOf({ ...kindOf, [work.key]: event.target.value })}><option value="">Type d’ouvrage…</option>{kinds.map((kind) => <option key={kind.code} value={kind.code}>{kind.label}</option>)}</select>}
                 <button type="button" className="pw-icon" aria-pressed={favorites.includes(work.key)} aria-label={`Favori : ${version.title}`} title="Favori" data-past-work-star onClick={() => star(work.key)}><Star size={17} /></button>
                 <button type="button" className="pw-icon" aria-expanded={more} aria-label={`Voir le détail de ${version.title}`} title="Voir le détail" data-past-work-eye onClick={() => setOpen(more ? "" : work.key)}><Eye size={17} /></button>
@@ -156,13 +157,12 @@ export function PastWorks({ cctpId, use, onPick, taken = [], families: kinds = [
               {(work.versions.length > 1 || work.variants?.length > 0) && <p className="pw-kin" data-past-work-kin>{work.versions.length > 1 && <span>{sizeOf(work) ? `Décrit à l’identique dans ${work.versions.length} documents` : `Trouvé dans ${work.versions.length} documents`}</span>}{work.variants?.length > 0 && <button type="button" data-past-work-variants onClick={() => setOpen(more ? "" : work.key)}>{plural(work.variants.length, "variante")} {work.system}</button>}</p>}
               {more && <div className="pw-more" data-past-work-detail>
                 {work.variants?.length > 0 && <div className="pw-variants" data-past-work-variant-list><h6>Autres {work.system} de vos documents</h6><ul>{work.variants.map((one) => <li key={one.key}><b>{one.name}</b><small>{one.label ? `Différence : ${one.label}` : one.relation === "UNCERTAIN" ? "Proche, mais une information manque pour dire si c’est le même" : "Réponses différentes"}</small></li>)}</ul></div>}
-                {version.answers.length > 0 && <dl>{version.answers.map((row) => <div key={row.questionId}><dt>{row.label}</dt><dd>{row.text}{proofText(row.proof) && <small data-past-work-proof>{proofText(row.proof)}</small>}</dd></div>)}</dl>}
-                {version.absent?.length > 0 && <p className="pw-absent" data-past-work-absent><b>Non précisé dans ce document :</b> {version.absent.join(", ").toLowerCase()}</p>}
-                {version.toConfirm.length > 0 && <p className="pw-doubt"><b>{use === "answers" ? "À confirmer après la reprise :" : "Lecture incertaine :"}</b> {version.toConfirm.map((row) => `${row.label} : ${row.text}`).join(" ; ")}</p>}
-                {version.origins?.length > 0 && <div className="pw-variants" data-past-work-origins><h6>Documents d’origine</h6><ul>{version.origins.map((one, i) => <li key={i}><b>{one.title}</b>{(one.article || one.page) && <small>{[one.article && `article ${one.article}`, one.page && `page ${one.page}`].filter(Boolean).join(", ")}</small>}</li>)}</ul></div>}
-                {version.original && <details className="pw-original"><summary>Texte d’origine</summary><div className="pw-text">{joinLines(version.original).map((line, i) => <p key={i}>{line}</p>)}</div></details>}
-                {version.sections?.length > 0 ? <div className="pw-sections" data-past-work-sections>{version.sections.map((section) => <div key={section.title}><h6>{section.title}{section.title === "Localisation" && <em>Ancien projet, non reprise</em>}</h6>{section.lines.map((line, i) => <p key={i}>{line.text}{line.conditional && <em>Sous condition</em>}{line.toAdapt && <em>À adapter</em>}</p>)}</div>)}</div> : version.text && !(work.template && use === "answers") && <div className="pw-text">{joinLines(version.text).map((line, i) => <p key={i}>{line}</p>)}</div>}
-                {version.general?.length > 0 && <details className="pw-original" data-past-work-general><summary>Prescriptions générales du document qui visent cet ouvrage ({version.general.length})</summary><p className="pw-absent">Elles ne sont pas reprises avec l’ouvrage : votre lot a ses propres généralités.</p><div className="pw-text">{version.general.map((row, i) => <p key={i}>{row.text}{row.page ? ` (page ${row.page})` : ""}</p>)}</div></details>}
+                {use === "answers" ? <WorkPeek cctpId={cctpId} name={version.title} family={work.family || kindOf[work.key]} answers={Object.fromEntries(version.answers.map((row) => [row.questionId, row.value]))} project={project} questions={questions} original={version.original || version.text}
+                  texts={textsOf(work)} onTexts={(change) => setTexts((now) => ({ ...now, [work.key]: change(now[work.key] || version.texts || {}) }))} pending
+                  model={work.template && data.canSaveTemplates && version.templateId ? { id: version.templateId, name: work.name, texts: version.texts } : null} onModelSaved={reload}
+                  factsPanel={<><VersionFacts version={version} />{!version.answers.length && <p className="pw-absent">Aucune réponse lue : elles seront à renseigner dans le questionnaire.</p>}</>} sourcePanel={<VersionSources work={work} version={version} />} />
+                  : <><VersionFacts version={version} use={use} /><VersionSources work={work} version={version} use={use} /></>}
+                {use === "answers" && <div className="pw-peek-foot">{work.template && <button type="button" className="pw-import" data-past-work-library onClick={() => openLibraryAt(cctpId, { section: "types", focus: version.templateId })}>Consulter dans ma bibliothèque</button>}<button type="button" className="pw-use" data-past-work-use-detail disabled={busy} onClick={() => pick([work])}><Plus size={15} aria-hidden="true" /> Reprendre l’ouvrage</button></div>}
               </div>}
             </li>
           );

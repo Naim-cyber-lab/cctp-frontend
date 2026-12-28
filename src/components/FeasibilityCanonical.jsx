@@ -1,8 +1,9 @@
 import { publishCadrage } from "../utils/cadrageLive";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Download, Eye, Info } from "lucide-react";
-import { apiFetch, downloadCanonicalNotice, openAttachmentProof } from "../api/client";
+import { apiFetch, downloadCanonicalNotice } from "../api/client";
 import { PointsToTreat } from "./FeasibilityPoints";
+import { ProjectAnswerReview } from "./ProjectAnswerReview";
 import { InlinePersonalizationTrigger } from "./InlinePersonalization";
 import { FeasSectionHost, MovedFieldsSlot, SectionPencil, canDropField, dragFieldKey, moveFieldToSection, placeFields, useMovedSlots, useSectionLayouts } from "./FeasibilitySectionDrawer";
 import { AdoptionNotice, CustomQuestions } from "./FeasibilityCustomQuestions";
@@ -110,7 +111,7 @@ export function FeasibilityCanonical({ id, editable, view, goTab, legacy, extraE
   if (error && !data) return <div className="err" role="alert" data-canon-error>{error}</div>;
   if (!data) return <div className="muted" data-canon-loading>Chargement…</div>;
   const { state, issues, enums, labels } = data;
-  const common = { state, update, editable, enums, labels, issues, goTab, id, replace, settle };
+  const common = { state, update, editable, enums, labels, issues, goTab, id, replace, settle, refresh };
   const pr = state.project || {}, dr = pr.cadrage_drivers || {};
   const cadrageSummary = { project: [pr.project_nature && pr.project_nature !== "UNKNOWN" ? (labels?.[pr.project_nature] || pr.project_nature) : "Nature non renseignée", pr.occupied_site === "TRUE" ? "site occupé" : null].filter(Boolean).join(" · "),
     existing: [`Structure ${(KNOWLEDGE_LABEL[dr.structural_knowledge] || "inconnue").toLowerCase()}`, `Amiante ${(ASBESTOS_LABEL[dr.asbestos_status] || "inconnu").toLowerCase()}`].join(" · "),
@@ -166,68 +167,24 @@ function CadrageSection({ id, title, summary, children, projectId, editable, men
   return <details className="canon-collapse" data-cadrage-section={id} onDragOver={onDragOver} onDrop={onDrop} open={open} onToggle={(event) => { setOpen(event.currentTarget.open); try { localStorage.setItem(key, event.currentTarget.open ? "open" : "closed"); } catch { /* stockage indisponible */ } }}>
     <summary data-cadrage-section-title><b>{title}</b> <small className="muted" data-cadrage-section-summary>{summary}</small></summary>{menu}{showPencil && <div style={{ display: "flex", justifyContent: "flex-end" }}><SectionPencil sectionId={id} projectId={projectId} /></div>}{children}<MovedFieldsSlot sectionId={id} />{dropError && <small className="err" role="alert" data-field-drop-error>{dropError}</small>}<CustomQuestions sectionId={id} projectId={projectId} editable={editable} /></details>;
 }
-function ProjectAnswerReview({ id, project, labels }) {
-  const [facts, setFacts] = useState([]);
-  const [filter, setFilter] = useState("Renseignées");
-  const [sourceError, setSourceError] = useState("");
-  useEffect(() => {
-    let active = true;
-    setFacts([]);
-    apiFetch(`/cctps/${id}/facts`).then(result => {
-      if (active) setFacts(result.facts || []);
-    }).catch(() => {});
-    return () => { active = false; };
-  }, [id, project]);
-  const fields = [
-    ["project.location.city", "Commune", project.location?.city, null],
-    ["project.project_nature", "Nature du projet", project.project_nature, '[data-canon-field="project.project_nature"]'],
-    ["project.occupied_site", "Site occupé", project.occupied_site, '[data-canon-field="project.occupied_site"]'],
-    ["project.cadrage_drivers.building_type", "Destination du bâtiment", project.cadrage_drivers?.building_type, '[data-canon-driver="building_type"]'],
-    ["project.programme_summary", "Programme / besoin principal", project.programme_summary, '[data-canon-programme]'],
-  ].map(([path, label, value, selector]) => ({
-    path, label, value, selector, filled: value != null && value !== "" && value !== "UNKNOWN",
-    sources: facts.filter(fact => fact.destination?.fieldId === path && fact.applicationStatus?.status === "APPLIED")
-      .flatMap(fact => fact.sources || []).filter(source => source.document_id),
-  }));
-  const groups = {
-    Renseignées: fields.filter(field => field.filled),
-    Documents: fields.filter(field => field.filled && field.sources.length),
-    "À compléter": fields.filter(field => !field.filled),
-  };
-  // 1066 : récapitulatif replié par défaut, filtres horizontaux, question / réponse / provenance distinctes, « Voir la source » séparé du lien vers le champ
-  const goTo = (field) => {
-    if (!field.selector) { window.dispatchEvent(new CustomEvent("calepin:open-general-info")); return; }
-    const node = document.querySelector(field.selector); if (!node) return;
-    node.scrollIntoView({ block: "center", behavior: "smooth" });
-    const box = node.closest("label, .canon-field, [data-canon-field]") || node; box.classList.add("far-hit"); setTimeout(() => box.classList.remove("far-hit"), 2200);
-    (node.matches("input, textarea, select, button") ? node : node.querySelector("input, textarea, select, button"))?.focus({ preventScroll: true });
-  };
-  const done = groups.Renseignées.length, total = fields.length;
-  return <details className="far" data-feas-main-answer-review>
-    <summary><span className="far-title">Réponses du projet et du programme</span><span className="far-progress" data-far-progress aria-label={`${done} réponses renseignées sur ${total}`}><span className="far-track"><i style={{ width: `${total ? Math.round((done / total) * 100) : 0}%` }} /></span>{done}/{total}</span></summary>
-    <div className="far-filters" role="group" aria-label="Filtrer les réponses">{Object.entries(groups).map(([label, rows]) => <button key={label} type="button" className={`far-filter${filter === label ? " is-active" : ""}`}
-      aria-pressed={filter === label} data-far-filter={label} onClick={() => setFilter(label)}>{label === "Documents" ? "Issues de documents" : label}<span>{rows.length}</span></button>)}</div>
-    {!groups[filter].length ? <p className="muted far-empty">Aucune réponse dans ce filtre.</p> : <ul className="far-list">{groups[filter].map(field => <li key={field.path} className="far-row" data-far-row={field.path}>
-      <button type="button" className="far-go" data-far-go onClick={() => goTo(field)} title="Aller au champ pour le modifier">
-        <span className="far-q">{field.label}</span>
-        <span className={`far-a${field.filled ? "" : " is-empty"}`}>{field.filled ? (labels[field.value] || BUILDING_LABEL[field.value] || field.value) : "À compléter"}</span></button>
-      {field.sources.length > 0 && <span className="far-prov"><em className="far-badge">Issu d’un document</em>{field.sources.slice(0, 1).map((source, index) => <button key={index} type="button" className="far-source" data-feas-source onClick={() => {
-        setSourceError(""); openAttachmentProof(id, source.document_id, source.page).catch(error => setSourceError(error.message));
-      }}>Voir la source{source.page ? ` · p. ${source.page}` : ""}</button>)}</span>}
-    </li>)}</ul>}
-    {sourceError && <p role="alert">{sourceError}</p>}
-  </details>;
-}
-
-function CanonProject({ state, update, editable, enums, labels, id }) {
+function CanonProject({ state, update, editable, enums, labels, id, settle, refresh }) {
   const p = state.project, ov = useFeasOverrides(id), sl = useSectionLayouts(id), moves = movesOf(ov), dnd = editable ? { enabled: true, projectId: id, overrides: ov, getScope: getSectionScope, reloadOverrides } : null; useMovedSlots();
+  const building = p.cadrage_drivers?.building_type || "UNKNOWN", natures = visibleCodes(ov, "project_nature", enums.projectNature, p.project_nature).map((v) => [v, v === "UNKNOWN" ? NOT_KNOWN : answerText(ov, "project_nature", v, labels[v])]), own = (key) => !(sl?.layouts?.project?.hidden || []).includes(key) && (!moves[key] || moves[key] === "project");
+  const answers = [   // FEAS-UX : questions de cette section, réponse actuelle et champ de saisie
+    { path: "project.location.city", label: "Commune", value: p.location?.city, input: (value, onChange, attrs) => <input value={value || ""} onChange={(e) => onChange(e.target.value)} {...attrs} />, write: (s, v) => { (s.project.location ||= {}).city = v || null; } },
+    { path: "project.project_nature", key: "project_nature", label: fieldLabel(ov, "project_nature", "Nature du projet"), value: p.project_nature, text: natures.find(([code]) => code === p.project_nature)?.[1], selector: '[data-canon-field="project.project_nature"]', input: (value, onChange, attrs) => <AnswerChoice ov={ov} fieldKey="project_nature" value={value || "UNKNOWN"} options={natures} attrs={attrs} onChange={onChange} />, write: (s, v) => { s.project.project_nature = v; } },
+    { path: "project.occupied_site", key: "occupied_site", label: fieldLabel(ov, "occupied_site", "Site occupé"), value: p.occupied_site, text: answerText(ov, "occupied_site", p.occupied_site, { TRUE: "Oui", FALSE: "Non" }[p.occupied_site]), selector: '[data-canon-field="project.occupied_site"]', input: (value, onChange, attrs) => <TriState overrides={ov} fieldKey="occupied_site" value={value} onChange={onChange} {...attrs} />, write: (s, v) => { s.project.occupied_site = v; } },
+    { path: "project.cadrage_drivers.building_type", key: "building_type", label: fieldLabel(ov, "building_type", "Destination du bâtiment"), value: building, text: BUILDING_LABEL[building], selector: '[data-canon-driver="building_type"]', input: (value, onChange, attrs) => <select value={value || "UNKNOWN"} onChange={(e) => onChange(e.target.value)} {...attrs}>{Object.entries(BUILDING_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select>, write: (s, v) => { (s.project.cadrage_drivers ||= newDrivers()).building_type = v; } },
+    { path: "project.target_date", key: "target_date", optional: true, label: fieldLabel(ov, "target_date", "Échéance souhaitée de livraison"), value: p.target_date, text: p.target_date && new Date(`${p.target_date}T12:00`).toLocaleDateString("fr-FR"), selector: '[data-canon-field="project.target_date"]', input: (value, onChange, attrs) => <input type="date" value={value || ""} onChange={(e) => onChange(e.target.value)} {...attrs} />, write: (s, v) => { s.project.target_date = v || null; } },
+    { path: "project.programme_summary", key: "programme_summary", label: fieldLabel(ov, "programme_summary", "Programme / besoin principal"), value: p.programme_summary, selector: "[data-canon-programme]", input: (value, onChange, attrs) => <textarea rows={3} value={value || ""} onChange={(e) => onChange(e.target.value)} {...attrs} />, write: (s, v) => { s.project.programme_summary = v || null; } },
+  ].filter((field) => !field.key || own(field.key)).map((field) => ({ ...field, save: (value) => update((s) => field.write(s, value)) }));
   return <section className="canon-card" data-canon-project><h3>Projet et programme</h3>
-    <ProjectAnswerReview id={id} project={p} labels={labels} />
+    <ProjectAnswerReview projectId={id} fields={answers} editable={editable} settle={settle} refresh={refresh} />
     {placeFields(sl, "project", [
       ["project_nature", <label>{fieldLabel(ov, "project_nature", "Nature du projet")}<FeasFieldPencil fieldKey="project_nature" code={p.project_nature} label={fieldLabel(ov, "project_nature", "Nature du projet")} options={enums.projectNature.map((v) => ({ code: v, label: v === "UNKNOWN" ? NOT_KNOWN : labels[v] }))} projectId={id} /><AnswerChoice ov={ov} fieldKey="project_nature" value={p.project_nature} disabled={!editable} attrs={{ "data-canon-field": "project.project_nature" }} onChange={(v) => update((s) => { s.project.project_nature = v; })} options={visibleCodes(ov, "project_nature", enums.projectNature, p.project_nature).map((v) => [v, v === "UNKNOWN" ? NOT_KNOWN : answerText(ov, "project_nature", v, labels[v])])} /></label>],
       ["occupied_site", <label>{fieldLabel(ov, "occupied_site", "Site occupé")}<FeasFieldPencil fieldKey="occupied_site" code={p.occupied_site} label={fieldLabel(ov, "occupied_site", "Site occupé")} options={[{ code: "TRUE", label: "Oui" }, { code: "FALSE", label: "Non" }, { code: "UNKNOWN", label: NOT_KNOWN }]} projectId={id} /><TriState overrides={ov} fieldKey="occupied_site" value={p.occupied_site} disabled={!editable} label={fieldLabel(ov, "occupied_site", "Site occupé")} data-canon-field="project.occupied_site" onChange={(v) => update((s) => { s.project.occupied_site = v; })} /></label>],
       ["building_type", <label><FieldTitle ov={ov} fieldKey="building_type" standard="Destination du bâtiment" id={id} /><select data-canon-driver="building_type" disabled={!editable} value={p.cadrage_drivers?.building_type || "UNKNOWN"} onChange={(e) => update((s) => { (s.project.cadrage_drivers ||= newDrivers()).building_type = e.target.value; })}>{Object.entries(BUILDING_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></label>],
-      ["target_date", <label><FieldTitle ov={ov} fieldKey="target_date" standard="Échéance souhaitée de livraison" id={id} type="date" /> (facultative)<input type="date" disabled={!editable} value={p.target_date || ""} onChange={(e) => update((s) => { s.project.target_date = e.target.value || null; })} /></label>],
+      ["target_date", <label><FieldTitle ov={ov} fieldKey="target_date" standard="Échéance souhaitée de livraison" id={id} type="date" /> (facultative)<input type="date" data-canon-field="project.target_date" disabled={!editable} value={p.target_date || ""} onChange={(e) => update((s) => { s.project.target_date = e.target.value || null; })} /></label>],
       ["programme_summary", <label><FieldTitle ov={ov} fieldKey="programme_summary" standard="Programme / besoin principal" id={id} /><textarea data-canon-programme rows={3} disabled={!editable} value={p.programme_summary || ""} onChange={(e) => update((s) => { s.project.programme_summary = e.target.value || null; })} /></label>],
     ], moves, dnd)}
   </section>;

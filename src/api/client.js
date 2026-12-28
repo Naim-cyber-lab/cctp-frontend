@@ -467,3 +467,7 @@ export const referenceFileUrl = (id) => `${API_URL}/account/reference-cctps/${id
 export const referencePageUrl = (id, page) => `${API_URL}/account/reference-cctps/${id}/pages/${page}`;
 export const previewWorkTemplate = (id) => apiFetch(`/workspaces/work-templates/${id}/preview`, { method: 'POST', body: '{}' });
 export const getAgencyWritings = (blockId, q = '') => apiFetch(`/writing-blocks/${encodeURIComponent(blockId)}/historical?q=${encodeURIComponent(q)}`);
+export const checkWorkText = (blockId, body) => apiFetch(`/writing-blocks/${encodeURIComponent(blockId)}/check`, { method: 'POST', body: JSON.stringify(body) });
+export const setWorkTemplateText = (id, blockId, body) => apiFetch(`/workspaces/work-templates/${id}/texts/${encodeURIComponent(blockId)}`, { method: 'PUT', body: JSON.stringify(body) });
+export const previewPastWork = (cctpId, body) => apiFetch(`/cctps/${cctpId}/past-works/preview`, { method: 'POST', body: JSON.stringify(body) });
+export const getWaitingPriceFiles = () => apiFetch('/price-references/import/waiting-files');

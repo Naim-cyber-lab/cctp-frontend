@@ -24,10 +24,17 @@ const answered = (answers, labels) =>
     .filter(([, value]) => value !== "" && value != null)
     .map(([id, value]) => `${id} — ${labels[id] || id} : ${(Array.isArray(value) ? value.join(" ; ") : String(value)).replace(/\s*\n+\s*/g, " ; ")}`);
 
+/** LIB-UX-14 : textes propres à un ouvrage, pour les ouvrages encore présents. */
+export const workTextsLine = (qState) => {
+  const own = Object.fromEntries((qState.works || []).map((work) => [work.id, qState.workTexts?.[work.id]]).filter(([, texts]) => texts && Object.keys(texts).length));
+  return Object.keys(own).length ? [`###WORK_BLOCKS ${JSON.stringify(own)}`] : [];
+};
+
 /** Source texte envoyée au moteur de rédaction à partir des réponses du questionnaire (même format que « Générer »). */
 export function buildQuestionnaireSource(qState, mode, labels, ruleOverrides = {}, questions = []) {
   return [
     `###MODE ${mode}`,
+    ...workTextsLine(qState),
     ...(Object.keys(ruleOverrides).length ? [`###RULES ${JSON.stringify(ruleOverrides)}`] : []),
     ...answered(qState.project, labels),
     ...generatedPrescriptions(qState.project, questions),
