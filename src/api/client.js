@@ -461,5 +461,9 @@ export async function getCountryContext(){return apiFetch('/organization/country
 // Bibliothèque agence : documents historiques, fiche d'ouvrage, rédactions de l'agence
 export const getAgencyHistory = () => apiFetch('/workspaces/history');
 export const ignoreHistoryWork = (key, documents, ignored = true) => apiFetch('/workspaces/history/ignore', { method: 'POST', body: JSON.stringify({ key, documents, ignored }) });
+export const previewDraftWork = (body) => apiFetch('/workspaces/work-templates/preview', { method: 'POST', body: JSON.stringify(body) });
+export const locateInReference = (id, body) => apiFetch(`/account/reference-cctps/${id}/locate`, { method: 'POST', body: JSON.stringify(body) });
+export const referenceFileUrl = (id) => `${API_URL}/account/reference-cctps/${id}/file`;
+export const referencePageUrl = (id, page) => `${API_URL}/account/reference-cctps/${id}/pages/${page}`;
 export const previewWorkTemplate = (id) => apiFetch(`/workspaces/work-templates/${id}/preview`, { method: 'POST', body: '{}' });
 export const getAgencyWritings = (blockId, q = '') => apiFetch(`/writing-blocks/${encodeURIComponent(blockId)}/historical?q=${encodeURIComponent(q)}`);

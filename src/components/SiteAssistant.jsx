@@ -226,13 +226,13 @@ export function SiteAssistant({ project, view, chapterId = null, onNavigate, onR
       }
       const data = await apiFetch("/assistant/site/execute", { method: "POST", body: JSON.stringify({ token }) });
       setMessages((items) => items.map((item, index) => index === messageIndex ? { ...item, confirmations: item.confirmations.map((entry, i) => i === actionIndex ? { ...entry, done: true } : entry) } : item));
+      await Promise.race([Promise.resolve(onRefresh?.()).catch(() => {}), new Promise((resolve) => setTimeout(resolve, 5000))]);   // le projet est à jour AVANT « C’est fait » : la demande suivante n’est jamais ignorée
       const addedLot = action?.name === "add_lot" ? String(action.arguments?.lot_id || "") : "";
       const lotTitle = (action?.label || "").match(/« (.+?) »/)?.[1];
       if (addedLot) setLastLot(addedLot);
       setMessages((items) => [...items, addedLot
         ? { role: "assistant", content: `C’est fait. Le lot « ${lotTitle || addedLot} » a été ajouté au CCTP (vide, à rédiger). Dites « ouvre ce lot » pour y entrer.`, actions: [{ name: "open_lot", arguments: { project_id: action.arguments.project_id, lot_id: addedLot } }] }
         : { role: "assistant", content: `C’est fait. ${data?.result?.name ? `« ${data.result.name} » est à jour.` : "L’action a été appliquée."}`, undoToken: data?.undoToken || null }]);
-      await onRefresh?.();
     } catch (reason) { setError(reason?.message || "Cette action n’a pas pu être appliquée."); }
     finally { setBusy(false); }
   };
