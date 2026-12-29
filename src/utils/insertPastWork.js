@@ -11,7 +11,7 @@ export const joinLines = (text) => String(text || "").split(/\n+/).map((line) =>
 }, []);
 
 /** `html` : lot d'origine mis en forme, s'il est connu ; sinon le texte lu suffit. `range` : dernier endroit où l'utilisateur a cliqué. `after` : dernier élément de l'ouvrage inséré juste avant. Renvoie { nodes, shifted }. */
-export function insertPastWork(page, version, { html = "", identity, chapterNumber = 1, range = null, after = null }) {
+export function insertPastWork(page, version, { html = "", identity, chapterNumber = 1, range = null, after = null, uid = "" }) {
   const local = readBlocks(page), key = titleKey(version.title), source = html ? sourceBlocks(html) : [];
   const at = source.findIndex((block, i) => block.level && titleKey(block.text) === key && articleEnd(source, i) > i + 1);
   const body = at >= 0 ? source.slice(at + 1, articleEnd(source, at)) : sourceBlocks(textToBlocksHtml(joinLines(version.text).join("\n")));
@@ -21,6 +21,7 @@ export function insertPastWork(page, version, { html = "", identity, chapterNumb
   title.append(strong);
   const nodes = [title, ...body.map((block) => document.importNode(block.element, true))];
   nodes.forEach((node) => node.setAttribute("data-reuse-from", `Repris de « ${version.source.title} » le ${new Date().toLocaleDateString("fr-FR")}`));
+  if (uid) nodes.forEach((node) => node.setAttribute("data-past-work", uid));   // garde le lien avec l'ouvrage d'origine
   // après l'article où se trouve le curseur, jamais au milieu ; sinon à la fin du lot
   const here = range && page.contains(range.startContainer) ? local.findIndex((block) => block.element === range.startContainer || block.element.contains(range.startContainer)) : -1;
   let end = here;

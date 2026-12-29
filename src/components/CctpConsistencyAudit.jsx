@@ -31,7 +31,7 @@ function Row({ issue, onOpen, onAction }) {
 }
 
 /** Contrôle qualité du DCE : fermé par défaut avec ses compteurs, une ligne par anomalie, et la correction sur place. */
-export function CctpConsistencyAudit({ project, lotTitles = {}, onOpenLot, onOpenDocuments, onProjectChanged }) {
+export function CctpConsistencyAudit({ project, lotTitles = {}, onOpenLot, onOpenDocuments, onProjectChanged, compact = false, beforeFix }) {
   const [audit, setAudit] = useState(EMPTY), [open, setOpen] = useState(false), [auditing, setAuditing] = useState(false), [message, setMessage] = useState("");
   const [filters, setFilters] = useState({ lot: "", work: "", type: "", level: "" }), [fixing, setFixing] = useState(null), [history, setHistory] = useState(null);
   const lots = Array.isArray(project.selected) ? project.selected.length : 0;
@@ -48,18 +48,20 @@ export function CctpConsistencyAudit({ project, lotTitles = {}, onOpenLot, onOpe
   const tone = !lots ? "partial" : errors ? "critical" : toCheck ? "warning" : partial || infos ? "partial" : "clean";
   const title = !lots ? "Aucun lot sélectionné" : errors ? many(errors, "erreur à corriger", "erreurs à corriger") : toCheck ? many(toCheck, "point à vérifier", "points à vérifier") : infos ? "Aucune erreur détectée" : "Aucun problème détecté";
   const Icon = tone === "critical" ? CircleAlert : tone === "warning" ? TriangleAlert : tone === "clean" ? CircleCheck : Info;
+  // depuis la rédaction, le texte en cours est enregistré avant toute correction faite par le serveur
+  const openFix = async (issue, start) => { if (beforeFix && (await beforeFix()) === false) return; setFixing({ issue, start }); };
   const act = (issue, action) => {
     const row = issue.evidence?.[0] || {};
     if (action === "documents") onOpenDocuments?.();
     else if (action === "lot") onOpenLot?.(row.lotId);
     else if (action === "framing") openDeliverable("field", { fieldKey: { site_occupation: "occupied_site", operation_nature: "project_nature" }[issue.checkType] })?.go();
     else if (action === "text") { const passage = (issue.evidence || []).find((one) => one.origin === "TEXT") || row, link = openDeliverable("cctp", { lotId: passage.lotId, text: String(passage.excerpt || "").replace(/^…|…$/g, "").trim() }); if (link) link.go(); else onOpenLot?.(passage.lotId); }
-    else setFixing({ issue, start: action });
+    else openFix(issue, action);
   };
   const decide = async (issue, action, note = "") => { await decideCctpConsistencyIssue(project.id, issue.id, action, note); await refresh(); };
   const loadHistory = (event) => { if (event.currentTarget.open) getConsistencyHistory(project.id).then((found) => setHistory(found.events), () => setHistory([])); };
 
-  return <section className={`dq-card dq-${tone}`} data-cctp-consistency-audit>
+  return <section className={`dq-card dq-${tone} ${compact ? "dq-compact" : ""}`} data-cctp-consistency-audit>
     <header className="dq-head">
       <span className="dq-icon" aria-hidden="true"><Icon size={20} /></span>
       <div className="dq-title"><small>Contrôle qualité du DCE</small><h3 data-quality-status={tone}>{title}</h3></div>
@@ -79,7 +81,7 @@ export function CctpConsistencyAudit({ project, lotTitles = {}, onOpenLot, onOpe
       {LEVELS.map(([level, label]) => { const rows = shown.filter((issue) => issue.severity === level), groups = [...new Set(rows.map(lotOf))];
         return rows.length > 0 && <details key={level} className={`dq-group sev-${level.toLowerCase()}`} data-quality-group={level} open={level !== "LOW" || (!errors && !toCheck)}>
           <summary>{label} <i>{rows.length}</i></summary>
-          {groups.map((lot) => <div key={lot} className="dq-lot-group"><h4>{lotName(lot, rows.find((issue) => lotOf(issue) === lot).evidence?.[0]?.lotTitle)}</h4>{rows.filter((issue) => lotOf(issue) === lot).map((issue) => <Row key={issue.id} issue={issue} onAction={(action) => act(issue, action)} onOpen={() => setFixing({ issue, start: "sources" })} />)}</div>)}
+          {groups.map((lot) => <div key={lot} className="dq-lot-group"><h4>{lotName(lot, rows.find((issue) => lotOf(issue) === lot).evidence?.[0]?.lotTitle)}</h4>{rows.filter((issue) => lotOf(issue) === lot).map((issue) => <Row key={issue.id} issue={issue} onAction={(action) => act(issue, action)} onOpen={() => openFix(issue, "sources")} />)}</div>)}
         </details>; })}
       {issues.length > 0 && shown.length === 0 && <p className="dq-note">Aucune anomalie ne correspond à ces filtres.</p>}
       {justified.length > 0 && <details className="dq-group" data-quality-group="JUSTIFIED"><summary>Écarts justifiés <i>{justified.length}</i></summary>{justified.map((issue) => <article key={issue.id} className="dq-row"><div className="dq-row-text"><h5>{issue.title}</h5><p>{issue.resolutionNote || "Sans explication"}</p></div><div className="dq-row-actions"><button type="button" className="dq-link" data-quality-reopen onClick={() => decide(issue, "reopen").catch((reason) => setMessage(reason.message))}>Rouvrir</button></div></article>)}</details>}

@@ -102,3 +102,4 @@
   .dq-lot { flex-wrap: wrap; }
   .dq-lot .dq-btn { width: 100%; justify-content: center; }
 }
+.dq-card.dq-compact:not(:has(.dq-toggle[aria-expanded=true])){padding:8px 14px}.dq-card.dq-compact{width:auto}

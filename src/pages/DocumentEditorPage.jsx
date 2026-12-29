@@ -4,7 +4,6 @@ import {
   AlignJustify,
   AlignLeft,
   AlignRight,
-  ArrowLeft,
   Bold,
   Check,
   ChevronDown,
@@ -56,6 +55,7 @@ import {
   normalizeCoverElements,
 } from "../utils/coverElements";
 import { useLiveDocumentCollaboration } from "../hooks/useLiveDocumentCollaboration";
+import { ArticleTools, CctpViews, showArticle } from "../components/CctpViews";
 import { DocumentComments } from "../components/DocumentComments";
 import { SuggestionMode } from "../components/SuggestionMode";
 import { officialText } from "../utils/suggestions";
@@ -248,7 +248,7 @@ const goToTocTarget = (event, id, number = "", title = "") => {
   setTimeout(() => target.classList.remove("toc-target-flash"), 1600);
 };
 
-export function DocumentEditorPage({ project, onBack, onSave, onUnavailable, onEditAnswer, onCompare, returnTo = null, focusCommentId = null, readOnly = false }) {
+export function DocumentEditorPage({ project, onSave, onUnavailable, onEditAnswer, onCompare, onView, onEditWork, target = null, returnTo = null, focusCommentId = null, readOnly = false }) {
   const { chapters } = useCatalog();
   const { user } = useAuth();
   const spellRootRef = useRef(null);
@@ -268,6 +268,25 @@ export function DocumentEditorPage({ project, onBack, onSave, onUnavailable, onE
       await onCompare(chapterId, offset);
     } catch { setComparing(""); }
   };
+  // Changer de vue : mes dernières frappes partent d'abord
+  const leaveTo = async (go) => {
+    if (!readOnly) {
+      await new Promise((resolve) => setTimeout(resolve, 250));
+      for (let i = 0; i < 30 && syncRef.current.syncState === "saving"; i += 1) await new Promise((resolve) => setTimeout(resolve, 100));
+      if (syncRef.current.syncState !== "saved" && !saved) { try { await save(); } catch { return; } }
+    }
+    go();
+  };
+  const worksOf = (id) => project.sections[id]?.questionnaire?.state?.works || [];
+  const lotOfBody = (node) => node?.dataset?.aiChapterId || "";
+  // Arrivée depuis un lot : même lot, même article
+  useEffect(() => {
+    if (!target?.chapterId || returnTo) return undefined;
+    if (target.title || target.workId) return showArticle(() => refs.current[`body-${target.chapterId}`], worksOf(target.chapterId), target);
+    const timers = [0, 200, 700].map((delay) => setTimeout(() => document.getElementById(`chapter-${target.chapterId}`)?.scrollIntoView({ block: "start", behavior: "instant" }), delay)), stop = () => timers.forEach(clearTimeout);
+    window.addEventListener("wheel", stop, { once: true, passive: true }); window.addEventListener("pointerdown", stop, { once: true });
+    return () => { stop(); window.removeEventListener("wheel", stop); window.removeEventListener("pointerdown", stop); };
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
   // Retour de la comparaison : le lot reprend sa place à l'écran ; répété le temps que les images et la page de garde prennent leur hauteur.
   useEffect(() => {
     if (!returnTo) return undefined;
@@ -1512,6 +1531,7 @@ export function DocumentEditorPage({ project, onBack, onSave, onUnavailable, onE
       data-collaboration={liveCollaboration.connected ? "connected" : "reconnecting"}
       onBeforeInput={(event) => { if (readOnly && !event.target.closest?.("textarea, input, [data-cctp-chat], .comments-panel")) event.preventDefault(); }}
     >
+      {onEditWork && !readOnly && <ArticleTools getRoot={(node) => node?.closest?.(".rich-chapter-body") || null} works={(root) => worksOf(lotOfBody(root))} actions={(row, root) => { const id = lotOfBody(root); return [...(row.workId ? [{ id: "work", label: "Modifier l’ouvrage", run: () => leaveTo(() => onEditWork(id, { workId: row.workId, title: row.title, sheet: "facts" })) }] : []), { id: "lot", label: "Modifier dans le lot", run: () => leaveTo(() => onEditWork(id, { workId: row.workId, title: row.title })) }]; }} />}
       <FindReplace rootRef={spellRootRef} readOnly={readOnly} onChanged={dirty} />
       <EditorContextMenu rootRef={spellRootRef} readOnly={readOnly} />
       <SuggestionMode rootRef={spellRootRef} readOnly={project.accessRole === "read"} currentEmail={user?.email || ""} mode={editMode} onModeChange={setEditMode} />
@@ -1646,9 +1666,7 @@ export function DocumentEditorPage({ project, onBack, onSave, onUnavailable, onE
         </aside>
       )}
       <div className="editor-bar" data-editor-bar>
-        <button className="back-link" data-back-to-draft onClick={onBack} title="Retour au brouillon" aria-label="Retour au brouillon">
-          <ArrowLeft size={17} />
-        </button>
+        {onView && <CctpViews view="preview" onView={(id) => id !== "preview" && leaveTo(() => onView(id))} />}
       <div
         className={`rich-toolbar ${readOnly ? "read-only" : ""}`}
         inert={readOnly ? "" : undefined}

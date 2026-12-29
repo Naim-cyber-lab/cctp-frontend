@@ -478,6 +478,7 @@ function AuthenticatedApp({ user, onLogout }) {
     setWorkspaceTab("cctp");
     setSelectionProjectId(null);
     setActiveProjectId(id);
+    setFinalTarget(null);
     setView("preview");
     loadProject(id).catch((reason) => setLoadError(reason?.message || "Impossible de charger ce CCTP."));
   };
@@ -566,6 +567,13 @@ function AuthenticatedApp({ user, onLogout }) {
     openPreview(item.cctpId);
   };
   const [answerFocus, setAnswerFocus] = useState(null);
+  const [finalTarget, setFinalTarget] = useState(null), [lotReload, setLotReload] = useState(0);
+  /** CCTP-UX-08 : Lots de travaux / Rédaction / Document final. Le lot en cours reste le même d'une vue à l'autre. */
+  const showView = (next, target = null) => {
+    if (next === "documents") { navigateProject("documents"); return; }
+    if (next === "assistant") { const id = target?.chapterId || (project.selected.includes(activeChapterId) ? activeChapterId : project.selected.find((one) => String(project.sections[one]?.content || "").trim()) || project.selected[0]); if (id) editChapter(id); return; }
+    setPreviewCompare(null); setFinalTarget(next === "preview" ? target : null); setView(next); if (next === "draft") window.scrollTo({ top: 0 });
+  };
   const editChapter = (id, focus = null) => {
     setAnswerFocus(focus);
     setActiveChapterId(id);
@@ -794,7 +802,8 @@ function AuthenticatedApp({ user, onLogout }) {
             setView("new-entry");
           }}
           onOpen={openProject}
-          onPreview={() => setView("preview")}
+          onPreview={() => showView("preview")}
+          onWrite={() => showView("assistant")}
           onReorder={reorderChapters}
           onRemoveLot={removeChapter}
           onInlineSave={(changes) => updateProject(project.id, changes)}
@@ -808,7 +817,9 @@ function AuthenticatedApp({ user, onLogout }) {
           readOnly={project.accessRole === "read"}
           onCompare={compareFromPreview}
           returnTo={previewCompare}
-          onBack={() => setView("draft")}
+          target={finalTarget}
+          onView={showView}
+          onEditWork={(chapterId, target) => { setPreviewCompare(null); editChapter(chapterId, target); }}
           onUnavailable={setUnavailableChapter}
           onSave={(name, sections) =>
             updateProject(project.id, { name, sections })
@@ -817,6 +828,12 @@ function AuthenticatedApp({ user, onLogout }) {
       )}
       {view === "assistant" && projectReady && (
         <AssistantPage
+          key={lotReload}
+          accessRole={project.accessRole}
+          lots={project.selected.map((id) => ({ id, title: project.sections[id]?.customTitle || chapters.find((c) => c.id === id)?.title || id }))}
+          onView={showView}
+          onChangeLot={(id) => editChapter(id)}
+          onReload={async () => { await loadProject(project.id); setAnswerFocus(null); setLotReload((n) => n + 1); }}
           userEmail={user?.email}
           pendingClause={pendingClause}
           onClauseConsumed={() => setPendingClause(null)}
@@ -831,13 +848,8 @@ function AuthenticatedApp({ user, onLogout }) {
           chapterNumber={project.selected.indexOf(activeChapterId) + 1}
           existing={project.sections[activeChapterId]}
           onBack={() => setView("draft")}
-          onSave={async (section, { stay = false, baseHtml = null } = {}) => {
+          onSave={async (section, { baseHtml = null } = {}) => {
             await saveSection(project.id, activeChapterId, section, baseHtml);
-            if (!stay) setView("draft");
-          }}
-          onGenerated={async (section) => {
-            await saveSection(project.id, activeChapterId, section);
-            setView("preview");
           }}
         />
       )}

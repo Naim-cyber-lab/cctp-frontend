@@ -43,6 +43,8 @@ export function useDevis(cctpId) {
       setSaving(false);
     }
   }, [cctpId]);
+  // avant une action du serveur sur la même DPGF : la dernière saisie est d'abord enregistrée
+  const settle = useCallback(() => { const batch = pending.current; clearTimeout(timer.current); return Object.keys(batch.lines).length || batch.acknowledge.size || batch.manual || batch.policy || batch.customItems ? flush() : Promise.resolve(); }, [flush]);
   const schedule = useCallback(() => { clearTimeout(timer.current); timer.current = setTimeout(flush, 700); }, [flush]);
 
   const patchLine = useCallback((line, change) => {
@@ -160,5 +162,5 @@ export function useDevis(cctpId) {
     try { await flush(); const next = await saveDevis(cctpId, { syncAgencyPolicy: true }); setData(next); } catch (reason) { setError(reason.message || "Mise à jour impossible."); }
   }, [flush, cctpId]);
 
-  return { cctpId, data, error, saving, suggestions, summaries, refreshSuggestions, syncAgencyRules, setRuleOverride, references, reload: load, patchLine, acceptPrice, declinePrice, acceptStandard, acceptAgency, addFromLibrary, validatePrices, acknowledge, setPolicy, addManual, addFeasibilityLine, updateManual, removeManual, setExcluded, saveCustomItems };
+  return { cctpId, data, error, saving, suggestions, summaries, refreshSuggestions, syncAgencyRules, setRuleOverride, references, reload: load, settle, patchLine, acceptPrice, declinePrice, acceptStandard, acceptAgency, addFromLibrary, validatePrices, acknowledge, setPolicy, addManual, addFeasibilityLine, updateManual, removeManual, setExcluded, saveCustomItems };
 }

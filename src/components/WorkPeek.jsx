@@ -1,10 +1,7 @@
-import { useEffect, useMemo, useState } from "react";
-import { BookOpenCheck, FileSearch, Layers3 } from "lucide-react";
-import { checkWorkText, getPastWorks, previewPastWork, saveWritingBlockOverride, setProjectWritingBlock, setWorkTemplateText } from "../api/client";
+import { useState } from "react";
+import { FileSearch } from "lucide-react";
+import { checkWorkText, previewPastWork, saveWritingBlockOverride, setProjectWritingBlock, setWorkTemplateText } from "../api/client";
 import { joinLines } from "../utils/insertPastWork";
-import { answerText } from "./AnswerField";
-import { openLibraryAt } from "./InlinePersonalization";
-import { LibDrawer } from "./LibDrawer";
 import { WorkTabs, WorkWriting, blockLines, useWorkPreview } from "./WorkFidelity";
 import { WorkRules } from "./WorkRules";
 import { WorkSourceViewer } from "./WorkSourceViewer";
@@ -14,8 +11,6 @@ import "../library.css";
 const proofText = (proof) => [proof?.excerpt && `« ${proof.excerpt.length > 150 ? `${proof.excerpt.slice(0, 150)}…` : proof.excerpt} »`, proof?.page && `page ${proof.page}`].filter(Boolean).join(", ");
 
 const FAMILIES = { cloison: ["Toutes les cloisons", "les cloisons"], doublage: ["Tous les doublages", "les doublages"], plafond: ["Tous les plafonds", "les plafonds"] };
-
-const filled = (value) => (Array.isArray(value) ? value.length > 0 : String(value ?? "").trim() !== "");
 
 /** Réponses lues ou validées, avec la phrase d'où vient chacune. */
 export function VersionFacts({ version, use = "answers" }) {
@@ -59,33 +54,10 @@ export function WorkPeek({ cctpId, name, family, answers, project, texts, onText
       done: "Appliqué à ce projet et enregistré en brouillon pour votre agence. Publiez-le pour vos futurs projets.",
       save: async (mode, text) => { const scope = { families: [family], worksOnly: true }; await saveWritingBlockOverride(block, text, mode, null, scope); await setProjectWritingBlock(cctpId, block, mode, text, { scope, agency: true }); if (texts[block]) drop(block); }, test: (mode, text) => test(block, mode, text) }] : [])];
   return <div className="work-peek" data-work-peek>
-    <div className="lib"><WorkTabs label={`Détail de ${name}`} tab={tab} onTab={setTab} tabs={rules ? [["answers", "Réponses"], ["writing", "Texte CCTP"], ["rules", "Règles métier"], ["source", "Sources"]] : [["answers", "Caractéristiques"], ["writing", "Aperçu CCTP"], ["source", "Sources"]]} /></div>
+    <div className="lib"><WorkTabs label={`Détail de ${name}`} tab={tab} onTab={setTab} tabs={rules ? [["answers", "Caractéristiques"], ["writing", "Texte CCTP"], ["rules", "Règles métier"], ["source", "Origine"]] : [["answers", "Caractéristiques"], ["writing", "Aperçu CCTP"], ["source", "Sources"]]} /></div>
     {tab === "rules" && <WorkRules {...rules} onBlock={(block) => { setOpen(block); setTab("writing"); }} />}
     {tab === "answers" && factsPanel}
     {tab === "writing" && <div className="lib"><WorkWriting state={preview} questions={questions} original={original} texts={texts} targets={targets} onReset={drop} projectId={cctpId} onStandard={() => draft({}, { standard: true })} open={open} onOpened={() => setOpen("")} /></div>}
     {tab === "source" && sourcePanel}
   </div>;
-}
-
-/** Le même détail, ouvert depuis le questionnaire d'un ouvrage déjà dans le projet. L'aperçu suit les réponses. */
-export function WorkPeekDrawer({ projectId, work, name, project, origin, texts, onTexts, questions, onClose, isAsked = () => false, onGo, onSaveModel, isAgency = false }) {
-  const [busy, setBusy] = useState(false), [error, setError] = useState("");
-  const saveModel = async () => { setBusy(true); setError(""); try { await onSaveModel(); } catch (reason) { setError(reason.message || "L’enregistrement du projet a échoué."); } finally { setBusy(false); } };
-  const go = (id) => { onClose(); onGo(id); };
-  const [library, setLibrary] = useState(null), key = origin?.key || (origin?.templateId ? `tpl:${origin.templateId}` : "");
-  const load = () => (key ? getPastWorks(projectId).then(setLibrary, () => setLibrary({ works: [] })) : Promise.resolve());
-  useEffect(() => { load(); }, [key]); // eslint-disable-line react-hooks/exhaustive-deps
-  const entry = library?.works.find((one) => one.key === key), version = entry?.versions.find((one) => one.source.title === origin?.past) || entry?.versions[0];
-  const answers = useMemo(() => Object.fromEntries(Object.entries(work.answers || {}).filter(([, value]) => filled(value))), [work.answers]);
-  const close = () => { if (!document.querySelector("[data-writing-block-drawer], [data-work-source], [data-save-template-modal]")) onClose(); };   // Échap ferme d'abord la fenêtre ouverte par-dessus
-  const rows = Object.entries(answers).filter(([id]) => id !== "Q-W01");
-  return <LibDrawer title={name} onClose={close} data-work-peek-drawer={work.id}>
-    <p>{rows.length} {rows.length > 1 ? "réponses" : "réponse"} dans ce projet{origin && `, repris de « ${origin.templateName || origin.past} »${origin.versionNumber ? `, version ${origin.versionNumber}` : ""}`}</p>
-    <WorkPeek cctpId={projectId} name={name} family={work.family} answers={answers} project={project} texts={texts} onTexts={onTexts} start="writing" canAgency={isAgency} rules={{ projectId, work: { ...work, label: name, answers }, project, texts, isAsked, onGo: onGo && go }} questions={questions} original={version?.original || version?.text || ""}
-      model={entry?.template && library.canSaveTemplates && version?.templateId ? { id: version.templateId, name: entry.name, texts: version.texts } : null} onModelSaved={load}
-      factsPanel={rows.length ? <dl className="lib-table">{rows.map(([id, value]) => <div key={id}><dt>{questions.get(id)?.label || id}</dt><dd><span>{answerText(value)}</span>{onGo && <button type="button" data-work-answer-go={id} aria-label={`Modifier : ${questions.get(id)?.label || id}`} onClick={() => go(id)}>Modifier</button>}</dd></div>)}</dl> : <p className="lib-empty">Aucune réponse pour l’instant.</p>}
-      sourcePanel={!key ? <p className="lib-empty">Cet ouvrage a été créé dans ce projet, sans document d’origine.</p> : !library ? <p>Chargement…</p> : version ? <div className="pw"><div className="pw-more"><VersionSources work={entry} version={version} /></div></div> : <p className="lib-empty">Le document d’origine n’est plus dans votre bibliothèque.</p>} />
-    {error && <p className="lib-error" role="alert">{error}</p>}
-    {(onSaveModel || origin?.templateId) && <footer className="work-foot">{onSaveModel && <button type="button" className="lib-main" data-work-save-agency disabled={busy} onClick={saveModel}><Layers3 size={15} /> {busy ? "Préparation…" : "Enregistrer pour mon agence"}</button>}{origin?.templateId && <button type="button" data-work-peek-library onClick={() => { onClose(); openLibraryAt(projectId, { section: "types", focus: origin.templateId }); }}><BookOpenCheck size={15} /> Consulter dans ma bibliothèque</button>}</footer>}
-  </LibDrawer>;
 }

@@ -1,3 +1,4 @@
+import { CctpViews } from "../components/CctpViews";
 import { prefetchPreview } from "../utils/prefetch";
 import {
   Archive,
@@ -6,7 +7,6 @@ import {
   ChevronRight,
   Circle,
   Download,
-  Eye,
   FileText,
   FolderOpen,
   GripVertical,
@@ -82,6 +82,7 @@ export function DraftPage({
   onNew,
   onOpen,
   onPreview,
+  onWrite,
   onReorder,
   onRemoveLot,
   onInlineSave,
@@ -201,6 +202,7 @@ export function DraftPage({
   return (
     <main className="draft-page draft-page-focused">
       <section className="draft-content">
+        <CctpViews view="draft" onHover={(id) => id === "preview" && prefetchPreview(project)} onView={(id) => id === "preview" ? onPreview() : id === "assistant" && onWrite()} />
         <header className="draft-heading">
           <div>
             <span className="eyebrow">CCTP</span>
@@ -259,9 +261,6 @@ export function DraftPage({
             >
               <Plus size={16} /> Ajouter un lot
             </button>
-            <button className="secondary" onClick={onPreview} onMouseEnter={() => prefetchPreview(project)} onFocus={() => prefetchPreview(project)} onTouchStart={() => prefetchPreview(project)}>
-              <Eye size={16} /> Aperçu du CCTP
-            </button>
             <div className="draft-more" ref={moreRef}>
               <button type="button" className="secondary draft-more-button" data-draft-more aria-haspopup="menu" aria-expanded={moreOpen} aria-label="Plus d’actions" onClick={() => setMoreOpen((value) => !value)}>
                 <MoreHorizontal size={17} />
@@ -271,7 +270,7 @@ export function DraftPage({
                 <button type="button" role="menuitem" data-cctp-tasks onClick={() => { setMoreOpen(false); setTasksOpen(true); }}><ClipboardList size={14} /> Tâches du CCTP{myTasks.forCctp(project.id) > 0 && <em className="task-badge menu-badge" data-task-badge="cctp-menu" title="Tâches qui vous sont assignées et ne sont pas terminées">{myTasks.forCctp(project.id)}</em>}</button>
                 <button type="button" role="menuitem" data-draft-documents onClick={() => { setMoreOpen(false); onOpenDocuments?.(); }}><FolderOpen size={14} /> Documents du projet</button>
                 {onImportCctp && project.accessRole !== "read" && <button type="button" role="menuitem" data-draft-import-cctp onClick={() => { setMoreOpen(false); setImportingCctp(true); }}><FileUp size={14} /> Importer un CCTP existant</button>}
-                <button type="button" role="menuitem" data-draft-export onClick={() => { setMoreOpen(false); onPreview(); }}><Download size={14} /> Exporter (depuis l’aperçu)</button>
+                <button type="button" role="menuitem" data-draft-export onClick={() => { setMoreOpen(false); onPreview(); }}><Download size={14} /> Exporter (depuis le document final)</button>
                 {project.accessRole !== "read" && onArchive && <button type="button" role="menuitem" data-draft-archive onClick={() => { setMoreOpen(false); onArchive(project.id, true); }}><Archive size={14} /> Archiver</button>}
               </div>}
             </div>

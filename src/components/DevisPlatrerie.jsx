@@ -3,7 +3,8 @@ import { createPriceReference, deletePlanningTask, getEconomicsLibrary, getPlann
 import { CircleAlert, ExternalLink, Info, Plus, Trash2, X } from "lucide-react";
 import { PlanningUnmatchedLines } from "./PlanningUnmatchedLines";
 import { ThreadButton, useThreadSummary } from "./ProjectThreads";
-import { InlinePersonalizationDrawer, InlinePersonalizationTrigger } from "./InlinePersonalization";
+import { InlinePersonalizationTrigger } from "./InlinePersonalization";
+import { DpgfRulePanel, pendingRule } from "./DpgfRulePanel";
 import "../devis-platrerie.css";
 
 export const money = new Intl.NumberFormat("fr-FR", { style: "currency", currency: "EUR" });
@@ -45,7 +46,6 @@ const POLICY = [
 const MODE = { INCLUDED: "Inclus dans le prix principal", SEPARATE: "Ligne séparée" };
 
 /** Règles de chiffrage de CE projet : la règle de l'agence s'applique par défaut ; le projet peut y déroger sans jamais modifier la règle agence. */
-const TREATMENT_LABEL = { CREATE_MAIN_LINE: "Ligne principale", CREATE_PLUS_VALUE: "Plus-value", CREATE_ACCESSORY_LINE: "Accessoire", CREATE_OPTION_LINE: "Option", CREATE_ADMIN_LINE: "Ligne administrative" };
 
 export function ProjectPricingRules({ devis, editable, lotId = "06", onClose }) {
   const [newLabel, setNewLabel] = useState("");
@@ -105,43 +105,6 @@ function SaveReferenceModal({ line, devis, onClose }) {
       {error && <div className="err" role="alert">{error}</div>}
       {done ? <p className="price-message" data-reference-saved>Référence enregistrée dans la Bibliothèque agence › DPGF.</p> : null}
       <p className="price-modal-actions"><button type="button" className="secondary" onClick={onClose}>{done ? "Fermer" : "Annuler"}</button>{!done && <button type="button" className="primary" data-reference-save disabled={busy} onClick={save}>Enregistrer</button>}</p>
-    </section>
-  </div>;
-}
-
-/** Fiche d'une ligne : d'où elle vient (ouvrage, questions, gabarit DPGF) et d'où viennent ses unité, quantité et prix : rien n'apparaît sans origine. */
-function LineOrigin({ line, onOpenWork }) {
-  const unitSource = line.unitSource === "MANUAL" ? "choisie par vous" : line.unitSource === "AGENCY_STANDARD" ? "standard de l'agence" : "règle DPGF du gabarit";
-  const qty = line.quantity?.value;
-  const priceSource = line.unitPriceInfo?.source || "NONE";
-  return <div className="line-origin">
-    <section data-line-origin>
-      <h5>Origine de l'élément</h5>
-      <dl>
-        <dt>Ouvrage</dt><dd>{line.workLabel || line.workId}</dd>
-        <dt>Créée depuis</dt><dd>{(line.sources || []).length ? (line.sources || []).map((item) => <span key={item.id} className="src"><b>{item.id}</b> — {item.label}{item.answer ? <> · Réponse : <mark>{item.answer}</mark></> : null}</span>) : line.reason}</dd>
-        <dt>Chiffrage</dt><dd data-line-treatment>{({ CREATE_MAIN_LINE: "Ligne séparée dans la DPGF", CREATE_ACCESSORY_LINE: "Ligne séparée dans la DPGF", CREATE_PLUS_VALUE: "Plus-value", CREATE_OPTION_LINE: "Option", CREATE_ADMIN_LINE: "Ligne administrative", INCLUDE_IN_MAIN: "Incluse dans l’ouvrage principal" })[line.economicTreatment] || ({ MAIN: "Ouvrage principal", PLUS_VALUE: "Plus-value", OPTION: "Option" })[line.lineType] || "Ligne séparée dans la DPGF"}{line.parentStableKey && <small className="muted"> · rattachée à l’ouvrage principal</small>}</dd>
-        {line.trace?.generationRuleId && <><dt>Règle DPGF</dt><dd data-line-rule>{line.trace.generationRuleId}</dd></>}
-      </dl>
-      {onOpenWork && (line.workId || line.sourceQuestionIds?.[0]) && <p className="line-origin-links" data-line-links>
-        {line.sourceQuestionIds?.[0] && <button type="button" className="link-button" data-line-link-question onClick={() => onOpenWork({ workId: line.workId, questionId: line.sourceQuestionIds[0] })}>Voir la question source</button>}
-        {line.workId && <button type="button" className="link-button" data-line-link-work onClick={() => onOpenWork({ workId: line.workId })}>Voir l’ouvrage</button>}
-      </p>}
-      <details data-line-technical><summary className="muted">Détails techniques</summary>
-        <dl>
-          <dt>Type</dt><dd>{TYPE_LABEL[line.lineType]}</dd>
-          <dt>Référence DPGF</dt><dd>{line.templateCode}</dd>
-          {line.economicTreatment && <><dt>Traitement économique</dt><dd>{TREATMENT_LABEL[line.economicTreatment] || line.economicTreatment}</dd></>}
-          {line.trace?.generationRuleId && <><dt>Règle de génération</dt><dd data-line-trace>{line.trace.generationRuleId} <small className="muted">· jeu de règles {line.trace.rulesetVersion}</small></dd></>}
-        </dl></details>
-    </section>
-    <section data-line-pricing>
-      <h5>Données de chiffrage</h5>
-      <dl>
-        <dt>Unité</dt><dd data-origin-unit><b>{line.unit}</b> <small>Source : {unitSource}</small></dd>
-        <dt>Quantité</dt><dd data-origin-qty><b>{qty === null || qty === undefined ? "—" : qty}</b> <small>Source : {qty === null || qty === undefined ? "non renseignée" : line.quantity?.source === "MANUAL" ? "saisie dans le DPGF" : line.quantity?.source}</small></dd>
-        <dt>PU HT</dt><dd data-origin-price><b>{line.unitPrice === null || line.unitPrice === undefined ? "—" : money.format(line.unitPrice)}</b> <small>Source : {priceSource === "NONE" ? "non renseigné" : priceSource === "MANUAL" ? "saisi par vous" : "standard de l'agence (prix que votre agence a enregistré)"}</small></dd>
-      </dl>
     </section>
   </div>;
 }
@@ -328,7 +291,7 @@ const TODO_STATUS = ["A_COMPLETER", "PRET", "TECHNIQUE_MODIFIE"];   // lignes mo
 
 export function LotTable({ devis, lotId, engine, editable, onOpenWork, filter = "all" }) {
   const { data, patchLine, acknowledge, addManual, updateManual, removeManual } = devis;
-  const [explain, setExplain] = useState(""), [excludeFor, setExcludeFor] = useState(null), [deleteFor, setDeleteFor] = useState(null);
+  const [excludeFor, setExcludeFor] = useState(null), [deleteFor, setDeleteFor] = useState(null);
   // lignes libres apparues depuis l'ouverture du tableau : « Associer maintenant » (sans modale, sans bloquer la saisie)
   const knownIds = useRef(null), [freshIds, setFreshIds] = useState(() => new Set());
   useEffect(() => {
@@ -337,7 +300,7 @@ export function LotTable({ devis, lotId, engine, editable, onOpenWork, filter = 
     const added = ids.filter((id) => !knownIds.current.has(id));
     if (added.length) { added.forEach((id) => knownIds.current.add(id)); setFreshIds((current) => new Set([...current, ...added])); }
   }, [data.manualLines]);
-  const [libraryOpen, setLibraryOpen] = useState(false), [duplicate, setDuplicate] = useState(null), [inlineFor, setInlineFor] = useState(null);
+  const [libraryOpen, setLibraryOpen] = useState(false), [duplicate, setDuplicate] = useState(null), [inlineFor, setInlineFor] = useState(() => { const left = pendingRule(devis.cctpId); return engine && left ? { key: left.lineKey, why: true } : null; });   // retour depuis le questionnaire : la fenêtre reprend où elle était
   // « LIBRE » est le lot virtuel affiché lorsqu'aucun lot CCTP n'existe
   // encore. Les lignes importées depuis un document ont alors un lotId vide.
   // Elles doivent être visibles ici, au même titre que les lignes ajoutées à
@@ -365,7 +328,7 @@ export function LotTable({ devis, lotId, engine, editable, onOpenWork, filter = 
   }
   const colSpan = 9;
   return <div className="devis-table-wrap" data-devis-platrerie={engine ? "" : undefined}>
-    {inlineFor && <InlinePersonalizationDrawer target={{ entityType: "dpgf_line", entityId: inlineFor, projectId: devis.cctpId }} onClose={() => setInlineFor(null)} onViewWhy={() => { const key = inlineFor; setInlineFor(null); setExplain(key); }} onViewCctp={() => { const line = data.lines.find((l) => l.stableKey === inlineFor); setInlineFor(null); onOpenWork?.({ workId: line?.workId, questionId: line?.sourceQuestionIds?.[0] }); }} />}
+    {inlineFor && <DpgfRulePanel key={inlineFor.key} startWhy={inlineFor.why} target={{ entityType: "dpgf_line", entityId: inlineFor.key, projectId: devis.cctpId }} onClose={() => setInlineFor(null)} beforeApply={devis.settle} onApplied={devis.reload} onOpen={onOpenWork} />}
     {deleteFor && <div role="alertdialog" aria-label="Supprimer une ligne associée au planning" data-dpgf-delete-dialog style={{ margin: "8px 0", padding: "12px 14px", background: "#fff7e0", border: "1px solid #ecd9a0", borderRadius: 12 }}>
       <b>Cette ligne DPGF est associée à {deleteFor.taskIds.length > 1 ? "des tâches" : "une tâche"} du planning.</b>
       <p style={{ margin: "6px 0" }}>« {deleteFor.row.designation || "Ligne sans désignation"} » : la tâche n’est pas supprimée sans votre accord.</p>
@@ -379,7 +342,7 @@ export function LotTable({ devis, lotId, engine, editable, onOpenWork, filter = 
       <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
         <button type="button" className="primary" data-devis-exclude-confirm onClick={() => { devis.setExcluded(excludeFor.stableKey, true); setExcludeFor(null); }}>Masquer cette ligne du DPGF</button>
         <button type="button" data-devis-exclude-source onClick={() => { const line = excludeFor; setExcludeFor(null); onOpenWork?.({ workId: line.workId, questionId: line.sourceQuestionIds?.[0] }); }}>Modifier la réponse source</button>
-        <button type="button" data-devis-exclude-why onClick={() => { setExplain(excludeFor.stableKey); setExcludeFor(null); }}>Voir pourquoi cette ligne existe</button>
+        <button type="button" data-devis-exclude-why onClick={() => { setInlineFor({ key: excludeFor.stableKey, why: true }); setExcludeFor(null); }}>Voir pourquoi cette ligne existe</button>
         <button type="button" data-devis-exclude-cancel onClick={() => setExcludeFor(null)}>Annuler</button></div></div>}
     <table className="devis-table" data-devis-main>
       <Columns />
@@ -411,13 +374,12 @@ export function LotTable({ devis, lotId, engine, editable, onOpenWork, filter = 
                 {devis.cctpId && <ThreadButton projectId={devis.cctpId} summary={threadSummaryData} module="DPGF" entityType="DPGF_LINE" entityId={String(line.stableKey)} label={line.designation} />}
                 {editable && <button type="button" title="Retirer cette ligne du DPGF" aria-label="Retirer cette ligne du DPGF" data-devis-exclude={line.stableKey} onClick={() => setExcludeFor(line)}><Trash2 size={15} /></button>}
                 <button type="button" title="Voir l'ouvrage CCTP" data-devis-goto onClick={() => onOpenWork?.({ workId: line.workId, questionId: line.sourceQuestionIds?.[0] })}><ExternalLink size={15} /></button>
-                <button type="button" title="Pourquoi cet élément existe-t-il ?" data-devis-why aria-expanded={explain === line.stableKey} onClick={() => setExplain(explain === line.stableKey ? "" : line.stableKey)}><Info size={15} /></button>
-                {engine && line.origin !== "MANUAL" && <InlinePersonalizationTrigger label="Modifier cette ligne" onOpen={() => { window.dispatchEvent(new CustomEvent("calepin:inline-personalize", { detail: { entityType: "dpgf_line", entityId: line.stableKey, label: line.designation, projectId: devis.cctpId, noHost: true } })); setInlineFor(line.stableKey); }} />}
+                <button type="button" title="Pourquoi cet élément existe-t-il ?" data-devis-why onClick={() => setInlineFor({ key: line.stableKey, why: true })}><Info size={15} /></button>
+                {engine && line.origin !== "MANUAL" && <InlinePersonalizationTrigger label="Modifier cette ligne" onOpen={() => { window.dispatchEvent(new CustomEvent("calepin:inline-personalize", { detail: { entityType: "dpgf_line", entityId: line.stableKey, label: line.designation, projectId: devis.cctpId, noHost: true } })); setInlineFor({ key: line.stableKey, why: false }); }} />}
               </div></td>
             </tr>;
             const extra = [];
             if (line.status === "TECHNIQUE_MODIFIE") extra.push(<tr key={`${line.stableKey}-warn`} className="devis-note warn" data-devis-changed><td colSpan={colSpan}><CircleAlert size={14} /> La prescription technique a changé depuis le dernier prix. Vérifiez ou recalculez le prix.{editable && <button type="button" data-devis-ack onClick={() => acknowledge(line)}>Prix vérifié</button>}</td></tr>);
-            if (explain === line.stableKey) extra.push(<tr key={`${line.stableKey}-why`} className="devis-note devis-origin" data-devis-why-row><td colSpan={colSpan}><LineOrigin line={line} onOpenWork={onOpenWork} /></td></tr>);
             return [row, ...extra];
           }),
         ])}
@@ -443,5 +405,7 @@ export function LotTable({ devis, lotId, engine, editable, onOpenWork, filter = 
           {libraryOpen && <LibraryPicker projectId={devis.cctpId} onPick={(item, reference) => { const existing = manual.find((row) => row.itemKey && row.itemKey === item.itemKey); if (existing) setDuplicate({ item, reference, existingId: existing.id }); else devis.addFromLibrary(lotId, item, reference); setLibraryOpen(false); }} />}</td></tr>}
       </tbody>
     </table>
+    {engine && (data.includedLines || []).length > 0 && <details className="devis-included" data-devis-included open={data.includedLines.length <= 4}><summary>{data.includedLines.length} {data.includedLines.length > 1 ? "prestations" : "prestation"} sans ligne séparée dans ce projet</summary>
+      <ul>{data.includedLines.map((line) => <li key={line.stableKey} data-devis-included-line={line.stableKey}><span>{line.designation}<small>{line.includedIn ? `Comprise dans « ${line.includedIn.designation} »` : "Aucune ligne créée"}</small></span><button type="button" className="secondary" data-devis-included-edit onClick={() => setInlineFor({ key: line.stableKey, why: false })}>{editable ? "Modifier" : "Voir"}</button></li>)}</ul></details>}
   </div>;
 }

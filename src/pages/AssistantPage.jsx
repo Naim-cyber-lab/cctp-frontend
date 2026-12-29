@@ -13,10 +13,8 @@ import {
   ChevronDown,
   PanelRightClose,
   ClipboardCheck,
-  MessageSquareText,
   PenLine,
   File,
-  FileSearch,
   FileUp,
   Files,
   FileText,
@@ -69,7 +67,13 @@ import "../assistant-ux-v2.css";
 import { ChatMessage, EmptyState, InlineStatus, Suggestions, friendly } from "../components/AssistantThread";
 import { ChapterReusePanel } from "../components/ChapterReusePanel";
 import { ChapterSuggestions } from "../components/ChapterSuggestions";
+import { useWorkspaces } from "../hooks/useWorkspaces";
 import { PastWorksDialog } from "../components/PastWorks";
+import { AnswersMenu, ArticleTools, CctpViews, LotOutline, showArticle } from "../components/CctpViews";
+import { InsertedWorkSheet, WorkSheet } from "../components/ProjectWorkSheet";
+import { CctpConsistencyAudit } from "../components/CctpConsistencyAudit";
+import { DocumentComments } from "../components/DocumentComments";
+import { SaveWorkTemplateModal } from "../components/SaveWorkTemplateModal";
 import { insertPastWork } from "../utils/insertPastWork";
 import { ReuseChecks } from "../components/ReuseChecks";
 import { ClauseDrawer, ClauseProvenance, insertClauseAtCursor, sectionAtCursor } from "../components/ClauseTools";
@@ -146,6 +150,14 @@ const answerBody = (content) => {
 /** Affiche son contenu dans l'emplacement de l'Assistant Calepin s'il y en a un, sinon à sa place normale dans la page. */
 function DockedPortal({ slot, offscreen, children }) { return slot ? createPortal(children, slot) : offscreen ? <div hidden data-assistant-offscreen>{children}</div> : children; }
 
+/** Un ancien texte inséré puis suivi par le questionnaire est remplacé par l'article que Calepin écrit : jamais les deux. */
+const withoutFollowedTexts = (html, state) => {
+  const followed = Object.entries(state.pastTexts || {}).filter(([, kept]) => state.works.some((work) => work.id === kept.workId)).map(([uid]) => uid);
+  if (!followed.length || !html) return html;
+  const box = document.createElement("div"); box.innerHTML = html;
+  box.querySelectorAll("[data-past-work]").forEach((node) => followed.includes(node.getAttribute("data-past-work")) && node.remove());
+  return box.innerHTML;
+};
 export function AssistantPage({
   projectId,
   projectName = "",
@@ -154,8 +166,6 @@ export function AssistantPage({
   chapterNumber = 1,
   existing,
   onSave: saveToProject,
-  onGenerated,
-  onBack,
   initialFocus = null,
   userEmail = "",
   pendingClause = null,
@@ -163,6 +173,11 @@ export function AssistantPage({
   onOpenLibrary,
   startComparison = false,
   onComparisonClosed,
+  lots = [],
+  onView = null,
+  onChangeLot = null,
+  accessRole = "owner",
+  onReload = async () => {},
 }) {
   const { promptGuides, aiEditPresets } = useCatalog();
   const prompts = {
@@ -275,6 +290,7 @@ export function AssistantPage({
       .then((result) => { if (alive) setInlineBlock(result?.entity?.entityId || false); }).catch(() => { if (alive) setInlineBlock(false); });
     return () => { alive = false; };
   }, [inlinePassage, projectId]);
+  const [sheet, setSheet] = useState(null), [templateWork, setTemplateWork] = useState(null), { isAgency } = useWorkspaces(), commentRoot = useRef(null);   // fiche d'ouvrage ouverte
   const [insertMenu, setInsertMenu] = useState(false), [clauseDrawer, setClauseDrawer] = useState(false), [clauseNode, setClauseNode] = useState(null), [specifyNode, setSpecifyNode] = useState(null), [nextPrompt, setNextPrompt] = useState(""), [proposal, setProposal] = useState(null), [applied, setApplied] = useState(null), [selectionText, setSelectionText] = useState(""), [clausePrompt, setClausePrompt] = useState(""), [selectionParagraphs, setSelectionParagraphs] = useState(0), [questionMode, setQuestionMode] = useState(false), [clauseSection, setClauseSection] = useState("");
   const [plusMenu, setPlusMenu] = useState(false), [changesOpen, setChangesOpen] = useState(false), [newReply, setNewReply] = useState(false);
   const threadRef = useRef(null), stickRef = useRef(true), scrollSaved = useRef(0), areaRef = useRef(null), workbenchRef = useRef(null);
@@ -541,13 +557,13 @@ export function AssistantPage({
     finally {setLoading(false)}
   };
   // Arrivée depuis « Modifier ma réponse » dans l'aperçu du document : le questionnaire s'ouvre directement sur la question
-  useEffect(() => { if (initialFocus) openQuestionnaire(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   // 1082 : lien vers une question alors que ce lot est déjà ouvert (la page n'est pas recréée) : on y va aussi
+  useEffect(() => { if (reviewing && !focusQuestion) window.scrollTo({ top: 0 }); }, [reviewing]); // eslint-disable-line react-hooks/exhaustive-deps
   const seenFocus = useRef(initialFocus);
   useEffect(() => {
     if (!initialFocus || seenFocus.current === initialFocus) return;
     seenFocus.current = initialFocus; setFocusQuestion({ ...initialFocus, at: Date.now() });
-    if (!reviewing) openQuestionnaire();
+    arrive(initialFocus);
   }, [initialFocus]); // eslint-disable-line react-hooks/exhaustive-deps
   const generateDirectly = async () => {
     const userMessage = message.trim();
@@ -1034,15 +1050,15 @@ export function AssistantPage({
       setLoading(false);
     }
   };
-  const generateFromQuestionnaire = async (modeArg, manifestArg, stayHere = false) => {
+  const generateFromQuestionnaire = async (modeArg, manifestArg) => {
     const mode = typeof modeArg === "string" ? modeArg : docMode;
     const questionnaireManifest = manifestArg || manifest;
     if (!questionnaireManifest) return;
     // Photographie de la version affichée avant que la génération ne vide la page.
     const snapshotContent = previewRef.current?.innerText?.trim() || generated;
-    const snapshotHtml = previewRef.current?.innerHTML || editedHtml;
+    const shownHtml = previewRef.current?.innerHTML || editedHtml, snapshotHtml = mode === contentMode ? withoutFollowedTexts(shownHtml, qState) : shownHtml;
     const baseVariants = snapshotContent
-      ? { ...variants, [contentMode]: { content: snapshotContent, html: snapshotHtml } }
+      ? { ...variants, [contentMode]: { content: snapshotContent, html: shownHtml } }
       : variants;
     setLoading(true);
     setError("");
@@ -1121,20 +1137,21 @@ export function AssistantPage({
       setVariants(nextVariants);
       setDocMode(mode);
       setContentMode(mode);
-      // Passer de « CCTP » à « Notice » (ou inversement) laisse sur la rédaction du lot ; seule la 1re génération ouvre l'aperçu
-      if (stayHere || (regen && regen.changed)) {   // des modifications manuelles ont été protégées : on reste sur le chapitre pour que le MOE voie le panneau de régénération
+      // CCTP-UX-08 : après une rédaction, on arrive toujours sur le texte du lot
+      {
         if (previewRef.current) previewRef.current.innerHTML = finalHtml;
         editHistory.current = { past: [], future: [], current: finalHtml };
         setGenerated(finalContent);
         setEditedHtml(finalHtml);
         setDocumentDirty(false);
         await onSave(sectionPayload(finalContent, finalHtml, { docMode: mode, contentMode: mode, variants: nextVariants, traces: nextTraces, baselines: nextBaselines }), { stay: true });
-      } else await (onGenerated || onSave)(sectionPayload(finalContent, finalHtml, { docMode: mode, contentMode: mode, variants: nextVariants, traces: nextTraces, baselines: nextBaselines }));
+      }
+      window.scrollTo({ top: 0 });
     } catch (reason) {
       // Rien ne doit être perdu : on restaure la version qui était affichée.
       if (snapshotContent) {
         setGenerated(snapshotContent);
-        setEditedHtml(snapshotHtml);
+        setEditedHtml(shownHtml);
       }
       setError(reason.message);
     } finally {
@@ -1432,7 +1449,7 @@ export function AssistantPage({
     try {
       const questionnaire = manifest || (await getPlatrerieQuestionnaire(projectId));
       setManifest(questionnaire);
-      await generateFromQuestionnaire("cctp", questionnaire, true);
+      await generateFromQuestionnaire("cctp", questionnaire);
       setTimeout(() => cctpGotoRef.current?.(detail), 200);
     } catch (reason) { setError(reason.message); }
   };
@@ -1483,10 +1500,13 @@ export function AssistantPage({
     if (!root) return;
     const nodes = [];
     let shifted = 0;
-    for (const { version } of items) {
-      const added = insertPastWork(root, version, { html: found.get(version.source.id)?.html, identity, chapterNumber, range: lastRange.current, after: nodes.at(-1) });
+    const kept = {};
+    for (const { work, version } of items) {
+      const uid = crypto.randomUUID(), added = insertPastWork(root, version, { html: found.get(version.source.id)?.html, identity, chapterNumber, range: lastRange.current, after: nodes.at(-1), uid });
+      kept[uid] = { key: work.key, family: work.family || "", title: version.title, source: version.source, article: version.article || null, page: version.page || null, answers: version.answers, toConfirm: version.toConfirm, text: String(version.text || "").slice(0, 30000), at: new Date().toISOString() };
       nodes.push(...added.nodes); shifted += added.shifted;
     }
+    setQState((current) => ({ ...current, pastTexts: { ...(current.pastTexts || {}), ...kept } }));
     recordEdit(root.innerHTML, root.innerText.trim());
     setPastWorksOpen(false);
     setNotice(`${items.length > 1 ? `${items.length} ouvrages insérés` : `« ${items[0].version.title} » inséré`}.${shifted ? " La numérotation qui suit a été décalée." : ""} Annulable (Ctrl+Z).`);
@@ -1769,6 +1789,45 @@ export function AssistantPage({
       : generated
         ? { label: "Proposition prête", tone: "ready" }
         : { label: "Prêt", tone: "idle" };
+  // Fiche d'un ouvrage : la même depuis le questionnaire, le sommaire, la page ou le document final
+  const leave = async (go) => { const root = previewRef.current; if (documentDirty && !(await persistSilently(root?.innerText?.trim() || generated, root?.innerHTML || editedHtml))) return; go(); };
+  const openWork = async (workId, tab = "facts") => { try { const loaded = manifest || (await getPlatrerieQuestionnaire(projectId)); setManifest(loaded); setSheet({ workId, tab }); } catch (reason) { setError(reason.message); } };
+  const openArticleWork = (row) => (row.workId ? openWork(row.workId) : setSheet({ article: row }));
+  const saveSheet = async (workId, patch) => {
+    let next = qState;
+    for (const [id, value] of Object.entries(patch)) next = afterAnswerEdit({ ...next, works: next.works.map((work) => (work.id === workId ? { ...work, answers: { ...work.answers, [id]: value } } : work)) }, workId, id, value);
+    setQState(next);
+    const root = previewRef.current, payload = sectionPayload(root?.innerText?.trim() || generated, root?.innerHTML || editedHtml);
+    await onSave({ ...payload, questionnaire: { ...payload.questionnaire, state: next } }, { stay: true });
+  };
+  const followInserted = async (article, work, version) => {
+    const id = crypto.randomUUID(), values = Object.fromEntries(version.answers.map((row) => [row.questionId, row.value])), uid = article.past || crypto.randomUUID();
+    if (!article.past) [article.element, ...article.end()].forEach((node) => node.setAttribute("data-past-work", uid));
+    const next = { ...qState, works: [...qState.works, { id, family: work.family, label: article.title, answers: { "Q-W01": article.title, ...values } }], templateOrigin: { ...(qState.templateOrigin || {}), [id]: { past: version.source.title, key: work.key, at: new Date().toISOString(), values } }, pastTexts: { ...(qState.pastTexts || {}), [uid]: { ...(qState.pastTexts?.[uid] || {}), workId: id } },
+      conflicts: [...(qState.conflicts || []), ...(version.toConfirm || []).map((row) => ({ id: crypto.randomUUID(), kind: "to_confirm", resolved: false, past: version.source.title, questionId: row.questionId, workId: id, label: row.label, gates: row.gates || {}, candidates: [{ value: row.value, documentName: version.source.title }] }))] };
+    setQState(next);
+    const root = previewRef.current, html = root.innerHTML, payload = sectionPayload(root.innerText.trim(), html);
+    recordEdit(html, root.innerText.trim());
+    await onSave({ ...payload, questionnaire: { ...payload.questionnaire, state: next } }, { stay: true });
+    await openWork(id);
+  };
+  const sheetWork = sheet?.workId && qState.works.some((work) => work.id === sheet.workId);
+  const goToAnswer = (workId, questionId) => { setFocusQuestion({ workId, questionId, at: Date.now() }); setReviewing(true); };
+  const workSheet = <>{sheetWork && manifest && createPortal(<WorkSheet key={sheet.workId} projectId={projectId} lotName={chapter.title} manifest={manifest} state={qState} workId={sheet.workId} start={sheet.tab} isAgency={isAgency} written={Boolean(generated.trim())} onClose={() => setSheet(null)} onGo={goToAnswer} onSaveAnswers={saveSheet}
+      onTexts={(workId, change) => { setQState((current) => ({ ...current, workTexts: { ...(current.workTexts || {}), [workId]: change(current.workTexts?.[workId] || {}) } })); setDocumentDirty(true); }}
+      onSaveModel={async (workId) => { const root = previewRef.current; await onSave(sectionPayload(root?.innerText?.trim() || generated, root?.innerHTML || editedHtml), { stay: true }); setTemplateWork(workId); }}
+      onRewrite={async (name) => { await generateFromQuestionnaire("cctp", manifest); showArticle(() => previewRef.current, qState.works, { workId: sheet.workId, title: name }); }} />, document.body)}
+    {sheet?.article && createPortal(<InsertedWorkSheet projectId={projectId} article={sheet.article} kept={qState.pastTexts?.[sheet.article.past]?.source ? qState.pastTexts[sheet.article.past] : null} lotName={chapter.title} onClose={() => setSheet(null)} onShow={(row) => showArticle(() => previewRef.current, qState.works, { title: row.title })} onFollow={followInserted} />, document.body)}
+    {templateWork && createPortal(<SaveWorkTemplateModal projectId={projectId} work={qState.works.find((work) => work.id === templateWork)} origin={qState.templateOrigin?.[templateWork]} texts={qState.workTexts?.[templateWork] || {}} onClose={() => setTemplateWork(null)} />, document.body)}</>;
+  // arrivée depuis une autre page : l'ouvrage, son article ou sa fiche
+  function arrive(focus) {
+    if (focus.questionId || !generated.trim()) { if (!reviewing || !manifest) openQuestionnaire(); }
+    else setReviewing(false);
+    if (focus.sheet && focus.workId) openWork(focus.workId, focus.sheet);
+    else if (!focus.questionId && generated.trim()) showArticle(() => previewRef.current, qState.works, focus);
+  }
+  useEffect(() => { if (initialFocus) arrive(initialFocus); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  const views = onView && <CctpViews view="assistant" onView={(next) => { if (next === "assistant") { if (generated.trim()) setReviewing(false); } else leave(() => onView(next, { chapterId: chapter.id })); }}>{lots.length > 0 && <label className="cv-lot">Lot<select data-lot-select value={chapter.id} onChange={(event) => { const id = event.target.value; leave(() => onChangeLot(id)); }}>{lots.map((lot, index) => <option key={lot.id} value={lot.id}>{String(index + 1).padStart(2, "0")} {lot.title}</option>)}</select></label>}</CctpViews>;
   if (docPrefillOpen)
     return (
       <DocumentPrefill
@@ -1792,6 +1851,8 @@ export function AssistantPage({
     return (
       <main className="assistant-page">
         {passageNav}
+        {workSheet}
+        {views}
         <PlatrerieQuestionnaire
           focus={focusQuestion}
           manifest={manifest}
@@ -1828,10 +1889,7 @@ export function AssistantPage({
             }));
             setDocumentDirty(true);
           }}
-          onWorkTexts={(workId, change) => {
-            setQState((current) => ({ ...current, workTexts: { ...(current.workTexts || {}), [workId]: change(current.workTexts?.[workId] || {}) } }));
-            setDocumentDirty(true);
-          }}
+          onOpenWork={openWork}
           onFlush={() => onSave(sectionPayload(generated, editedHtml), { stay: true })}
           onOrigin={(workId, patch) => {
             setQState((current) => ({ ...current, templateOrigin: { ...(current.templateOrigin || {}), [workId]: { ...(current.templateOrigin?.[workId] || {}), ...patch } } }));
@@ -1891,6 +1949,9 @@ export function AssistantPage({
   return (
     <main className="assistant-page">
       {passageNav}
+      {workSheet}
+      {views}
+      {!emptyStart && <CctpConsistencyAudit project={{ id: projectId, name: projectName, accessRole, selected: lots.map((lot) => lot.id), sections: { [chapter.id]: existing } }} lotTitles={Object.fromEntries(lots.map((lot) => [lot.id, lot.title]))} compact beforeFix={() => { const root = previewRef.current; return !documentDirty || persistSilently(root?.innerText?.trim() || generated, root?.innerHTML || editedHtml); }} onProjectChanged={onReload} onOpenLot={(id) => id !== chapter.id && onChangeLot && leave(() => onChangeLot(id))} onOpenDocuments={() => leave(() => onView?.("documents"))} />}
       <section style={assistantWidth && !emptyStart ? { "--assistant-width": `${assistantWidth}px` } : undefined} className={`assistant-layout assistant-workspace layout-work ${emptyStart && !freeTextChosen ? "start-choosing" : ""} ${(assistantHidden || dockActive) && !emptyStart ? "assistant-collapsed" : ""} ${comparisonOpen ? "is-comparing" : ""}`}>
         {assistantHidden && !dockActive && !emptyStart && <button type="button" className="assistant-reopen" data-assistant-open onClick={() => changeAssistantHidden(false)}><Bot size={15} /> Assistant</button>}
         <DockedPortal slot={dockActive ? dockSlot : null} offscreen={dockActive}><section ref={workbenchRef} className={`ai-workbench ${retouchMode && !emptyStart ? "is-retouch" : ""}`}>
@@ -2127,8 +2188,7 @@ export function AssistantPage({
         </section></DockedPortal>
         <section className={`chapter-preview-panel ${modifying ? "is-modifying" : ""}`}>
           <header>
-            <div>
-              <small>CHAPITRE EN COURS</small>
+            <div data-cctp-writing-title>
               <h2>{chapter.title}</h2>
             </div>
             <div className="chapter-preview-status">
@@ -2156,7 +2216,6 @@ export function AssistantPage({
                   ].map(([id, label]) => {
                     const stored = variants[id];
                     const active = contentMode === id;
-                    const size = active ? (previewRef.current?.innerText?.trim().length ?? generated.length) : stored?.content?.length;
                     const missing = !active && !stored;
                     return (
                       <button
@@ -2170,7 +2229,7 @@ export function AssistantPage({
                         onClick={() => switchMode(id)}
                       >
                         <b>{label}</b>
-                        <small>{missing ? "Convertir →" : `${size.toLocaleString("fr-FR")} car.`}</small>
+                        {missing && <small>À rédiger</small>}
                       </button>
                     );
                   })}
@@ -2178,7 +2237,8 @@ export function AssistantPage({
               )}
               {!emptyStart && (
                 <div className="editor-actions" data-editor-actions>
-                  <button type="button" className="secondary" data-editor-questionnaire data-analyze-documents={files.length ? "" : undefined} onClick={openQuestionnaire} disabled={loading} title={files.length ? "Analyser les pièces et ouvrir le questionnaire" : "Ouvrir le questionnaire métier du chapitre"}>Modifier les réponses</button>
+                  <AnswersMenu count={activeTrace.length} disabled={loading} analyze={files.length > 0} onQuestionnaire={openQuestionnaire} onPassages={() => setTraceListOpen((value) => !value)} />
+                  {onView && generated.trim() && <button type="button" className="secondary" data-open-final disabled={loading} onClick={() => leave(() => onView("preview", { chapterId: chapter.id }))}>Voir dans le document final</button>}
                   <button type="button" className="preview-compare-button" data-editor-compare onClick={openComparison} title={generated ? "Récupérer une partie d’un lot similaire, importé ou déjà créé" : "Commencer ce chapitre à partir d’un lot déjà importé ou rédigé"}>
                     <Files size={14} /> Comparer
                   </button>
@@ -2266,20 +2326,6 @@ export function AssistantPage({
                   </div>
                 )}
               </div>
-              {activeTrace.length > 0 && (
-                <button
-                  type="button"
-                  className={`toolbar-writing-help answer-trace-toggle ${traceListOpen ? "active" : ""}`}
-                  data-trace-toggle
-                  aria-pressed={traceListOpen}
-                  title="Liste des endroits du chapitre issus de vos réponses : un clic renvoie à la question correspondante (les passages restent surlignés)"
-                  onClick={() => setTraceListOpen((value) => !value)}
-                >
-                  <FileSearch size={15} />
-                  <small>Mes réponses</small>
-                  <b data-trace-count>{activeTrace.length}</b>
-                </button>
-              )}
               <div className="toolbar-more" ref={moreMenuRef}>
                 <button
                   type="button"
@@ -2378,11 +2424,16 @@ export function AssistantPage({
             onChange={() => recordEdit(previewRef.current.innerHTML, previewRef.current.innerText.trim())}
             onUndo={() => travelHistory("undo")}
           />
-          <div className="chapter-preview-paper">
+          <div className="cv-writing">
+          {hasPage && !loading && <LotOutline title={chapter.title} getRoot={() => previewRef.current} works={qState.works} signature={editedHtml || generated} onOpenWork={openArticleWork} />}
+          <div className="chapter-preview-paper" ref={commentRoot}>
             {hasPage ? (
               <>
+              {!loading && <ArticleTools getRoot={() => previewRef.current} works={() => qState.works} actions={(row) => [...(row.workId || row.past || row.reused ? [{ id: "work", label: "Modifier l’ouvrage", run: () => openArticleWork(row) }] : []), ...(onView ? [{ id: "final", label: "Voir dans le document final", run: () => leave(() => onView("preview", { chapterId: chapter.id, title: row.title, workId: row.workId })) }] : [])]} />}
+              {!loading && <DocumentComments project={{ id: projectId, accessRole }} rootRef={commentRoot} readOnly={accessRole === "read"} event={null} currentEmail={userEmail} />}
               <div
                 ref={previewRef}
+                data-collab-key={`body-${chapter.id}`}
                 data-placeholder="Écrivez directement ici, comme dans Word…"
                 className="generated-message streaming-text editable-chapter-preview"
                 contentEditable={!loading}
@@ -2456,6 +2507,7 @@ export function AssistantPage({
                 </p>
               </div>
             )}
+          </div>
           </div>
         </section>
       </section>
