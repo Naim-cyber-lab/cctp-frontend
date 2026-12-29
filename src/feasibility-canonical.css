@@ -134,3 +134,5 @@
 .est-price-editor [role="radiogroup"] { display: grid; gap: 4px; }
 .est-save { min-height: 30px; padding: 4px 12px; border: 0; border-radius: 8px; background: #17372e; color: #fff; font: 700 12px Manrope, system-ui, sans-serif; cursor: pointer; }
 .est-save:disabled { background: #e3e9e5; color: #5d6c64; }
+/* ECO-06 : autres prix possibles pour un poste, choisis par l'utilisateur */
+.est-choices{margin-top:4px;font-size:12px}.est-choices summary{color:#1f5a46;cursor:pointer;font-weight:600}.est-choices button{display:grid;gap:2px;width:100%;margin-top:4px;padding:6px 8px;border:1px solid #d9e0db;border-radius:8px;background:#fff;color:inherit;font:inherit;text-align:left;white-space:normal;cursor:pointer}.est-choices button:hover,.est-choices button:focus-visible{border-color:#1f5a46;background:#f1f8f4}.est-choices small{color:#56645d}

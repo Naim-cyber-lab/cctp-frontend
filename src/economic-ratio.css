@@ -1,0 +1,10 @@
+/* ECO-04 : ratio calculé dans la fiche de prix de faisabilité */
+.ratio{display:grid;gap:10px;padding:14px;border:1px solid #cfe0d6;border-radius:12px;background:#f7fbf8}
+.ratio>header{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px}.ratio h3{margin:0}.ratio em{font-style:normal}
+.ratio .ratio-value{margin:0;color:#4d5a54}.ratio-value strong{color:#1f5a46;font:600 26px/1.2 Manrope,sans-serif;font-variant-numeric:tabular-nums}
+.ratio summary{padding:6px 0;color:#1f5a46;font-weight:600;cursor:pointer}
+.ratio article{display:grid;gap:6px;margin-top:8px;padding:12px;border:1px solid #e1e7e3;border-radius:10px;background:#fff}.ratio article>p{margin:0;color:#4d5a54;font-variant-numeric:tabular-nums}
+.ratio ul{margin:0;padding:0;list-style:none}.ratio li{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;padding:8px 0;border-top:1px solid #e6ebe7}
+.ratio label:not(.ratio-price){display:flex;align-items:flex-start;gap:9px;min-width:0;font-weight:400}.ratio .ratio-dossier>strong{margin-left:auto;white-space:nowrap}.ratio label>span,.ratio li>span:first-child{display:grid;min-width:0}.ratio b{font-weight:600;overflow-wrap:anywhere}.ratio small{color:#56645d}.ratio input[type=checkbox]{flex:none;width:18px;height:18px;margin:2px 0 0;accent-color:#1f5a46}
+.ratio-amount{display:grid;flex:none;justify-items:end;gap:4px;font-variant-numeric:tabular-nums}.ratio li[data-ratio-line=OUT] :is(b,.ratio-amount){color:#66736c;font-weight:400}
+.ratio .ratio-price{display:grid;flex:1 1 100%;gap:4px;font-weight:600}.ratio .ratio-price input{width:140px;min-height:38px;box-sizing:border-box;padding:7px 10px;border:1px solid #9db8a9;border-radius:9px}

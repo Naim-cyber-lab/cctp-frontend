@@ -4,6 +4,7 @@ import { apiFetch } from "../api/client";
 import { ChangesList, useChanges } from "./DocumentChanges";
 import { Editor } from "./ExtractedFacts";
 import { CustomAnswerInput, reloadCustomQuestions, useCustomQuestions } from "./FeasibilityCustomQuestions";
+import { revealField } from "./CategorySection";
 import { SourceViewer } from "./SourceViewer";
 
 const errorText = (reason) => reason?.detail?.message || (typeof reason?.detail === "string" ? reason.detail : "") || reason?.message || "L’action n’a pas abouti.";
@@ -72,9 +73,11 @@ export function ProjectAnswerReview({ projectId, fields: native, editable, settl
   const goTo = (field) => {
     if (!field.selector) { window.dispatchEvent(new CustomEvent("calepin:open-general-info")); return; }
     const node = document.querySelector(field.selector); if (!node) return;
+    revealField(node);
+    setTimeout(() => {
     node.scrollIntoView({ block: "center", behavior: "smooth" });
     const box = node.closest("label, .canon-field, [data-canon-field]") || node; box.classList.add("far-hit"); setTimeout(() => box.classList.remove("far-hit"), 2200);
-    (node.matches("input, textarea, select, button") ? node : node.querySelector("input, textarea, select, button"))?.focus({ preventScroll: true });
+    (node.matches("input, textarea, select, button") ? node : node.querySelector("input, textarea, select, button"))?.focus({ preventScroll: true }); }, 60);   // le temps d'ouvrir la section
   };
   const source = viewed && sourceOf(viewed);
   return <details className="far" data-feas-main-answer-review onToggle={(event) => { if (event.currentTarget.open && !Object.keys(names).length) apiFetch(`/cctps/${projectId}/attachments`).then((rows) => alive.current && setNames(Object.fromEntries((Array.isArray(rows) ? rows : rows.items || []).map((row) => [String(row.id), row.filename]))), () => {}); }}>

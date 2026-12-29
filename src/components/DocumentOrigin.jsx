@@ -30,6 +30,6 @@ export function DocumentOrigin({ projectId, fieldKey, current }) {
     <span><FileText size={14} aria-hidden="true" /> {filename}{source.page ? ` · page ${source.page}` : ""}</span>
     <small className="muted">{inferred ? "Déduit d’un document" : "Issu d’un document"} · information validée par l’utilisateur</small>
     <button type="button" className="qe-link" data-doc-origin-open onClick={() => setOpen(true)}>{edited ? "Voir la source initiale" : "Voir le passage source"} →</button>
-    {open && <SourceViewer cctpId={projectId} source={{ attachmentId: source.document_id, page: source.page || null, quote: source.excerpt || "", filename }} onClose={() => setOpen(false)} />}
+    {open && <SourceViewer cctpId={projectId} source={{ attachmentId: source.document_id, page: source.page || null, quote: source.excerpt || "", filename }} info={{ label: fact.label || "Information lue", value: String(docValue ?? ""), reading: inferred ? "Déduite du document" : "Lue dans le document", article: String(fact.context?.article || "").split("§")[0] || null, destination: (fact.review?.fields || []).filter((x) => x.feasibilityKey === fieldKey).map((x) => [x.module, x.label].filter(Boolean).join(" → "))[0] }} onClose={() => setOpen(false)} />}
   </div>;
 }

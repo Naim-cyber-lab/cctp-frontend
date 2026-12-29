@@ -1,18 +1,22 @@
 import { publishCadrage } from "../utils/cadrageLive";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Download, Eye, Info } from "lucide-react";
-import { apiFetch, downloadCanonicalNotice } from "../api/client";
+import { createPortal } from "react-dom";
+import { ArrowRight, Building2, CalendarDays, ClipboardList, FileSearch, MapPin, ShieldAlert, Wallet } from "lucide-react";
+import { CategorySection, CategoryTools, revealField } from "./CategorySection";
+import { COMPLEMENT_SECTION, STATUS, cadrageStatus } from "../utils/cadrageStatus";
+import "../cadrage-sections.css";
+import { apiFetch } from "../api/client";
+import { NoticeScreen } from "./NoticeWorkspace";
 import { PointsToTreat } from "./FeasibilityPoints";
 import { ProjectAnswerReview } from "./ProjectAnswerReview";
 import { InlinePersonalizationTrigger } from "./InlinePersonalization";
-import { FeasSectionHost, MovedFieldsSlot, SectionPencil, canDropField, dragFieldKey, moveFieldToSection, placeFields, useMovedSlots, useSectionLayouts } from "./FeasibilitySectionDrawer";
+import { FeasSectionHost, MovedFieldsSlot, SectionPencil, canDropField, dragFieldKey, moveFieldToSection, placeFields, slotOf, NATIVE_SECTION, useMovedSlots, useSectionLayouts } from "./FeasibilitySectionDrawer";
 import { AdoptionNotice, CustomQuestions } from "./FeasibilityCustomQuestions";
 import { SectionMenu, SectionsToolbar, getSectionScope, useSectionConfig } from "./FeasibilitySections";
 import { FeasFieldHost, FeasFieldPencil, answerText, fieldLabel, reloadOverrides, useFeasOverrides, visibleCodes } from "./FeasibilityFieldDrawer";
 
 const getCanonical = (id) => apiFetch(`/cctps/${id}/feasibility/canonical`);
 const saveCanonical = (id, state) => apiFetch(`/cctps/${id}/feasibility/canonical`, { method: "PUT", body: JSON.stringify({ state }) });
-const canonicalNotice = (id, mode, state) => apiFetch(`/cctps/${id}/feasibility/canonical/notice`, { method: "POST", body: JSON.stringify({ mode, state }) });
 const api231 = (id, path, method = "POST", body) => apiFetch(`/cctps/${id}/feasibility/canonical/${path}`, { method, ...(body ? { body: JSON.stringify(body) } : {}) });
 const errorText = (e) => e?.detail?.message || e?.message || "Une erreur est survenue";
 const getCanonicalState = (id) => apiFetch(`/cctps/${id}/feasibility/canonical`);
@@ -40,7 +44,7 @@ function useCanonical(id, onSaved) {
     setSaving(true);
     try {
       const result = await saveCanonical(id, latest.current);
-      setData((current) => ({ ...current, issues: result.issues, summary: result.summary, pointQuestions: result.pointQuestions, persisted: true, ...(dirty.current === mark ? { state: result.state } : {}) }));
+      setData((current) => ({ ...current, issues: result.issues, summary: result.summary, pointQuestions: result.pointQuestions, pointMeta: result.pointMeta, persisted: true, ...(dirty.current === mark ? { state: result.state } : {}) }));
       if (dirty.current === mark) latest.current = result.state;
       publishCadrage(id, { state: latest.current, failed: false }, true);
       setError("");
@@ -68,7 +72,7 @@ function useCanonical(id, onSaved) {
     const mark = dirty.current;
     const payload = await getCanonical(id);
     if (dirty.current !== mark || scheduled.current) return;
-    if (JSON.stringify(payload.state) === JSON.stringify(latest.current)) { setData((current) => ({ ...current, issues: payload.issues, summary: payload.summary, pointQuestions: payload.pointQuestions })); return; }
+    if (JSON.stringify(payload.state) === JSON.stringify(latest.current)) { setData((current) => ({ ...current, issues: payload.issues, summary: payload.summary, pointQuestions: payload.pointQuestions, pointMeta: payload.pointMeta })); return; }
     latest.current = payload.state;
     setData((current) => ({ ...current, ...payload, state: payload.state }));
   }, [id]);
@@ -105,7 +109,7 @@ export function FeasibilityCanonical({ id, editable, view, goTab, legacy, extraE
   useEffect(() => { if (firstSig.current) { firstSig.current = false; return; } refresh().catch(() => {}); }, [sig]); // eslint-disable-line react-hooks/exhaustive-deps
   // 1029 : liens du panneau « Impact métier » (Voir dans la Notice / l’Estimation / les points) : change d’étape puis montre l’élément concerné
   useEffect(() => {
-    const go = (event) => { const { view: target, selector } = event.detail || {}; if (!target) return; goTab?.(target); let tries = 0; const seek = () => { const el = selector && document.querySelector(selector); if (el) { el.scrollIntoView({ behavior: "smooth", block: "center" }); el.setAttribute("data-feas-goto-target", "true"); setTimeout(() => el.removeAttribute("data-feas-goto-target"), 2500); } else if (tries++ < 20) setTimeout(seek, 150); }; setTimeout(seek, 150); };
+    const go = (event) => { const { view: target, selector } = event.detail || {}; if (!target) return; goTab?.(target); let tries = 0; const seek = () => { const el = selector && document.querySelector(selector); if (el) { revealField(el); setTimeout(() => el.scrollIntoView({ behavior: "smooth", block: "center" }), 60); el.setAttribute("data-feas-goto-target", "true"); setTimeout(() => el.removeAttribute("data-feas-goto-target"), 2500); } else if (tries++ < 20) setTimeout(seek, 150); }; setTimeout(seek, 150); };
     window.addEventListener("calepin:feas-goto", go); return () => window.removeEventListener("calepin:feas-goto", go);
   }, [goTab]);
   if (error && !data) return <div className="err" role="alert" data-canon-error>{error}</div>;
@@ -115,26 +119,32 @@ export function FeasibilityCanonical({ id, editable, view, goTab, legacy, extraE
   const pr = state.project || {}, dr = pr.cadrage_drivers || {};
   const cadrageSummary = { project: [pr.project_nature && pr.project_nature !== "UNKNOWN" ? (labels?.[pr.project_nature] || pr.project_nature) : "Nature non renseignée", pr.occupied_site === "TRUE" ? "site occupé" : null].filter(Boolean).join(" · "),
     existing: [`Structure ${(KNOWLEDGE_LABEL[dr.structural_knowledge] || "inconnue").toLowerCase()}`, `Amiante ${(ASBESTOS_LABEL[dr.asbestos_status] || "inconnu").toLowerCase()}`].join(" · "),
-    sites: `${(state.sites || []).length} site${(state.sites || []).length > 1 ? "s" : ""}`, regulatory: "Urbanisme, patrimoine, environnement, exploitation",
+    sites: (state.sites || []).length ? (state.sites || []).map((site) => site.address || site.label).join(" · ") : "Aucun site renseigné", regulatory: REGULATORY.filter(([key]) => (state.site_and_regulatory?.[key] || []).length).map(([, label]) => label).join(", ") || "Urbanisme, patrimoine, environnement, exploitation",
+    schedule: pr.target_date ? `Livraison souhaitée : ${new Date(`${pr.target_date}T12:00`).toLocaleDateString("fr-FR")}` : "Échéance non renseignée",
     framework: state.financial_framework?.budget_ceiling_eur ? `Budget plafond ${Math.round(state.financial_framework.budget_ceiling_eur).toLocaleString("fr-FR")} €` : "Budget non renseigné" };
   // FEAS-SECTIONS-DND-001 : morceaux de résumé de quelques champs ; ils suivent le champ quand il est affiché dans une autre section
   const fragments = { project_nature: pr.project_nature && pr.project_nature !== "UNKNOWN" ? (labels?.[pr.project_nature] || pr.project_nature) : "Nature non renseignée", occupied_site: pr.occupied_site === "TRUE" ? "site occupé" : null,
     structural_knowledge: `Structure ${(KNOWLEDGE_LABEL[dr.structural_knowledge] || "inconnue").toLowerCase()}`, asbestos_status: `Amiante ${(ASBESTOS_LABEL[dr.asbestos_status] || "inconnu").toLowerCase()}` };
   return <div className="canon" data-canon={view} data-canon-status={data.summary?.status}>
-    <header className="canon-head"><span data-canon-saving>{saving ? "Enregistrement…" : "Enregistré"}</span>
-      <span className="canon-summary" data-canon-summary>{data.summary?.blockers ? `${data.summary.blockers} point(s) bloquant(s) pour l’export validé · ` : ""}{data.summary?.investigations_to_obtain || 0} investigation(s) à obtenir{data.summary?.retained_scenario ? ` · retenu : ${data.summary.retained_scenario.label}` : ""}</span></header>
+    {view !== "cadrage" && <header className="canon-head"><span data-canon-saving>{saving ? "Enregistrement…" : "Enregistré"}</span>
+      {view === "estimation" && <span className="canon-summary" data-canon-summary>{data.summary?.blockers ? `${data.summary.blockers} point(s) bloquant(s) pour l’export validé · ` : ""}{data.summary?.investigations_to_obtain || 0} investigation(s) à obtenir{data.summary?.retained_scenario ? ` · retenu : ${data.summary.retained_scenario.label}` : ""}</span>}</header>}
     {error && <div className="err" role="alert" data-canon-error>{error}</div>}
     <Issues issues={issues} step={view} goTab={goTab} labels={labels} />
-    {view === "cadrage" && <><FeasFieldHost /><FeasSectionHost /><RequiredBanner state={state} id={id} /><AdoptionNotice projectId={id} editable={editable} /><SectionsToolbar projectId={id} editable={editable} /><CadrageSections projectId={id} editable={editable} fragments={fragments} standard={{ project: [cadrageSummary.project, <CanonProject {...common} />], existing: [cadrageSummary.existing, <CanonDrivers {...common} />], sites: [cadrageSummary.sites, <CanonSites {...common} />], regulatory: [cadrageSummary.regulatory, <CanonRegulatory {...common} />], framework: [cadrageSummary.framework, <CanonFramework {...common} />] }} />{legacy?.renderExtras?.({ nature: state.project.project_nature, occupied: state.project.occupied_site, asbestos: state.project.cadrage_drivers?.asbestos_status })}</>}
+    {view === "cadrage" && <><FeasFieldHost /><FeasSectionHost /><RequiredBanner state={state} id={id} /><AdoptionNotice projectId={id} editable={editable} /><CadrageSections projectId={id} editable={editable} fragments={fragments} state={state} facts={legacy?.facts} saving={saving} investigations={data.summary?.investigations_to_obtain || 0} goTab={goTab} standard={{ project: [cadrageSummary.project, <CanonProject {...common} />], existing: [cadrageSummary.existing, <CanonDrivers {...common} />], sites: [cadrageSummary.sites, <CanonSites {...common} />], regulatory: [cadrageSummary.regulatory, <CanonRegulatory {...common} />], framework: [cadrageSummary.framework, <CanonFramework {...common} />], schedule: [cadrageSummary.schedule, <CanonSchedule {...common} />] }} />{legacy?.renderExtras?.({ nature: state.project.project_nature, occupied: state.project.occupied_site, asbestos: state.project.cadrage_drivers?.asbestos_status, complements: state.project.cadrage_drivers?.complements || {} })}</>}
     {view === "estimation" && <CanonEstimation {...common} extra={<details className="canon-card" data-canon-scenarios-details><summary>Scénarios et options</summary><CanonScenarios {...common} /></details>} />}
-    {view === "points" && legacy && <PointsToTreat legacy={legacy} questions={data.pointQuestions} state={state} update={update} settle={settle} refresh={refresh} />}
-    {view === "notice" && <NoticeScreen {...common} legacy={legacy} />}
+    {view === "points" && legacy && <PointsToTreat legacy={legacy} questions={data.pointQuestions} meta={data.pointMeta} state={state} update={update} settle={settle} refresh={refresh} />}
+    {view === "notice" && <NoticeScreen {...common} legacy={legacy} goTab={goTab} />}
   </div>;
 }
 
 /** FEAS-SECTIONS-001 : sections du cadrage dans l'ordre configuré (Standard, agence, projet), sections masquées retirées, sections ajoutées avec leurs questions. */
 const SUMMARY_FIELDS = { project: ["project_nature", "occupied_site"], existing: ["structural_knowledge", "asbestos_status"] };
-function CadrageSections({ projectId, editable, standard, fragments = {} }) {
+const SECTION_ICON = { project: ClipboardList, existing: Building2, sites: MapPin, regulatory: ShieldAlert, framework: Wallet, schedule: CalendarDays };
+/** Sections ouvertes, par projet : gardées pendant la navigation et la saisie, refermées à la prochaine ouverture de Calepin. */
+const openedSections = {};
+function CadrageSections({ projectId, editable, standard, fragments = {}, state, facts, saving, investigations, goTab }) {
+  const [open, setOpen] = useState(openedSections[projectId] || {}), [custom, setCustom] = useState(false);
+  const keep = (next) => { openedSections[projectId] = next; setOpen(next); }, toggle = (key) => keep({ ...openedSections[projectId], [key]: !openedSections[projectId]?.[key] });
   const config = useSectionConfig(projectId), ov = useFeasOverrides(projectId), moves = movesOf(ov);
   // Résumé d'une section : ses propres champs de résumé (sans ceux affichés ailleurs) + ceux qui y ont été déplacés
   const summaryFor = (key, base) => {
@@ -143,19 +153,26 @@ function CadrageSections({ projectId, editable, standard, fragments = {} }) {
     const parts = [...own, ...incoming].map((field) => fragments[field]).filter(Boolean);
     return SUMMARY_FIELDS[key] ? parts.join(" · ") : [base, ...parts].filter(Boolean).join(" · ");
   };
-  const sections = config?.sections || ["project", "existing", "sites", "regulatory", "framework"].map((key, i) => ({ key, title: { project: "Projet et programme", existing: "Existant et surfaces", sites: "Sites, foncier et servitudes", regulatory: "Contraintes", framework: "Cadre financier" }[key], description: "", hidden: false, custom: false, origin: "standard", standardTitle: "", position: i }));
+  const sections = config?.sections || ["project", "existing", "sites", "regulatory", "framework", "schedule"].map((key, i) => ({ key, title: { project: "Projet et programme", existing: "Existant et surfaces", sites: "Sites, foncier et servitudes", regulatory: "Contraintes", framework: "Cadre financier", schedule: "Calendrier" }[key], description: "", hidden: false, custom: false, origin: "standard", standardTitle: "", position: i }));
   const visible = sections.filter((s) => !s.hidden), keys = sections.map((s) => s.key);
-  return <>{visible.map((section) => {
+  const status = cadrageStatus(state, facts, (key) => ov?.overrides?.[key]?.section === OFF), known = visible.map((section) => status[section.key]).filter(Boolean), done = known.reduce((sum, one) => sum + one.done, 0), total = known.reduce((sum, one) => sum + one.total, 0);
+  return <><div className="cadrage-top">
+    <span className="cadrage-progress" data-cadrage-progress><i style={{ "--done": `${total ? Math.round((done / total) * 100) : 0}%` }} aria-hidden="true" />{done} information{done > 1 ? "s" : ""} principale{done > 1 ? "s" : ""} sur {total}</span>
+    <button type="button" className="cadrage-todo" data-canon-summary onClick={() => goTab("points")}>{investigations ? `${investigations} investigation${investigations > 1 ? "s" : ""} à obtenir` : "Aucune investigation à obtenir"}<ArrowRight size={15} aria-hidden="true" /></button>
+    <span className="muted" role="status" data-canon-saving>{saving ? "Enregistrement…" : "Enregistré"}</span>
+    {editable && <span className="cadrage-custom"><button type="button" data-cadrage-customize aria-expanded={custom} onClick={() => setCustom(!custom)}>Personnaliser le cadrage</button></span>}
+    <CategoryTools onAll={() => keep(Object.fromEntries([...visible.map((section) => [section.key, true]), ["review", true]]))} onNone={() => keep({})} /></div>
+    <div className="cadrage-custom-panel" hidden={!custom}><SectionsToolbar projectId={projectId} editable={editable} /><small className="muted">Ouvrez une section pour la renommer, la déplacer, la masquer ou choisir ses questions.</small></div>
+    <div className={`cadrage-list${custom ? " is-custom" : ""}`}>{visible.map((section) => {
     const index = keys.indexOf(section.key), menu = <SectionMenu section={section} index={index} total={keys.length} keys={keys} projectId={projectId} editable={editable} />;
     const [summary, body] = standard[section.key] || [section.description || "Questions ajoutées", null];
-    return <CadrageSection key={section.key} id={section.key} projectId={projectId} editable={editable} title={section.title} summary={section.description || summaryFor(section.key, summary)} menu={menu} showPencil={section.key === "project" || section.key === "existing"}>{body}</CadrageSection>;
-  })}</>;
+    return <CadrageSection key={section.key} id={section.key} projectId={projectId} editable={editable} status={status[section.key]} open={Boolean(open[section.key])} onToggle={toggle} title={section.title} summary={section.description || summaryFor(section.key, summary)} menu={menu} showPencil={section.key === "project" || section.key === "existing"}>{body}</CadrageSection>;
+  })}<CategorySection id="review" title="Documents et réponses à vérifier" icon={FileSearch} summary={<small>Ce que Calepin a lu, d’où vient chaque réponse, et vos documents</small>} count={(facts || []).filter((one) => ["PROPOSED", "CONFLICT"].includes(one.status)).length || "À jour"} tone={(facts || []).some((one) => ["PROPOSED", "CONFLICT"].includes(one.status)) ? "error" : "ref"} open={Boolean(open.review)} onToggle={toggle}><MovedFieldsSlot sectionId="review" /></CategorySection></div></>;
 }
 
-/** FEAS-CADRAGE-008 : sections repliables avec un résumé d'une ligne ; ouvertes par défaut, l'état est mémorisé par navigateur. */
-function CadrageSection({ id, title, summary, children, projectId, editable, menu, showPencil }) {
-  const key = `calepin.cadrage.${id}`;
-  const [open, setOpen] = useState(() => { try { return localStorage.getItem(key) !== "closed"; } catch { return true; } });
+/** FEAS-UX-01 : section fermée au départ ; son titre, son résumé et son état restent visibles. */
+function CadrageSection({ id, title, summary, children, projectId, editable, menu, showPencil, status, open, onToggle }) {
+  const [label, tone] = STATUS[status?.code] || ["Questions ajoutées", "ref"];
   const ov = useFeasOverrides(projectId), [dropError, setDropError] = useState("");
   // FEAS-SECTIONS-DND-001 : déposer un champ sur une section l'y affiche (la poignée « ⋮⋮ » d'un champ le fait glisser)
   const onDragOver = editable ? (event) => { if (canDropField(event)) event.preventDefault(); } : undefined;
@@ -164,12 +181,32 @@ function CadrageSection({ id, title, summary, children, projectId, editable, men
     event.preventDefault(); setDropError("");
     try { await moveFieldToSection({ key: dragFieldKey(event), targetSection: id, projectId, overrides: ov, getScope: getSectionScope, reloadOverrides }); } catch (reason) { setDropError(reason?.detail?.message || reason?.message || "Déplacement impossible."); }
   } : undefined;
-  return <details className="canon-collapse" data-cadrage-section={id} onDragOver={onDragOver} onDrop={onDrop} open={open} onToggle={(event) => { setOpen(event.currentTarget.open); try { localStorage.setItem(key, event.currentTarget.open ? "open" : "closed"); } catch { /* stockage indisponible */ } }}>
-    <summary data-cadrage-section-title><b>{title}</b> <small className="muted" data-cadrage-section-summary>{summary}</small></summary>{menu}{showPencil && <div style={{ display: "flex", justifyContent: "flex-end" }}><SectionPencil sectionId={id} projectId={projectId} /></div>}{children}<MovedFieldsSlot sectionId={id} />{dropError && <small className="err" role="alert" data-field-drop-error>{dropError}</small>}<CustomQuestions sectionId={id} projectId={projectId} editable={editable} /></details>;
+  return <CategorySection id={id} data-cadrage-section={id} data-cadrage-status={status?.code} onDragOver={onDragOver} onDrop={onDrop} title={title} icon={SECTION_ICON[id] || ClipboardList} summary={<small data-cadrage-section-summary>{summary}</small>} count={label} tone={tone} open={open} onToggle={onToggle}>
+    <div className="cadrage-tools">{showPencil && <SectionPencil sectionId={id} projectId={projectId} />}{menu}</div>{children}<MovedFieldsSlot sectionId={id} /><MovedFieldsSlot sectionId={`info-${id}`} />{dropError && <small className="err" role="alert" data-field-drop-error>{dropError}</small>}<CustomQuestions sectionId={id} projectId={projectId} editable={editable} /></CategorySection>;
+}
+/** Compléments d'une section : mêmes identifiants et mêmes réponses qu'avant, rangés avec leur sujet. */
+function SectionComplements({ section, state, update, editable, id, ov }) {
+  const c = state.project.cadrage_drivers?.complements || {};
+  const set = (key, value) => update((s) => { const drivers = (s.project.cadrage_drivers ||= newDrivers()); (drivers.complements ||= {})[key] = value === "" ? null : value; });
+  const fields = COMPLEMENT_FIELDS.filter(([key]) => COMPLEMENT_SECTION[key] === section && asked(ov, `complement_${key}`, c[key]));
+  if (!fields.length) return null;
+  return <div className="cadrage-grid" data-canon-complements={section}>
+    {fields.map(([key, label, type]) => <label key={key} className={type === "textarea" ? "wide" : ""}><FieldTitle ov={ov} fieldKey={`complement_${key}`} standard={label} id={id} type={type === "number" ? "number" : undefined} />
+      {type === "tri" ? <TriState value={c[key] || "UNKNOWN"} disabled={!editable} label={label} data-canon-complement={key} onChange={(v) => set(key, v)} />
+        : type === "textarea" ? <textarea rows={2} disabled={!editable} data-canon-complement={key} value={c[key] || ""} onChange={(e) => set(key, e.target.value)} />
+        : type === "number" ? <input type="number" min="0" disabled={!editable} data-canon-complement={key} value={asInput(c[key])} onChange={(e) => set(key, toNum(e.target.value))} />
+        : <input type={type === "date" ? "date" : "text"} disabled={!editable} data-canon-complement={key} value={c[key] || ""} onChange={(e) => set(key, e.target.value)} />}
+    </label>)}</div>;
+}
+function CanonSchedule({ state, update, editable, id }) {
+  const p = state.project, ov = useFeasOverrides(id), sl = useSectionLayouts(id), moves = movesOf(ov), dnd = editable ? { enabled: true, projectId: id, overrides: ov, getScope: getSectionScope, reloadOverrides } : null; useMovedSlots();
+  return <section className="canon-card is-grid" data-canon-schedule><h3>Calendrier</h3>
+    {placeFields(sl, "schedule", [["target_date", <label><FieldTitle ov={ov} fieldKey="target_date" standard="Échéance souhaitée de livraison" id={id} type="date" note="Facultatif" /><input type="date" data-canon-field="project.target_date" disabled={!editable} value={p.target_date || ""} onChange={(e) => update((s) => { s.project.target_date = e.target.value || null; })} /></label>]].filter(([key]) => asked(ov, key, p.target_date)), moves, dnd)}
+    <SectionComplements section="schedule" state={state} update={update} editable={editable} id={id} ov={ov} /></section>;
 }
 function CanonProject({ state, update, editable, enums, labels, id, settle, refresh }) {
   const p = state.project, ov = useFeasOverrides(id), sl = useSectionLayouts(id), moves = movesOf(ov), dnd = editable ? { enabled: true, projectId: id, overrides: ov, getScope: getSectionScope, reloadOverrides } : null; useMovedSlots();
-  const building = p.cadrage_drivers?.building_type || "UNKNOWN", natures = visibleCodes(ov, "project_nature", enums.projectNature, p.project_nature).map((v) => [v, v === "UNKNOWN" ? NOT_KNOWN : answerText(ov, "project_nature", v, labels[v])]), own = (key) => asked(ov, key, requiredGetters(state)[key]) && !(sl?.layouts?.project?.hidden || []).includes(key) && (!moves[key] || moves[key] === "project");
+  const building = p.cadrage_drivers?.building_type || "UNKNOWN", natures = visibleCodes(ov, "project_nature", enums.projectNature, p.project_nature).map((v) => [v, v === "UNKNOWN" ? NOT_KNOWN : answerText(ov, "project_nature", v, labels[v])]), own = (key) => { const home = NATIVE_SECTION[key] || "project"; return asked(ov, key, requiredGetters(state)[key]) && !(sl?.layouts?.[home]?.hidden || []).includes(key) && (!moves[key] || moves[key] === home); };
   const answers = [   // FEAS-UX : questions de cette section, réponse actuelle et champ de saisie
     { path: "project.location.city", label: "Commune", value: p.location?.city, input: (value, onChange, attrs) => <input value={value || ""} onChange={(e) => onChange(e.target.value)} {...attrs} />, write: (s, v) => { (s.project.location ||= {}).city = v || null; } },
     { path: "project.project_nature", key: "project_nature", label: fieldLabel(ov, "project_nature", "Nature du projet"), value: p.project_nature, text: natures.find(([code]) => code === p.project_nature)?.[1], selector: '[data-canon-field="project.project_nature"]', input: (value, onChange, attrs) => <AnswerChoice ov={ov} fieldKey="project_nature" value={value || "UNKNOWN"} options={natures} attrs={attrs} onChange={onChange} />, write: (s, v) => { s.project.project_nature = v; } },
@@ -178,15 +215,15 @@ function CanonProject({ state, update, editable, enums, labels, id, settle, refr
     { path: "project.target_date", key: "target_date", optional: true, label: fieldLabel(ov, "target_date", "Échéance souhaitée de livraison"), value: p.target_date, text: p.target_date && new Date(`${p.target_date}T12:00`).toLocaleDateString("fr-FR"), selector: '[data-canon-field="project.target_date"]', input: (value, onChange, attrs) => <input type="date" value={value || ""} onChange={(e) => onChange(e.target.value)} {...attrs} />, write: (s, v) => { s.project.target_date = v || null; } },
     { path: "project.programme_summary", key: "programme_summary", label: fieldLabel(ov, "programme_summary", "Programme / besoin principal"), value: p.programme_summary, selector: "[data-canon-programme]", input: (value, onChange, attrs) => <textarea rows={3} value={value || ""} onChange={(e) => onChange(e.target.value)} {...attrs} />, write: (s, v) => { s.project.programme_summary = v || null; } },
   ].filter((field) => !field.key || own(field.key)).map((field) => ({ ...field, save: (value) => update((s) => field.write(s, value)) }));
-  return <section className="canon-card" data-canon-project><h3>Projet et programme</h3>
-    <ProjectAnswerReview projectId={id} fields={answers} editable={editable} settle={settle} refresh={refresh} />
+  return <section className="canon-card is-grid" data-canon-project><h3>Projet et programme</h3>
+    {slotOf("review") && createPortal(<ProjectAnswerReview projectId={id} fields={answers} editable={editable} settle={settle} refresh={refresh} />, slotOf("review"))}
     {placeFields(sl, "project", [
       ["project_nature", <label>{fieldLabel(ov, "project_nature", "Nature du projet")}<FeasFieldPencil fieldKey="project_nature" code={p.project_nature} label={fieldLabel(ov, "project_nature", "Nature du projet")} options={enums.projectNature.map((v) => ({ code: v, label: v === "UNKNOWN" ? NOT_KNOWN : labels[v] }))} projectId={id} /><AnswerChoice ov={ov} fieldKey="project_nature" value={p.project_nature} disabled={!editable} attrs={{ "data-canon-field": "project.project_nature" }} onChange={(v) => update((s) => { s.project.project_nature = v; })} options={visibleCodes(ov, "project_nature", enums.projectNature, p.project_nature).map((v) => [v, v === "UNKNOWN" ? NOT_KNOWN : answerText(ov, "project_nature", v, labels[v])])} /></label>],
       ["occupied_site", <label>{fieldLabel(ov, "occupied_site", "Site occupé")}<FeasFieldPencil fieldKey="occupied_site" code={p.occupied_site} label={fieldLabel(ov, "occupied_site", "Site occupé")} options={[{ code: "TRUE", label: "Oui" }, { code: "FALSE", label: "Non" }, { code: "UNKNOWN", label: NOT_KNOWN }]} projectId={id} /><TriState overrides={ov} fieldKey="occupied_site" value={p.occupied_site} disabled={!editable} label={fieldLabel(ov, "occupied_site", "Site occupé")} data-canon-field="project.occupied_site" onChange={(v) => update((s) => { s.project.occupied_site = v; })} /></label>],
       ["building_type", <label><FieldTitle ov={ov} fieldKey="building_type" standard="Destination du bâtiment" id={id} /><select data-canon-driver="building_type" disabled={!editable} value={p.cadrage_drivers?.building_type || "UNKNOWN"} onChange={(e) => update((s) => { (s.project.cadrage_drivers ||= newDrivers()).building_type = e.target.value; })}>{Object.entries(BUILDING_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></label>],
-      ["target_date", <label><FieldTitle ov={ov} fieldKey="target_date" standard="Échéance souhaitée de livraison" id={id} type="date" /> (facultative)<input type="date" data-canon-field="project.target_date" disabled={!editable} value={p.target_date || ""} onChange={(e) => update((s) => { s.project.target_date = e.target.value || null; })} /></label>],
       ["programme_summary", <label><FieldTitle ov={ov} fieldKey="programme_summary" standard="Programme / besoin principal" id={id} /><textarea data-canon-programme rows={3} disabled={!editable} value={p.programme_summary || ""} onChange={(e) => update((s) => { s.project.programme_summary = e.target.value || null; })} /></label>],
     ].filter(([key]) => asked(ov, key, requiredGetters(state)[key])), moves, dnd)}
+    <SectionComplements section="project" state={state} update={update} editable={editable} id={id} ov={ov} />
   </section>;
 }
 
@@ -203,26 +240,11 @@ const ASBESTOS_LABEL = { NONE: "Aucun", TO_DIAGNOSE: "À diagnostiquer", DIAGNOS
 const newDrivers = () => ({ building_type: "UNKNOWN", areas: {}, levels: null, existing_lift: "UNKNOWN", interventions: Object.fromEntries(INTERVENTIONS.map(([k]) => [k, "UNKNOWN"])), asbestos_status: "UNKNOWN", structural_knowledge: "UNKNOWN", soil_knowledge: "UNKNOWN" });
 
 /** 1027 : les 20 champs du contrat d'impact qui manquaient au Cadrage. Vide = inconnu (jamais 0, jamais « Non »). */
-const COMPLEMENT_GROUPS = [
-  ["Projet et exploitation", [["buildings", "Nombre de bâtiments", "number"], ["capacity", "Capacité / effectif cible", "text"], ["basement", "Sous-sol présent", "tri"], ["activity", "Maintien de l’activité pendant les travaux", "tri"], ["zones", "Zones / secteurs du projet", "text"], ["phasing", "Phasage / interventions par étapes", "textarea"]]],
-  ["Site et terrain", [["parcel_area_m2", "Surface de la parcelle (m²)", "number"], ["access", "Accès au site / contraintes d’accès", "text"], ["delivery", "Livraisons / approvisionnement", "text"], ["work_hours", "Horaires / plages d’intervention", "text"], ["footprint", "Emprise disponible pour le chantier", "text"], ["servitudes", "Servitudes / contraintes du site", "text"]]],
-  ["Existant et diagnostics", [["lead", "Plomb", "tri"], ["pollution", "Pollution / sols pollués", "tri"], ["existing_plans", "Plans de l’existant disponibles", "tri"], ["existing_condition", "État général de l’existant", "text"]]],
-  ["Réglementaire et calendrier", [["heritage", "Contrainte patrimoniale / ABF", "tri"], ["flood", "Risque inondation / PPRI", "tri"], ["start_date", "Date de démarrage cible", "date"], ["duration", "Durée cible / contractuelle", "text"]]],
-];
-
-function CanonComplements({ d, update, editable, id, ov }) {
-  const c = d.complements || {};
-  const set = (key, value) => update((s) => { const drivers = (s.project.cadrage_drivers ||= newDrivers()); (drivers.complements ||= {})[key] = value === "" ? null : value; });
-  return <fieldset data-canon-complements><legend>Compléments du cadrage <small>(laissez vide si inconnu)</small></legend>
-    {COMPLEMENT_GROUPS.map(([title, all]) => [title, all.filter(([key]) => asked(ov, `complement_${key}`, c[key]))]).filter(([, fields]) => fields.length).map(([title, fields]) => <div key={title} data-canon-complement-group={title}><b className="canon-sub">{title}</b><div className="canon-row">
-      {fields.map(([key, label, type]) => <label key={key} className={type === "textarea" ? "wide" : ""}><FieldTitle ov={ov} fieldKey={`complement_${key}`} standard={label} id={id} type={type === "number" ? "number" : undefined} />
-        {type === "tri" ? <TriState value={c[key] || "UNKNOWN"} disabled={!editable} label={label} data-canon-complement={key} onChange={(v) => set(key, v)} />
-          : type === "textarea" ? <textarea rows={2} disabled={!editable} data-canon-complement={key} value={c[key] || ""} onChange={(e) => set(key, e.target.value)} />
-          : type === "number" ? <input type="number" min="0" disabled={!editable} data-canon-complement={key} value={asInput(c[key])} onChange={(e) => set(key, toNum(e.target.value))} />
-          : <input type={type === "date" ? "date" : "text"} disabled={!editable} data-canon-complement={key} value={c[key] || ""} onChange={(e) => set(key, e.target.value)} />}
-      </label>)}</div></div>)}
-  </fieldset>;
-}
+const COMPLEMENT_FIELDS = [["buildings", "Nombre de bâtiments", "number"], ["capacity", "Capacité / effectif cible", "text"], ["zones", "Zones / secteurs du projet", "text"],
+  ["basement", "Sous-sol présent", "tri"], ["lead", "Plomb", "tri"], ["pollution", "Pollution / sols pollués", "tri"], ["existing_plans", "Plans de l’existant disponibles", "tri"], ["existing_condition", "État général de l’existant", "text"],
+  ["parcel_area_m2", "Surface de la parcelle (m²)", "number"], ["access", "Accès au site / contraintes d’accès", "text"], ["servitudes", "Servitudes / contraintes du site", "text"],
+  ["heritage", "Contrainte patrimoniale / ABF", "tri"], ["flood", "Risque inondation / PPRI", "tri"], ["activity", "Maintien de l’activité pendant les travaux", "tri"], ["delivery", "Livraisons / approvisionnement", "text"], ["work_hours", "Horaires / plages d’intervention", "text"], ["footprint", "Emprise disponible pour le chantier", "text"],
+  ["start_date", "Date de démarrage cible", "date"], ["duration", "Durée cible / contractuelle", "text"], ["phasing", "Phasage / interventions par étapes", "textarea"]];
 
 /** Cadrage V2.3.1 : réponses structurantes → composants de coût et études & actions. Le recalcul est idempotent, préserve les exclusions et n'inclut jamais une réponse « Inconnu ». */
 function CanonDrivers({ state, update, editable, id }) {
@@ -240,7 +262,7 @@ function CanonDrivers({ state, update, editable, id }) {
     ].filter(([key]) => asked(ov, key, d[key])), moves, dnd)}</div>
     <fieldset data-canon-areas><legend>Surfaces <small>(laissez vide si inconnu)</small></legend><div className="canon-row">{AREAS.filter(([k]) => asked(ov, `area_${k}`, (d.areas || {})[k])).map(([k, label]) => <label key={k}><FieldTitle ov={ov} fieldKey={`area_${k}`} standard={label} id={id} type="number" /><input type="number" min="0" disabled={!editable} data-canon-area={k} value={asInput((d.areas || {})[k])} onChange={(e) => update((s) => { (s.project.cadrage_drivers ||= newDrivers()).areas[k] = toNum(e.target.value); })} /></label>)}</div></fieldset>
     <fieldset data-canon-interventions><legend>Interventions prévues</legend><div className="canon-grid">{INTERVENTIONS.filter(([k]) => asked(ov, `intervention_${k}`, (d.interventions || {})[k])).map(([k, label]) => <label key={k}><FieldTitle ov={ov} fieldKey={`intervention_${k}`} standard={label} id={id} /><TriState value={(d.interventions || {})[k]} disabled={!editable} label={label} data-canon-intervention={k} onChange={(v) => update((s) => { (s.project.cadrage_drivers ||= newDrivers()).interventions[k] = v; })} /></label>)}</div></fieldset>
-    <CanonComplements d={d} update={update} editable={editable} id={id} ov={ov} />
+    <SectionComplements section="existing" state={state} update={update} editable={editable} id={id} ov={ov} />
   </section>;
 }
 
@@ -260,9 +282,9 @@ const asked = (ov, key, value) => ov?.overrides?.[key]?.section !== OFF || !miss
 const movesOf = (ov) => Object.fromEntries(Object.entries(ov?.overrides || {}).filter(([, value]) => value?.section && value.section !== OFF).map(([key, value]) => [key, value.section]));
 
 /** FEAS-FIELDS-EDITABLE-001 : libellé d'un champ (celui de l'agence ou du projet s'il existe) + crayon qui ouvre le même panneau que les autres champs. */
-function FieldTitle({ ov, fieldKey, standard, id, type = "text" }) {
+function FieldTitle({ ov, fieldKey, standard, id, type = "text", note }) {
   const text = fieldLabel(ov, fieldKey, standard);
-  return <>{text}<FeasFieldPencil fieldKey={fieldKey} label={text} type={type} options={[]} projectId={id} /></>;
+  return <><span>{text}{note && <span className="cadrage-optional"> {note}</span>}</span><FeasFieldPencil fieldKey={fieldKey} label={text} type={type} options={[]} projectId={id} /></>;
 }
 
 /** FEAS-FIELDS-EDITABLE-001 : champs que l'agence a marqués « obligatoires » et qui ne sont pas encore renseignés (« Non connu à ce stade » compte comme à compléter). Rappel seulement : rien n'est bloqué. */
@@ -305,6 +327,7 @@ function CanonSites({ state, update, editable, enums, labels, id }) {
       {editable && <button type="button" className="link-button" data-canon-remove-site onClick={() => { if (!referenced(site.id) || window.confirm("Ce site est utilisé par un scénario : le retirer créera un point à traiter. Continuer ?")) update((s) => { s.sites.splice(i, 1); }); }}>Retirer ce site</button>}
     </div>)}
     {editable && <button type="button" className="secondary" data-canon-add-site onClick={() => update((s) => { s.sites.push({ id: uid("SITE"), label: `Site ${s.sites.length + 1}`, address: null, constraints: [], servitudes: [], land_control: "UNKNOWN", source_refs: [] }); })}>Ajouter un site</button>}
+    <SectionComplements section="sites" state={state} update={update} editable={editable} id={id} ov={ov} />
   </section>;
 }
 
@@ -313,7 +336,8 @@ function CanonRegulatory({ state, update, editable, id }) {
   const ov = useFeasOverrides(id);
   return <section className="canon-card" data-canon-regulatory><h3>Contraintes réglementaires et d’exploitation</h3>
     <p className="muted">Quatre catégories distinctes ; rien n’est déduit de la nature du projet.</p>
-    {REGULATORY.filter(([key]) => asked(ov, key, state.site_and_regulatory[key])).map(([key, label]) => <label key={key}><FieldTitle ov={ov} fieldKey={key} standard={label} id={id} /> <small>(une par ligne)</small><textarea rows={2} disabled={!editable} data-canon-regulatory-field={key} value={(state.site_and_regulatory[key] || []).join("\n")} onChange={(e) => update((s) => { s.site_and_regulatory[key] = lines(e.target.value); })} /></label>)}
+    {REGULATORY.filter(([key]) => asked(ov, key, state.site_and_regulatory[key])).map(([key, label]) => <label key={key}><FieldTitle ov={ov} fieldKey={key} standard={label} id={id} note="une par ligne" /><textarea rows={2} disabled={!editable} data-canon-regulatory-field={key} value={(state.site_and_regulatory[key] || []).join("\n")} onChange={(e) => update((s) => { s.site_and_regulatory[key] = lines(e.target.value); })} /></label>)}
+    <SectionComplements section="regulatory" state={state} update={update} editable={editable} id={id} ov={ov} />
   </section>;
 }
 
@@ -321,9 +345,9 @@ function CanonFramework({ state, update, editable, id }) {
   const f = state.financial_framework, ov = useFeasOverrides(id);
   return <section className="canon-card canon-budget" data-canon-framework><h3>Cadre financier</h3>
     <div className="canon-ceiling" data-canon-ceiling><b>Budget travaux annoncé</b> <small>Repère de comparaison : il ne crée aucun coût et n’est pas une estimation.</small>
-      {asked(ov, "budget_ceiling_eur", f.budget_ceiling_eur) && <label><FieldTitle ov={ov} fieldKey="budget_ceiling_eur" standard="Montant du budget travaux (€ HT)" id={id} type="number" /> — facultatif<input type="number" min="0" disabled={!editable} data-canon-field="financial_framework.budget_ceiling_eur" value={asInput(f.budget_ceiling_eur)} onChange={(e) => update((s) => { s.financial_framework.budget_ceiling_eur = toNum(e.target.value); })} /></label>}
+      {asked(ov, "budget_ceiling_eur", f.budget_ceiling_eur) && <label><FieldTitle ov={ov} fieldKey="budget_ceiling_eur" standard="Montant du budget travaux (€ HT)" id={id} type="number" note="Facultatif" /><input type="number" min="0" disabled={!editable} data-canon-field="financial_framework.budget_ceiling_eur" value={asInput(f.budget_ceiling_eur)} onChange={(e) => update((s) => { s.financial_framework.budget_ceiling_eur = toNum(e.target.value); })} /></label>}
       {asked(ov, "budget_source", f.budget_ceiling_source_refs) && <label><FieldTitle ov={ov} fieldKey="budget_source" standard="Source du montant" id={id} /><input disabled={!editable} value={(f.budget_ceiling_source_refs || []).join(", ")} onChange={(e) => update((s) => { s.financial_framework.budget_ceiling_source_refs = e.target.value.split(",").map((x) => x.trim()).filter(Boolean); })} /></label>}</div>
-    {asked(ov, "funding_constraints", f.funding_constraints) && <label><FieldTitle ov={ov} fieldKey="funding_constraints" standard="Contraintes de financement" id={id} /> <small>(une par ligne)</small><textarea rows={2} disabled={!editable} value={(f.funding_constraints || []).join("\n")} onChange={(e) => update((s) => { s.financial_framework.funding_constraints = lines(e.target.value); })} /></label>}
+    {asked(ov, "funding_constraints", f.funding_constraints) && <label><FieldTitle ov={ov} fieldKey="funding_constraints" standard="Contraintes de financement" id={id} note="une par ligne" /><textarea rows={2} disabled={!editable} value={(f.funding_constraints || []).join("\n")} onChange={(e) => update((s) => { s.financial_framework.funding_constraints = lines(e.target.value); })} /></label>}
     {asked(ov, "framework_notes", f.notes) && <label><FieldTitle ov={ov} fieldKey="framework_notes" standard="Notes" id={id} /><textarea rows={2} disabled={!editable} value={f.notes || ""} onChange={(e) => update((s) => { s.financial_framework.notes = e.target.value || null; })} /></label>}
     {f.notes && <label><input type="checkbox" disabled={!editable} checked={!!f.include_notes_in_notice} onChange={e => update(s => { s.financial_framework.include_notes_in_notice = e.target.checked; })} /> Inclure cette note dans la notice</label>}
     {f.notes && <label><input type="checkbox" disabled={!editable} checked={!!f.create_action} onChange={e => update(s => { s.financial_framework.create_action = e.target.checked; })} /> Créer un point à traiter à partir de cette note</label>}
@@ -435,7 +459,7 @@ function EstimateTable({ id, state, scenario, index, update, editable, replace, 
     setRefs((await apiFetch(`/cctps/${id}/feasibility/canonical/price-references?${q}`)).references);
   });
   const applyPrice = (c) => act(async () => { await api231(id, "price-references/apply", "POST", { scenario_id: scenario.id, cost_component_id: c.id, standard_price_id: pick.id, selected_value: pick.value, department: department || null }); replace(await getCanonicalState(id)); setDrawer(null); setMsg("Prix appliqué : fourchette de faisabilité indicative, à confirmer par un chiffrage."); });
-  const useSuggestion = (c) => act(async () => { await api231(id, "price-suggestions/accept", "POST", { scenario_id: scenario.id, cost_component_id: c.id, department: department || null }); replace(await getCanonicalState(id)); setMsg("Prix retenu : fourchette de faisabilité indicative, à confirmer par un chiffrage."); });
+  const useSuggestion = (c, level) => act(async () => { await api231(id, "price-suggestions/accept", "POST", { scenario_id: scenario.id, cost_component_id: c.id, department: department || null, ...(level ? { level } : {}) }); replace(await getCanonicalState(id)); setMsg("Prix retenu : fourchette de faisabilité indicative, à confirmer par un chiffrage."); });
   // un seul prix agence par poste : s'il existe déjà, il est mis à jour et son historique est conservé
   const saveForAgency = (c, price = c.pricing?.unit_price_eur) => act(async () => {
     const same = price === c.pricing?.unit_price_eur ? c.pricing : {};
@@ -500,9 +524,10 @@ function EstimateTable({ id, state, scenario, index, update, editable, replace, 
                     {p.min_unit_price_eur != null && p.max_unit_price_eur != null && <small className="est-sub est-range">{unitEur(p.min_unit_price_eur)}–{unitEur(p.max_unit_price_eur)} · indicatif</small>}{p.confidence === "LOW" && <small className="est-sub warn" data-feas-low>confiance faible</small>}
                     {editable && !excluded && <button type="button" className="est-use" data-feas-price-edit onClick={() => setEditPrice(c.id)}>Modifier</button>}</>
                 : sug ? <><button type="button" className="est-value est-main" data-feas-price-text disabled={!editable} onClick={() => setEditPrice(c.id)} title="Cliquer pour saisir votre propre prix"><b data-feas-suggestion data-suggestion-level={sug.level}>{unitEur(sug.unit_price_eur)}/{unitText}</b></button> <span className={`est-tag ${sug.level === "AGENCY_CURATED" ? "agency" : ""}`} data-feas-price-tag>{sug.level === "AGENCY_CURATED" ? "Standard agence" : "Prix indicatif"}</span>
-                    <small className="est-sub" data-feas-provenance="SUGGESTED" data-feas-badge title={sug.label}>{sug.level === "AGENCY_CURATED" ? "Prix issu de votre bibliothèque agence" : sug.out_of_region ? "Benchmark Normandie · hors région · indicatif" : `${SUGGEST_TEXT[sug.level]} · indicatif`}</small>
+                    <small className="est-sub" data-feas-provenance="SUGGESTED" data-feas-badge title={sug.label}>{sug.level === "AGENCY_CURATED" ? "Prix issu de votre bibliothèque agence" : sug.level === "CLIENT_HISTORY" ? sug.reason : sug.out_of_region ? "Benchmark Normandie · hors région · indicatif" : `${SUGGEST_TEXT[sug.level]} · indicatif`}</small>
                     {sug.min_unit_price_eur != null && sug.max_unit_price_eur != null && <small className="est-sub est-range">Fourchette{sug.level === "AGENCY_CURATED" ? "" : " indicative"} : {unitEur(sug.min_unit_price_eur)}–{unitEur(sug.max_unit_price_eur)}/{unitText}</small>}
                     {["STANDARD_NORMANDIE", "REFERENCE_EXTERNAL"].includes(sug.level) && <small className="est-sub" data-feas-no-agency>Aucun prix agence pour ce poste : à vérifier et à adapter à votre opération.</small>}
+                    {sug.options?.length > 1 && editable ? <details className="est-choices" data-feas-price-options><summary>Autres prix ({sug.options.length - 1})</summary>{sug.options.slice(1).map((one) => <button key={one.level} type="button" data-feas-price-option={one.level} onClick={() => useSuggestion(c, one.level)}><b>{unitEur(one.unit_price_eur)}/{unitText}</b><small>{one.level === "CLIENT_HISTORY" ? one.reason : `${SUGGEST_TEXT[one.level]}${one.level === "AGENCY_CURATED" ? "" : ", indicatif"}`}</small></button>)}</details> : null}
                     {sug.standard_alternative && <small className="est-sub est-range" data-feas-standard-alt>Standard Calepin : {unitEur(sug.standard_alternative.unit_price_eur)}/{unitText}</small>}
                     {editable && <span className="est-price-actions"><button type="button" className="est-use" data-feas-use-suggestion onClick={() => useSuggestion(c)} title={`Utiliser ${unitEur(sug.unit_price_eur)}/${unitText}`}>Utiliser</button> <button type="button" className="est-use" data-feas-price-edit onClick={() => setEditPrice(c.id)}>Modifier</button></span>}</>
                 : <>{auto && suggest && !excluded && <small className="est-sub" data-feas-no-price>Aucun prix de référence disponible</small>}<button type="button" className="est-value est-tochiffrer" data-feas-provenance="NONE" data-feas-price-text disabled={!editable || excluded} onClick={() => setEditPrice(c.id)}>{editable && !excluded ? "Renseigner un prix" : "À chiffrer"}</button></>}</td>
@@ -636,20 +661,6 @@ function ScenarioCard({ sc, i, state, update, editable, enums, labels }) {
   </article>;
 }
 
-function CanonDecision({ state, update, editable, enums, labels }) {
-  const d = state.decision;
-  const set = (key) => (e) => update((s) => { s.decision[key] = e.target.value === "" ? null : e.target.value; });
-  return <section className="canon-card" id="feas-canon-decision" data-canon-decision><h3>Décision du MOE</h3>
-    <p className="muted">Calepin ne propose ni ne prend aucune décision : elle reste celle du MOE (aucun score ne la modifie).</p>
-    <div className="canon-row"><label>Statut<select disabled={!editable} data-canon-decision-status value={d.status} onChange={(e) => update((s) => { s.decision.status = e.target.value; if (e.target.value !== "VALIDATED") s.decision.validated_by_moe = false; })}>{enums.decisionStatus.map((v) => <option key={v} value={v}>{({ UNDECIDED: "Non décidée", PROPOSED: "Proposée", VALIDATED: "Validée" })[v]}</option>)}</select></label>
-      <label>Décision<select disabled={!editable} data-canon-decision-type value={d.decision_type || ""} onChange={set("decision_type")}><option value="">—</option>{enums.decisionType.map((v) => <option key={v} value={v}>{labels[v]}</option>)}</select></label>
-      <label>Scénario<select disabled={!editable} data-canon-decision-scenario value={d.scenario_id || ""} onChange={set("scenario_id")}><option value="">—</option>{state.scenarios.map((sc) => <option key={sc.id} value={sc.id}>{sc.label}</option>)}</select></label></div>
-    {d.status === "VALIDATED" && <Check disabled={!editable} checked={d.validated_by_moe === true} data-canon-moe-validation onChange={(on) => update((s) => { s.decision.validated_by_moe = on; })}>Je valide cette décision en tant que MOE</Check>}
-    <label>Justification<textarea rows={2} disabled={!editable} value={d.rationale || ""} onChange={set("rationale")} /></label>
-    <label>Conditions et réserves <small>(une par ligne)</small><textarea rows={2} disabled={!editable} value={(d.conditions || []).join("\n")} onChange={(e) => update((s) => { s.decision.conditions = lines(e.target.value); })} /></label>
-  </section>;
-}
-
 const ITEM_TYPE_LABEL = { DOCUMENT: "Document", INVESTIGATION: "Investigation", STUDY: "Étude", VISIT: "Visite", QUOTE: "Devis", VALIDATION: "Validation", ACTION: "Action", OTHER: "Autre" };
 function CanonInvestigations({ state, update, editable, enums, labels }) {
   return <section className="canon-card" data-canon-investigations><h3>Études &amp; actions</h3>
@@ -667,108 +678,3 @@ function CanonInvestigations({ state, update, editable, enums, labels }) {
   </section>;
 }
 
-function NoticeBlocks({ blocks }) {
-  return blocks.map((b, n) => b.type === "heading" ? <h5 key={n}>{b.text}</h5> : b.type === "table" ? <div key={n} className="notice-table-wrap" data-notice-table>{b.title && <b>{b.title}</b>}<table className="notice-table"><thead><tr>{b.columns.map((c, k) => <th key={k}>{c}</th>)}</tr></thead><tbody>{b.rows.map((row, r) => <tr key={r}>{row.map((cell, k) => k === 0 ? <th key={k} scope="row">{cell}</th> : <td key={k}>{cell}</td>)}</tr>)}</tbody></table></div> : b.type === "list" ? <div key={n}>{b.title && <b>{b.title}</b>}<ul>{b.items.map((x, k) => <li key={k}>{x}</li>)}</ul></div> : <p key={n}>{b.text}</p>);
-}
-
-/** Écran Notice : un livrable, pas un outil de debug. En-tête (Aperçu / Exporter), UNE carte « Décision du MOE », puis le document lui-même (six sections, annexes repliées) tenu à jour automatiquement. */
-function NoticeScreen({ id, state, update, editable, enums, labels, issues, legacy }) {
-  const [result, setResult] = useState(null), [blocked, setBlocked] = useState(null), [error, setError] = useState(""), [sources, setSources] = useState(false), [active, setActive] = useState(null), [saveState, setSaveState] = useState("");
-  const activeRef = useRef(null); activeRef.current = active;
-  const [moaPreview, setMoaPreview] = useState(false);
-  const doc = useRef(null);
-  const load = async (mode = "DRAFT") => {
-    setError(""); setBlocked(null);
-    try { setResult(await canonicalNotice(id, mode, null)); } catch (e) { if (e?.detail?.code === "NOTICE_BLOCKED") { setBlocked(e.detail); } else setError(errorText(e)); }
-  };
-  useEffect(() => { const timer = setTimeout(() => load("DRAFT"), 250); return () => clearTimeout(timer); }, [id, JSON.stringify(state.decision), JSON.stringify(state.scenarios), JSON.stringify(state.investigations), JSON.stringify(state.financial_framework), JSON.stringify(state.project)]); // eslint-disable-line react-hooks/exhaustive-deps
-  const notice = result?.notice;
-  const download = async (format) => { setError(""); try { await downloadCanonicalNotice(id, format); } catch (e) { setError(errorText(e)); } };
-  // Menu d'export : se referme au clic à l'extérieur ou sur Échap ; une notice incomplète demande confirmation ; un seul export à la fois.
-  const exportMenu = useRef(null);
-  const [exporting, setExporting] = useState(false);
-  const closeExport = () => { if (exportMenu.current) exportMenu.current.open = false; };
-  const missingCount = (notice?.readiness?.items || []).filter((item) => !item.ok).length;
-  const exportAs = async (format) => {
-    closeExport();
-    if (exporting) return;
-    if (notice?.readiness && !notice.readiness.ready && !window.confirm(`La Notice contient encore ${missingCount} élément${missingCount > 1 ? "s" : ""} à vérifier.\nVoulez-vous tout de même l’exporter ?`)) return;
-    setExporting(true);
-    try { await download(format); } finally { setExporting(false); }
-  };
-  useEffect(() => {
-    const onDown = (event) => { if (exportMenu.current?.open && !exportMenu.current.contains(event.target)) closeExport(); };
-    const onKey = (event) => { if (event.key === "Escape") closeExport(); };
-    document.addEventListener("mousedown", onDown); document.addEventListener("keydown", onKey);
-    return () => { document.removeEventListener("mousedown", onDown); document.removeEventListener("keydown", onKey); };
-  }, []);
-  const saveSection = async (sectionId, text) => { try { await apiFetch(`/cctps/${id}/feasibility/canonical/notice/sections/${sectionId}`, { method: "PUT", body: JSON.stringify({ text }) }); await load("DRAFT"); } catch (e) { setError(errorText(e)); } };
-  const reviewSection = async (sectionId, action) => { try { await apiFetch(`/cctps/${id}/feasibility/canonical/notice/sections/${sectionId}/review`, { method: "POST", body: JSON.stringify({ action }) }); await load("DRAFT"); } catch (e) { setError(errorText(e)); } };
-  const flat = (section) => section.blocks.flatMap((block) => (block.type === "table" ? [...(block.title ? [block.title] : []), ...block.rows.map((row) => `• ${row.join(" — ")}`)] : block.type === "list" ? [...(block.title ? [block.title] : []), ...block.items.map((item) => `• ${item}`)] : [block.text || ""])).join("\n");
-  // Édition directe : un clic dans un paragraphe le rend modifiable ; enregistrement automatique après une courte pause et à la sortie du champ.
-  const canEdit = editable && !moaPreview;
-  const saveTimer = useRef(null);
-  const persist = async (sectionId, text) => {
-    setSaveState("saving");
-    try { await apiFetch(`/cctps/${id}/feasibility/canonical/notice/sections/${sectionId}`, { method: "PUT", body: JSON.stringify({ text }) }); await load("DRAFT"); setSaveState("saved"); setError(""); }
-    catch (e) { setSaveState("error"); setError(`${errorText(e)} Votre texte est conservé : modifiez-le à nouveau pour réessayer.`); }
-  };
-  const startSection = (sectionId, text) => setActive({ id: sectionId, text, base: text });
-  const typeSection = (sectionId, text) => {
-    setActive((current) => ({ ...current, text }));
-    window.clearTimeout(saveTimer.current);
-    setSaveState("pending");
-    saveTimer.current = window.setTimeout(() => persist(sectionId, text), 1200);
-  };
-  const leaveSection = async (sectionId) => {
-    window.clearTimeout(saveTimer.current);
-    const current = activeRef.current;
-    if (current && current.id === sectionId && current.text !== current.base) await persist(sectionId, current.text);
-    setActive((now) => (now?.id === sectionId ? null : now));
-  };
-  const Section = ({ section, number }) => <section key={section.id} className="notice-section" data-canon-notice-section={section.id} data-notice-edited={section.edited ? "true" : undefined}>
-    <h3>{number}{section.title}{section.edited && <small className="muted"> · texte modifié</small>}{!moaPreview && section.status && <span className={`notice-state state-${section.status}`} data-notice-state={section.status}>{({ TO_REVIEW: "À vérifier", EDITED: "Modifié", VALIDATED: "Validé", SOURCE_CHANGED: "Source modifiée" })[section.status]}</span>}</h3>
-    {!moaPreview && section.source_changed && <div className="notice-source-changed" role="alert" data-notice-source-changed><b>⚠ Les données sources de ce paragraphe ont changé.</b>
-      {section.proposal && <div className="notice-compare" data-notice-compare><div><small>Version actuelle</small><pre>{section.override ?? "(texte généré précédent)"}</pre></div><div><small>Nouvelle proposition Calepin</small><pre>{section.proposal}</pre></div></div>}
-      {editable && <div className="notice-source-actions"><button type="button" className="secondary" data-notice-keep onClick={() => reviewSection(section.id, "keep")}>Conserver mon texte</button><button type="button" className="secondary" data-notice-update onClick={() => saveSection(section.id, "")}>Mettre à jour avec la proposition</button></div>}</div>}
-    {active?.id === section.id ? <div className="notice-edit" data-notice-inline-edit><textarea autoFocus className="notice-inline-textarea" rows={Math.max(4, active.text.split("\n").length + 1)} value={active.text} aria-label={`Texte de la section ${section.title}`} onChange={(e) => typeSection(section.id, e.target.value)} onBlur={() => leaveSection(section.id)} /></div>
-      : <div className={canEdit ? "notice-live" : undefined} data-notice-live={canEdit ? "true" : undefined} title={canEdit ? "Cliquez pour modifier ce texte" : undefined} onClick={canEdit ? () => startSection(section.id, section.override ?? flat(section)) : undefined}>{section.edited ? <p className="notice-override" data-notice-override>{section.override}</p> : <NoticeBlocks blocks={section.blocks} />}</div>}
-    {sources && !moaPreview && (section.sources || []).length > 0 && <aside className="notice-sources" data-notice-section-sources><b>Sources</b><ul>{section.sources.map((s, k) => <li key={k}>{s}</li>)}</ul></aside>}
-    {canEdit && !section.source_changed && <button type="button" className="link-button" data-notice-validate onClick={() => reviewSection(section.id, section.status === "VALIDATED" ? "unvalidate" : "validate")}>{section.status === "VALIDATED" ? "Retirer la validation" : "Marquer comme validé"}</button>}
-    {canEdit && (section.history || []).length > 0 &&<details className="notice-history" data-notice-history><summary>Versions précédentes ({section.history.length})</summary><ul>{[...section.history].reverse().map((h, k) => <li key={k}><small>{h.by} · {String(h.at).slice(0, 16).replace("T", " ")}</small><pre>{h.text}</pre>{editable && <button type="button" className="link-button" onClick={() => saveSection(section.id, h.text)}>Restaurer cette version</button>}</li>)}</ul></details>}
-    {section.edited && canEdit && <button type="button" className="link-button" data-notice-restore data-notice-reset-section onClick={() => persist(section.id, "")}>Restaurer la proposition Calepin</button>}
-  </section>;
-  return <div className="notice-screen" data-notice-screen>
-    <header className="notice-head"><div><h2>Notice de faisabilité</h2><p className="muted">Synthèse de l’étude initiale du projet.</p></div>
-      <div className="notice-actions" data-notice-actions>
-        <button type="button" className="secondary notice-btn" data-notice-preview aria-pressed={moaPreview} onClick={() => { setMoaPreview(!moaPreview); setActive(null); doc.current?.scrollIntoView({ behavior: "smooth", block: "start" }); }}><Eye size={16} aria-hidden="true" /> {moaPreview ? "Retour à l’édition" : "Aperçu MOA"}</button>
-        <details className="row-menu notice-export" data-notice-export-menu ref={exportMenu}><summary className="primary notice-btn" role="button" aria-haspopup="menu"><Download size={16} aria-hidden="true" /> Exporter <span aria-hidden="true">▾</span></summary><div className="row-menu-list" role="menu">
-          <button type="button" role="menuitem" data-notice-export="docx" onClick={() => exportAs("docx")}>Exporter Word</button>
-          <button type="button" role="menuitem" data-notice-export="pdf" onClick={() => exportAs("pdf")}>Exporter PDF</button>
-          {editable && <button type="button" role="menuitem" data-canon-notice-validated onClick={() => { closeExport(); load("VALIDATED"); }}>Contrôler la version validée</button>}</div></details>
-        {exporting && <small className="muted" role="status" data-notice-exporting>Génération de la notice…</small>}
-        {notice?.readiness && !notice.readiness.ready && !exporting && <small className="muted notice-export-hint" data-notice-export-hint>{missingCount} critère{missingCount > 1 ? "s" : ""} à vérifier avant l’envoi.</small>}</div></header>
-    {error && <div className="err" role="alert">{error}</div>}
-    <section className="notice-decision-card canon-card" data-notice-decision>
-      {legacy?.renderDecision?.()}
-      <div className="notice-opinion" data-notice-opinion style={{ display: "grid", gap: 6, margin: "8px 0" }}><b>Avis global de faisabilité</b>
-        <select aria-label="Avis global de faisabilité" disabled={!editable} value={state.feasibility_opinion?.value || ""} onChange={(e) => update((s) => { s.feasibility_opinion = { ...(s.feasibility_opinion || {}), value: e.target.value || null }; })}><option value="">Aucun avis pour l’instant</option>{(enums.feasibilityOpinion || []).map((v) => <option key={v} value={v}>{labels[v]}</option>)}</select>
-        <textarea rows={2} disabled={!editable} placeholder="Justification (reprise dans la Notice)" aria-label="Justification de l’avis" value={state.feasibility_opinion?.text || ""} onChange={(e) => update((s) => { s.feasibility_opinion = { ...(s.feasibility_opinion || {}), text: e.target.value }; })} /></div>
-      <details className="notice-formal" data-canon-decision-details><summary>Validation formelle de la décision</summary><CanonDecision state={state} update={update} editable={editable} enums={enums} labels={labels} /></details>
-    </section>
-    {blocked && <div className="canon-blocked" role="alert" data-canon-notice-blocked><b>{blocked.message}</b><ul>{blocked.issues.map((i, n) => <li key={n}>{i.message}</li>)}</ul></div>}
-    <div ref={doc} className="notice-doc-wrap" data-feasibility-panel="notice" data-notice-status={notice ? "UP_TO_DATE" : "LOADING"}>
-      {!notice ? <p className="muted" data-notice-loading>Préparation de la notice…</p> : <article className="canon-notice" data-canon-notice-document data-canon-notice data-mode={notice.mode}>
-        {!moaPreview && <div className="notice-toolbar"><span className="notice-uptodate" data-notice-uptodate>✓ Notice à jour</span>
-          <span className="notice-tools">{canEdit && <span className="notice-savestate" role="status" data-notice-save-state={saveState || "idle"}>{saveState === "saving" || saveState === "pending" ? "Enregistrement…" : saveState === "saved" ? "✓ Enregistré" : saveState === "error" ? "⚠ Non enregistré" : "Cliquez dans le texte pour le modifier"}</span>}
-            <button type="button" className="secondary notice-btn" data-notice-sources-toggle aria-pressed={sources} onClick={() => setSources(!sources)}><Info size={15} aria-hidden="true" /> {sources ? "Masquer les sources" : "Voir les sources"}</button></span></div>}
-        <h4>{notice.title}</h4>
-        {!moaPreview && notice.draft_notice && <p className="canon-draft" data-canon-draft-banner>{notice.draft_notice}</p>}
-        {(notice.key_figures || []).length > 0 && <dl className="feas-keyfigures notice-figures" data-notice-keyfigures>{notice.key_figures.map((f) => <div key={f.label}><dd>{f.value}</dd><dt>{f.label}</dt></div>)}</dl>}
-        {!moaPreview && notice.readiness && <details className={`notice-readiness ${notice.readiness.ready ? "ready" : ""}`} data-notice-readiness><summary><b>{notice.readiness.ready ? "✓ Notice prête à être envoyée au MOA" : `Notice à finaliser avant envoi · ${notice.readiness.score} critères remplis`}</b></summary><ul>{notice.readiness.items.map((item, k) => <li key={k} className={item.ok ? "ok" : "todo"}>{item.ok ? "✓" : "○"} {item.label}</li>)}</ul></details>}
-        {notice.sections.map((section, index) => Section({ section, number: `${index + 1}. ` }))}
-        {!moaPreview && (notice.annexes || []).length > 0 && <details className="canon-annexes" data-canon-notice-annexes open={sources}><summary>Annexes et traçabilité ({notice.annexes.length})</summary>{notice.annexes.map((section, index) => Section({ section, number: `Annexe ${"ABCDEFGHIJ"[index]}. ` }))}</details>}
-        {!moaPreview && notice.reserves.length > 0 && <section data-canon-notice-reserves><h5>Réserves</h5><ul>{notice.reserves.map((r, n) => <li key={n}>{r.message}</li>)}</ul></section>}</article>}
-    </div>
-  </div>;
-}

@@ -13,3 +13,5 @@
 .price-other summary{padding:5px 0;cursor:pointer;font-weight:600}.price-other>*+*{margin-top:8px}
 @media(max-width:640px){.price-three{grid-template-columns:1fr}.lib .price-rows>li>button{flex-wrap:wrap}.price-rows>li>button>span:first-child{flex:1 1 70%}.price-rows .price-now{order:3;flex:1 1 100%;max-width:none;justify-content:flex-start}.price-rows .price-now strong{flex:0 0 auto;text-align:left}}
 @media(prefers-reduced-motion:reduce){.price-rows>li>button>svg{transition:none}}
+.price-refs .price-ratio{justify-self:start;min-height:0;padding:2px 0;border:0;background:none;color:#1f5a46;font-size:13px;text-align:left;text-decoration:underline}
+.price-rows>li{scroll-margin-top:84px}

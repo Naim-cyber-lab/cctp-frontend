@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { ArrowLeft, X } from "lucide-react";
+import { revealField } from "./CategorySection";
+import { openNoticeSection } from "./NoticeWorkspace";
 
 /** 1047 — ouvre exactement l'élément demandé (module, onglet, lot, ouvrage), le déplie, le centre et le met en évidence. Un élément introuvable est dit clairement, jamais remplacé par la page du module. */
 const q = (value) => CSS.escape(String(value));
@@ -9,7 +11,7 @@ const WHERE = {
   issues: { section: "feasibility", view: "points", find: (t) => [t.id && `[data-point-id="${q(t.id)}"]`, t.ruleId && `[data-point-rule="${q(t.ruleId)}"]`] },
   estimate: { section: "feasibility", view: "estimation", find: (t) => [t.id && `[data-canon-component="${q(t.id)}"]`, t.catalogId && `[data-feas-component="${q(t.catalogId)}"]`] },
   notice: { section: "feasibility", view: "notice", find: (t) => [`[data-canon-notice-section="${q(t.id)}"]`] },
-  dpgf: { section: "estimate", find: (t) => [`[data-devis-line="${q(t.key)}"]`] },
+  dpgf: { section: "estimate", find: (t) => [`[data-devis-line="${q(t.key)}"]`, String(t.key).endsWith("::") && `[data-devis-line^="${q(t.key)}"]`] },
   general: { section: "cctp", find: () => ["[data-project-general-info]"] },
   planning: { section: "planning", find: (t) => [`[data-planning-row="${q(t.key)}"]`, `[data-planning-row^="${q(t.key)}::"]`, `[data-planning-row^="${q(t.key)}@"]`] },
   control: { section: "planning", find: (t) => [t.holdpointId && HP(t.holdpointId), t.taskId && `[data-planning-row="${q(t.taskId)}"]`] },
@@ -23,7 +25,7 @@ const stored = () => { try { return JSON.parse(sessionStorage.getItem(KEY) || "n
 function highlight(el) {
   for (let node = el; node; node = node.parentElement) if (node.tagName === "DETAILS") node.open = true;
   const box = el.matches("[data-feas-field-key-anchor]") ? el.closest("label, .canon-field, [data-canon-field]") || el.parentElement : el;
-  box.scrollIntoView({ block: "center", behavior: "instant" });
+  revealField(box); setTimeout(() => box.scrollIntoView({ block: "center", behavior: "instant" }), 60);   // le temps d'ouvrir la catégorie
   box.setAttribute("data-goto-hit", ""); setTimeout(() => box.removeAttribute("data-goto-hit"), 4500);
 }
 
@@ -54,6 +56,7 @@ export function ExactNavigation({ projectId, view, navigate, openLot, onKeep }) 
           if (Date.now() - last < 1000) return; last = Date.now();
           const canon = document.querySelector("[data-canon]");
           if (where.view && canon && canon.dataset.canon !== where.view) window.dispatchEvent(new CustomEvent("calepin:feas-goto", { detail: { view: where.view } }));
+          if (t.module === "notice") openNoticeSection(t.id);
           if (t.lotId && t.module === "dpgf") document.querySelector(`[data-devis-lot="${q(t.lotId)}"]:not(.active)`)?.click();
         });
         if (found === "noplan") return setMissing("Le planning de ce projet n’est pas encore généré : cet élément y apparaîtra après sa génération.");

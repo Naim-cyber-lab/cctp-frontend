@@ -1,0 +1,31 @@
+/* LIB-UX-11 : même présentation dans toutes les rubriques. Tout est limité à la page Bibliothèque. */
+.lib-none{display:grid;justify-items:center;gap:9px;padding:30px 20px;border:1px solid #d9e0db;border-radius:14px;background:#fff;color:#1b2f29;text-align:center}.lib-none p{margin:0;max-width:54ch;color:#56645d}
+.agency-library .agency-library-head p{max-width:75ch}
+.agency-library .library-back{width:auto;min-height:36px;margin-bottom:12px;padding:0 13px;justify-self:start;font-size:13.5px}
+.agency-library .library-groups{gap:0 6px;margin:0;border-bottom:1px solid #d9e0db}
+.agency-library .library-groups button{min-height:42px;padding:0 13px;border:0;border-bottom:2px solid transparent;border-radius:0;background:none;color:#4d5a54;font-weight:600}
+.agency-library .library-groups button.active{border-bottom-color:#17372e;background:none;color:#17372e}
+.agency-library .library-section-intro{margin:10px 0 0;color:#4d5a54;font-size:15px}
+.agency-library .library-section-intro small{display:block;margin-top:2px;color:#56645d;font-size:13px}
+.agency-library>.library-search{width:100%;max-width:520px;box-sizing:border-box}
+.agency-library :is(.library-groups,.library-categories) button:focus-visible{outline:2px solid #2f7a58;outline-offset:2px}
+
+/* boutons : une seule taille, plus de liens bleus soulignés pour une action */
+.agency-library :is(button.primary,button.secondary){min-height:36px;border-radius:9px;font-size:13.5px}
+.agency-library button.link-button{display:inline-flex;align-items:center;min-height:32px;padding:0 8px;border-radius:8px;color:#1f5f41;font-size:13.5px;font-weight:600;text-decoration:none}
+.agency-library button.link-button:hover:not(:disabled){background:#e8f4ed}
+.agency-library .team-q-unused .team-q-link{padding:5px 8px;border-radius:8px;color:#1f5f41;text-decoration:none}.agency-library .team-q-unused .team-q-link:hover{background:#e8f4ed}
+.agency-library .document-template-studio button:not([class]){display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:36px;padding:0 13px;border:1px solid #cfd9d4;border-radius:9px;background:#fff;color:#1b2f29;font:600 13.5px 'DM Sans',sans-serif;white-space:nowrap;cursor:pointer}
+.agency-library .document-template-studio button[data-template-new]:not(.template-new){border-color:#1b2f29;background:#1b2f29;color:#fff}
+
+/* textes automatiques : liste sans puces, filtres alignés */
+.agency-library .library-text-blocks ul.plain-list{margin:0;padding:0;list-style:none}
+.agency-library .library-text-blocks label:has([data-writing-blocks-section]){display:inline-flex;align-items:center;gap:10px;font-weight:600}
+.agency-library [data-writing-blocks-section]{min-height:38px;padding:0 10px;border:1px solid #cfd9d4;border-radius:9px;background:#fff}
+.agency-library [data-feasibility-rule-new]{margin-bottom:12px}
+@media(max-width:700px){.agency-library .wb-more>div{right:0!important;left:auto!important;max-width:calc(100vw - 60px)}.agency-library .library-groups{flex-wrap:nowrap;overflow-x:auto}.agency-library .library-groups button{white-space:nowrap}}
+.agency-library>*,.agency-library .library-text-blocks *{min-width:0}.agency-library .library-text-blocks :is(select,input){max-width:100%}
+.agency-library.layout-settings{grid-template-columns:minmax(0,1fr)}
+.agency-library .library-text-blocks label:has([data-writing-blocks-section]){max-width:100%}.agency-library [data-writing-blocks-section]{flex:0 1 auto;width:auto}
+@media(max-width:700px){.agency-library .library-text-blocks label:has([data-writing-blocks-section]){display:grid;gap:5px}.agency-library [data-writing-blocks-section]{width:100%}}
+.lib .history-project{display:inline-flex;align-items:center;gap:6px}.lib .history-project input{width:170px;min-height:32px;padding:3px 8px;font-size:13.5px}

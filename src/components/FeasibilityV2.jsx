@@ -225,7 +225,7 @@ export function Obtenir({ id, editable, data, goTab }) {
 }
 
 /** Conclusion du MOE : conclusion choisie par le MOE, réserves possibles (cochées par lui), commentaire, suite envisagée. Calepin ne choisit jamais. */
-export function DecisionForm({ data, id, editable, onData, register }) {
+export function DecisionForm({ data, id, editable, onData, register, update, extra }) {
   const [conclusion, setConclusion] = useState(data.conclusion || ""), [comment, setComment] = useState(data.conclusionComment || ""), [nextStep, setNextStep] = useState(data.nextStep || ""), [error, setError] = useState(""), [busy, setBusy] = useState(false), [saveState, setSaveState] = useState("");
   const candidates = useMemo(() => data.analysis.issues.filter((issue) => ["OPEN", "PLANNED", "ACCEPTED_AS_RESERVATION"].includes(issue.status)), [data.analysis.issues]);
   const reservesByIssue = useMemo(() => Object.fromEntries(data.reserves.filter((reserve) => reserve.issueId).map((reserve) => [reserve.issueId, reserve])), [data.reserves]);
@@ -256,29 +256,31 @@ export function DecisionForm({ data, id, editable, onData, register }) {
   const schedule = (delay = 900) => { dirty.current = true; clearTimeout(timer.current); setSaveState("saving"); timer.current = setTimeout(() => { flush().catch(() => {}); }, delay); };
   useEffect(() => { register?.("decision", flush); });
   useEffect(() => () => { clearTimeout(timer.current); register?.("decision", null); }, []); // eslint-disable-line react-hooks/exhaustive-deps
-  const validate = async () => { setBusy(true); setError(""); try { await flush(); onData(await validateFeasibility(id)); } catch (reason) { setError(reason.message); } setBusy(false); };
+  const validate = async () => { setBusy(true); setError(""); try { await flush(); onData(await validateFeasibility(id)); update?.((s) => { if (s.decision?.scenario_id || s.decision?.decision_type) { s.decision.status = "VALIDATED"; s.decision.validated_by_moe = true; } }); } catch (reason) { setError(reason.message); } setBusy(false); };
+  const reopen = async () => { setBusy(true); setError(""); try { onData(await setFeasibilityConclusion(id, { conclusion, comment, nextStep })); update?.((s) => { if (s.decision?.status === "VALIDATED") { s.decision.status = "PROPOSED"; s.decision.validated_by_moe = false; } }); } catch (reason) { setError(reason.message); } setBusy(false); };
   const locked = !editable || data.status === "VALIDATED";
   const noticeToggle = (key) => <label className="inline-check feas-in-notice"><input type="checkbox" disabled={locked} data-reserve-notice checked={inNotice[key] !== false} onChange={(event) => { setInNotice((current) => ({ ...current, [key]: event.target.checked })); schedule(); }} /> Afficher dans la Notice</label>;
   return <section className="feas-decision-form" data-decision-form id="feas-decision">
-    <h3>Décision du MOE</h3>
-    {data.conclusionHints.length > 0 && <div className="feas-hints" data-conclusion-hints><b>Points à considérer</b><ul>{data.conclusionHints.map((hint) => <li key={hint}>{hint}</li>)}</ul><small>Ces points sont des repères : Calepin ne choisit pas la conclusion.</small></div>}
+    <h3>Conclusion du maître d’œuvre</h3>
+    {data.conclusionHints.length > 0 && <div className="feas-hints" data-conclusion-hints><b>Points à considérer</b><ul>{data.conclusionHints.map((hint) => <li key={hint}>{hint}</li>)}</ul><small>Ces points sont des repères : l’avis vous appartient, Calepin ne le choisit pas.</small></div>}
     {error && <div className="err" role="alert" data-validate-error>{error}</div>}
-    <fieldset className="feas-conclusions" data-conclusion-options disabled={locked}><legend>Conclusion</legend>{Object.entries(data.conclusions).map(([key, label]) => <label key={key} className="inline-check"><input type="radio" name="conclusion" data-conclusion={key} checked={conclusion === key} onChange={() => { setConclusion(key); latest.current.conclusion = key; schedule(50); }} /> {label}</label>)}</fieldset>
-    <section className="feas-reserves" data-reserves><h4>Réserves retenues</h4>
-      <p className="feas-note">Calepin propose les points encore ouverts ; vous choisissez ceux qui deviennent des réserves de votre conclusion et ceux qui figurent dans la Notice. Cocher une réserve ne change pas la conclusion.</p>
+    <fieldset className="feas-conclusions" data-conclusion-options disabled={locked}><legend>Avis global</legend>{Object.entries(data.conclusions).map(([key, label]) => <label key={key} className="inline-check"><input type="radio" name="conclusion" data-conclusion={key} checked={conclusion === key} onChange={() => { setConclusion(key); latest.current.conclusion = key; schedule(50); }} /> {label}</label>)}</fieldset>
+    <label>Justification de l’avis<textarea rows={3} data-conclusion-comment value={comment} disabled={locked} onChange={(event) => { setComment(event.target.value); schedule(); }} /></label>
+    <section className="feas-reserves" data-reserves><h4>Réserves</h4>
+      <p className="feas-note">Retenez les points ouverts qui deviennent des réserves. Cela ne change pas votre avis.</p>
       {candidates.length === 0 && <p className="feas-note">Aucun point ouvert à proposer.</p>}
-      <details className="feas-reserve-candidates" data-reserve-candidates open={!Object.values(selected).some(Boolean)}><summary>{Object.values(selected).filter(Boolean).length} réserve(s) retenue(s) · points ouverts pouvant en devenir ({candidates.length})</summary>
+      <details className="feas-reserve-candidates" data-reserve-candidates><summary><b data-reserve-count>{Object.values(selected).filter(Boolean).length + manual.filter((item) => item.text.trim()).length}</b> {Object.values(selected).filter(Boolean).length + manual.filter((item) => item.text.trim()).length > 1 ? "réserves retenues" : "réserve retenue"} · {candidates.length} point{candidates.length > 1 ? "s" : ""} ouvert{candidates.length > 1 ? "s" : ""} proposé{candidates.length > 1 ? "s" : ""}</summary>
       <ul>{candidates.map((issue) => <li key={issue.id} data-reserve-candidate={issue.ruleKey}><label className="inline-check"><input type="checkbox" disabled={locked} data-reserve-select checked={!!selected[issue.id]} onChange={(event) => { setSelected((current) => ({ ...current, [issue.id]: event.target.checked })); schedule(); }} /> <span>{issue.title}</span></label>
         {reservesByIssue[issue.id]?.selectedBy && <small className="feas-note" data-reserve-selected-by>Réserve retenue par {reservesByIssue[issue.id].selectedBy}</small>}
         {selected[issue.id] && <><textarea rows={2} value={texts[issue.id] || ""} disabled={locked} data-reserve-text onChange={(event) => { setTexts((current) => ({ ...current, [issue.id]: event.target.value })); schedule(); }} />{noticeToggle(issue.id)}</>}</li>)}</ul></details>
       {manual.map((item, index) => <div key={item.id || index} className="feas-edit" data-reserve><textarea rows={2} value={item.text} disabled={locked} data-reserve-text onChange={(event) => { setManual((current) => current.map((entry, i) => (i === index ? { ...entry, text: event.target.value } : entry))); schedule(); }} />{noticeToggle(item.id || "manual")}{!locked && <button type="button" className="secondary" data-reserve-delete aria-label="Supprimer la réserve" onClick={() => { setManual((current) => current.filter((_, i) => i !== index)); schedule(50); }}><Trash2 size={14} /></button>}</div>)}
       {!locked && <p><button type="button" className="secondary" data-reserve-add onClick={() => setManual((current) => [...current, { text: "" }])}><Plus size={14} /> Ajouter une réserve</button></p>}
     </section>
-    <label>Commentaire du MOE<textarea rows={3} data-conclusion-comment value={comment} disabled={locked} onChange={(event) => { setComment(event.target.value); schedule(); }} /></label>
     <label>Suite envisagée (choisie par le MOE)<input list="feas-next-steps" data-next-step value={nextStep} disabled={locked} placeholder="Choisissez ou saisissez la suite" onChange={(event) => { setNextStep(event.target.value); schedule(); }} /></label>
     <datalist id="feas-next-steps">{(data.nextSteps || []).map((step) => <option key={step} value={step} />)}</datalist>
+    {extra?.(locked)}
     <p className="feas-autosave" data-decision-autosave role="status">{saveState === "saving" ? "Enregistrement…" : saveState === "error" ? "Enregistrement impossible" : saveState === "saved" ? "✓ Enregistré automatiquement" : "Enregistrement automatique"}</p>
-    {!locked && data.canValidate && <p className="price-modal-actions"><button type="button" className="primary" data-validate-confirm disabled={busy || !conclusion} onClick={validate}>Valider la faisabilité</button></p>}
-    {data.status === "VALIDATED" && <p className="feas-note" data-decision-validated>Faisabilité validée par {data.validatedBy}{data.validatedAt ? ` le ${new Date(data.validatedAt).toLocaleDateString("fr-FR")}` : ""}.</p>}
+    {!locked && data.canValidate && <p className="price-modal-actions"><button type="button" className="primary" data-validate-confirm disabled={busy || !conclusion} onClick={validate}>Valider formellement la faisabilité</button></p>}
+    {data.status === "VALIDATED" && <p className="feas-note" data-decision-validated>Faisabilité validée par {data.validatedBy}{data.validatedAt ? ` le ${new Date(data.validatedAt).toLocaleDateString("fr-FR")}` : ""}. {editable && <button type="button" className="link-button" disabled={busy} data-decision-reopen onClick={reopen}>Modifier la conclusion</button>}</p>}
   </section>;
 }

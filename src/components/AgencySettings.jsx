@@ -48,6 +48,7 @@ export function AgencySettings({ user }) {
     } catch (reason) { setError(reason.message); }
   }, []);
   useEffect(() => { load(); }, [load, active?.id]);
+  const [created, setCreated] = useState(false);   // juste après la création : import des historiques, facultatif
   const act = async (action, success = "") => {
     setBusy(true); setError(""); setNotice("");
     try { await action(); if (success) setNotice(success); await load(); await reloadSpaces(); } catch (reason) { setError(reason.message); } finally { setBusy(false); }
@@ -60,7 +61,7 @@ export function AgencySettings({ user }) {
       <section className="settings-section" data-team-create>
         <h2><Building2 size={19} /> Vous travaillez dans votre espace personnel</h2>
         <p>Créez l’espace de votre agence : vous en serez l’administrateur. Les CCTP, DPGF, consultations, tâches, dossiers, la bibliothèque et la discussion y sont communs à tous ses membres.{team.publicDomain ? ` Votre adresse (@${team.emailDomain}) est une adresse grand public : elle ne rejoint jamais une agence automatiquement.` : ""}</p>
-        <form onSubmit={(event) => { event.preventDefault(); act(async () => { await createOrganization(name, { country }); resetCountryContext(); setName(""); setCountry(""); }); }}>
+        <form onSubmit={(event) => { event.preventDefault(); act(async () => { await createOrganization(name, { country }); resetCountryContext(); setName(""); setCountry(""); setCreated(true); }); }}>
           <label>Nom de l’agence<input value={name} onChange={(event) => setName(event.target.value)} placeholder="Ex. Batipro Études" minLength={2} required aria-label="Nom de l’agence" /></label>
           <fieldset className="country-choice" data-country-choice>
             <legend>Dans quel pays exercez-vous principalement ?</legend>
@@ -86,6 +87,8 @@ export function AgencySettings({ user }) {
     <div className="settings-stack">
       {error && <div className="login-error" role="alert">{error}</div>}
       {notice && <div className="settings-notice" role="status">{notice}</div>}
+      {created && <section className="settings-section" data-agency-created><h2>Votre agence est créée</h2><p>Vous pouvez importer vos anciens documents dès maintenant, ou plus tard depuis la Bibliothèque. L’analyse continue pendant que vous travaillez.</p>
+        <p><button type="button" className="primary" data-agency-created-import onClick={() => window.dispatchEvent(new CustomEvent("calepin:open-library", { detail: { target: { section: "historical" } } }))}>Importer mes historiques</button> <button type="button" className="secondary" data-agency-created-later onClick={() => setCreated(false)}>Plus tard</button></p></section>}
 
       {section === "info" && <section className="settings-section" data-section="info">
         <h2>Informations de l’agence</h2>

@@ -2,6 +2,7 @@ import { RuleForm } from "./RuleForm";
 import { Fragment, useEffect, useRef, useState } from "react";
 import { Pencil, SlidersHorizontal, X } from "lucide-react";
 import { apiFetch, getQuestionnaireCatalog, listQuestionChanges, proposeQuestionChange } from "../api/client";
+import { usePanelGuard } from "../hooks/usePanelGuard";
 import { SaveWorkTemplateModal } from "./SaveWorkTemplateModal";
 import { QuestionConsequencesPanel, QuestionRulesPanel, QuestionScopePanel, useQuestionConsequences } from "./QuestionConsequencesPanel";
 
@@ -18,7 +19,7 @@ export const openLibraryAt = (projectId, target) => window.dispatchEvent(new Cus
 const optionsOf = (value) => String(value || "").split(";").map((item) => item.trim()).filter(Boolean);
 
 /** Édition complète d'une question depuis le questionnaire (libellé, réponses, obligatoire) : même moteur que la Bibliothèque (modification de l'agence), avec avertissement avant de retirer une réponse. */
-function QuestionEditor({ questionId, info, onClose, projectId, workId }) {
+function QuestionEditor({ questionId, info, onClose, projectId, workId, guard }) {
   const [tab, setTab] = useState("metier");   // 1026 : le clic sur une question ouvre d’abord son impact métier
   const [question, setQuestion] = useState(null), [standardQ, setStandardQ] = useState(null);
   const [label, setLabel] = useState(""), [answers, setAnswers] = useState([]), [required, setRequired] = useState(false), [scope, setScope] = useState("agency");
@@ -60,13 +61,15 @@ function QuestionEditor({ questionId, info, onClose, projectId, workId }) {
     setBusy(true); setError(""); setNotice("");
     try {
       const labelChanged = label.trim() !== (question.label || "").trim(), optionsText = answers.map((item) => item.v || item.t.trim()).filter(Boolean).join(" ; "), optionsChanged = optionsText !== optionsOf(question.options).join(" ; "), labelsChanged = JSON.stringify(labelMapNow) !== JSON.stringify(question.option_labels || {});
-      if (!labelChanged && !optionsChanged && !labelsChanged && required === Boolean(question.required)) { setError("Modifiez le libellé, les réponses ou le caractère obligatoire avant d’enregistrer."); return; }
+      if (!labelChanged && !optionsChanged && !labelsChanged && required === Boolean(question.required)) { setError("Modifiez le libellé, les réponses ou le caractère obligatoire avant d’enregistrer."); return false; }
       await proposeQuestionChange({ questionId, kind: "question", label: labelChanged ? label.trim() : "", options: optionsChanged ? optionsText : "", template: "", config: { operation: "update", option_labels: labelMapNow, answer_type: question.answer_type, required, scope: question.scope || "work", generation: question.generation || { default: "", byAnswer: {} } } });
       window.dispatchEvent(new CustomEvent("calepin:question-changed")); setQuestion((current) => ({ ...current, label: label.trim() || current.label, options: optionsChanged ? optionsText : current.options, option_labels: labelMapNow, required, customised: true })); setNotice("Enregistré pour le standard de votre agence : les futurs projets utiliseront cette version, les projets existants restent inchangés.");
-    } catch (reason) { setError(reason?.detail?.message || reason?.message || "Enregistrement impossible."); } finally { setBusy(false); }
+    } catch (reason) { setError(reason?.detail?.message || reason?.message || "Enregistrement impossible."); return false; } finally { setBusy(false); }
+    return true;
   };
   const typeLabel = ({ single: "choix unique", multi: "choix multiples", multi_text: "choix multiples + texte", text: "texte court", textarea: "texte long", number: "nombre", boolean: "oui / non" })[question.answer_type] || question.answer_type;
   const changed = labelChangedNow || added.length > 0 || removed.length > 0 || renamed.length > 0 || required !== Boolean(question.required);
+  if (guard) { guard.current.dirty = changed && scope === "agency"; guard.current.save = save; }
   const tab_ = (id, name) => <button key={id} type="button" role="tab" aria-selected={tab === id} className="qe-pill" data-question-tab={id} onClick={() => setTab(id)}>{name}</button>;
   const panels = {...consequences, close: onClose, edit:(module,rule)=> {
     setDraftRule({module, rule});
@@ -226,18 +229,21 @@ export function InlinePersonalizationDrawer({ target, onClose, onViewCctp, onVie
   useEffect(() => {
     apiFetch("/personalization/resolve", { method: "POST", body: JSON.stringify(target) }).then((result) => { setInfo(result); setText(result.textInput?.initial || ""); setGenMode(/à la main|jamais automatiquement/i.test(String(result.why?.text || "")) ? "MANUAL" : "AUTOMATIC"); }).catch((e) => setError(e?.detail?.message || e.message || "Élément introuvable."));
   }, [target.entityId, target.projectId]);
-  const run = async (fn) => { setBusy(true); setError(""); try { await fn(); } catch (e) { setError(e?.detail?.message || e.message || "Action impossible."); } finally { setBusy(false); } };
+  const run = async (fn) => { setBusy(true); setError(""); try { await fn(); return true; } catch (e) { setError(e?.detail?.message || e.message || "Action impossible."); return false; } finally { setBusy(false); } };
   const entityId = info?.entity?.entityId || target.entityId;
   const needsText = info?.textInput?.modes?.includes(choice);
   const change = { projectId: target.projectId, entityId, choice, lineKey: entityId, treatment: choice, text: needsText ? text : "" };
   const canEdit = info?.permissions?.canEdit;
+  const saveDraft = () => run(async () => { const result = await apiFetch(info.actions.draft, { method: "POST", body: JSON.stringify(change) }); setSaved(result); setInfo({ ...info, libraryTarget: result.libraryTarget, agency: { name: result.rule.name, effectLabel: result.rule.effectLabel, status: "DRAFT", version: result.rule.version } }); });
   const isWork = target.entityType === "cctp_work", isQuestion = target.entityType === "question", isDpgf = target.entityType === "dpgf_line", isTask = target.entityType === "planning_task";
-  useEffect(() => { if (!isWork) return undefined; const onKey = (event) => { if (event.key === "Escape" && !document.querySelector("[data-save-template-modal]")) onClose?.(); }; document.addEventListener("keydown", onKey); return () => document.removeEventListener("keydown", onKey); }, [isWork, onClose]);
+  // Une question garde sa propre saisie : elle la signale par `guard` à chaque affichage.
+  const panel = useRef(null), guard = useRef({ dirty: false, save: null }), chosen = !isQuestion && Boolean(choice) && !saved, close = useRef(onClose); close.current = onClose;
+  const { requestClose, dialog } = usePanelGuard({ node: panel, dirty: () => chosen || guard.current.dirty, onClose: () => close.current?.(), onSave: () => (guard.current.dirty ? guard.current.save() : info?.actions && !busy && !(needsText && !text.trim()) ? saveDraft() : false) });
   useEffect(() => { document.body.classList.add("inline-drawer-open"); return () => document.body.classList.remove("inline-drawer-open"); }, []);   // CCTP-QEDIT-021 : l'Assistant ne recouvre plus le drawer
-  return <aside className="inline-drawer" role="dialog" aria-label="Personnalisation" data-inline-drawer style={{ position: "fixed", top: 0, right: 0, bottom: 0, width: "min(460px, 100vw)", background: "var(--paper, #fff)", boxShadow: "-4px 0 24px rgba(0,0,0,.18)", padding: 16, overflowY: "auto", zIndex: 60, display: "grid", gap: 10, alignContent: "start" }}>
+  return <aside ref={panel} className="inline-drawer" role="dialog" aria-label="Personnalisation" data-inline-drawer style={{ position: "fixed", top: 0, right: 0, bottom: 0, width: "min(460px, 100vw)", background: "var(--paper, #fff)", boxShadow: "-4px 0 24px rgba(0,0,0,.18)", padding: 16, overflowY: "auto", zIndex: 60, display: "grid", gap: 10, alignContent: "start" }}>
     <header style={{ display: "flex", justifyContent: "space-between", alignItems: "start", gap: 8 }}>
       <div><small className="eyebrow" data-inline-heading>{canEdit === false ? "CONFIGURATION APPLIQUÉE" : info?.heading || "PERSONNALISER POUR MON AGENCE"}</small>{canEdit !== false && <span className="pl-scope is-agency" data-personalize-scope>Mon agence</span>}<h3 style={{ margin: "2px 0" }} data-inline-title>{isWork && info ? `Personnaliser « ${info.title} » pour mon agence` : info?.title || "…"}</h3></div>
-      <button type="button" className="secondary" aria-label="Fermer" data-inline-close onClick={onClose}><X size={14} /></button></header>
+      <button type="button" className="secondary" aria-label="Fermer" data-inline-close onClick={requestClose}><X size={14} /></button></header>{dialog}
     {false && <p className="muted" data-inline-question-subtitle style={{ margin: 0 }}>Personnaliser cette question — cette modification concerne le questionnaire de votre agence. Pour répondre à la question dans ce projet, utilisez directement le champ de réponse.</p>}
     {error && <div className="err" role="alert" data-inline-error>{error}</div>}
     {info && <>
@@ -255,7 +261,7 @@ export function InlinePersonalizationDrawer({ target, onClose, onViewCctp, onVie
       {isQuestion && <p className="muted" data-inline-scope style={{ margin: 0 }}>{info.scopeNote}</p>}
       {isQuestion && <button type="button" className="link-button" data-inline-library onClick={() => openLibraryAt(target.projectId, info.libraryTarget)}>Voir dans la Bibliothèque</button>}
       </DocsWrap>}
-      {canEdit && target.entityType === "question" && <QuestionEditor questionId={target.entityId} info={info} onClose={onClose} projectId={target.projectId} workId={target.workId} />}
+      {canEdit && target.entityType === "question" && <QuestionEditor questionId={target.entityId} info={info} onClose={onClose} guard={guard} projectId={target.projectId} workId={target.workId} />}
       {!canEdit && info && target.entityType === "question" && <ReadOnlyQuestionImpact workId={target.workId} questionId={target.entityId} projectId={target.projectId} onClose={onClose} />}{/* 1026 : l’impact métier reste lisible sans droit de personnalisation */}
       {canEdit && isTask && <section data-inline-task-mode style={{ border: "1px solid #dde5df", borderRadius: 10, padding: "8px 12px", display: "grid", gap: 6 }}>
         {/* PLANNING-TASK-MODE-01 : d'abord « comment cette activité apparaît-elle ? » ; le découpage n'a de sens que si Calepin la crée */}
@@ -277,9 +283,9 @@ export function InlinePersonalizationDrawer({ target, onClose, onViewCctp, onVie
       {info.note && <p className="muted" data-inline-note style={{ margin: 0 }}>{info.note}</p>}</>}
       {isWork && <footer style={{ paddingTop: 4 }}><button type="button" className="link-button" data-inline-library onClick={() => openLibraryAt(target.projectId, info.libraryTarget)}>Gérer tous les modèles et règles dans la Bibliothèque →</button></footer>}
       {!isQuestion && !isWork && <footer style={{ display: "flex", gap: 8, flexWrap: "wrap", position: "sticky", bottom: 0, background: "var(--paper, #fff)", padding: "8px 0", alignItems: "center" }}>
-        {isDpgf && <button type="button" className="link-button" data-inline-cancel onClick={onClose}>Annuler</button>}
+        {isDpgf && <button type="button" className="link-button" data-inline-cancel onClick={requestClose}>Annuler</button>}
         {canEdit && info.actions && target.entityType !== "question" && <button type="button" className="secondary" data-inline-preview disabled={busy || !choice || (isTask && genMode === "MANUAL") || (needsText && !text.trim())} onClick={() => run(async () => setPreview(await apiFetch(info.actions.preview, { method: "POST", body: JSON.stringify(change) })))}>Tester sur ce projet</button>}
-        {canEdit && info.actions && target.entityType !== "question" && <button type="button" className="primary" data-inline-draft disabled={busy || !choice || (isTask && genMode === "MANUAL") || (needsText && !text.trim())} onClick={() => run(async () => { const result = await apiFetch(info.actions.draft, { method: "POST", body: JSON.stringify(change) }); setSaved(result); setInfo({ ...info, libraryTarget: result.libraryTarget, agency: { name: result.rule.name, effectLabel: result.rule.effectLabel, status: "DRAFT", version: result.rule.version } }); })}>Enregistrer en brouillon</button>}
+        {canEdit && info.actions && target.entityType !== "question" && <button type="button" className="primary" data-inline-draft disabled={busy || !choice || (isTask && genMode === "MANUAL") || (needsText && !text.trim())} onClick={saveDraft}>Enregistrer en brouillon</button>}
         <button type="button" className="link-button" data-inline-library onClick={() => openLibraryAt(target.projectId, info.libraryTarget)}>Voir dans la Bibliothèque</button></footer>}
       {!isQuestion && !isWork && <small className="muted">Brouillon agence → impact → validation → publication : la règle se publie dans {info.libraryTarget.label}.</small>}
     </>}
@@ -287,7 +293,7 @@ export function InlinePersonalizationDrawer({ target, onClose, onViewCctp, onVie
 }
 
 /** Hôte unique des crayons des écrans qui n'ont pas leur propre drawer (questionnaire…) : écoute l'événement calepin:inline-personalize. Les activités du Planning sont gérées par leur page. */
-export function InlinePersonalizationHost({ projectId }) {
+export function InlinePersonalizationHost({ projectId, screen = "" }) {
   const [target, setTarget] = useState(null), [parked, setParked] = useState(false);
   // 1048 : pendant qu'on lit le passage du CCTP, la fenêtre reste montée mais invisible : saisies, onglet et défilement sont retrouvés au retour
   useEffect(() => {
@@ -295,6 +301,7 @@ export function InlinePersonalizationHost({ projectId }) {
     window.addEventListener("calepin:personalize-park", on); return () => window.removeEventListener("calepin:personalize-park", on);
   }, []);
   const parkedRef = useRef(false); parkedRef.current = parked;
+  useEffect(() => { if (!parkedRef.current) setTarget(null); }, [screen]);   // changer d'écran ferme le panneau
   useEffect(() => { if (target) document.body.classList.toggle("inline-drawer-open", !parked); }, [target, parked]);
   useEffect(() => {
     const handler = (event) => { const detail = event.detail || {}; if (detail.entityType && detail.entityType !== "planning_task" && !detail.noHost) setParked(false), setTarget({ entityType: detail.entityType, entityId: detail.entityId, workId: detail.workId || null, projectId: detail.projectId || projectId }); };

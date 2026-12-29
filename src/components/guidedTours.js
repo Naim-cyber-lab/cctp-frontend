@@ -775,6 +775,7 @@ async function feasibility(io) {
   const create = buttonText(/Créer la faisabilité/)();
   if (create) { io.say("Je crée l’étude de faisabilité du projet."); await clickEl(create); }
   await clickEl(await waitFor('[data-feasibility-tab="cadrage"]', { timeout: 30000 }));
+  (await waitFor("[data-canon=cadrage] [data-open-all]", { timeout: 20000 })).click();   // les sections du cadrage sont fermées au départ
   await waitFor('[data-canon-field="project.project_nature"]', { timeout: 20000 });
   io.say("Commençons par le cadrage. Je vous pose les questions essentielles ; « Je ne sais pas encore » est une réponse tout à fait valable à ce stade.");
 

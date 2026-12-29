@@ -1,0 +1,21 @@
+/* FEAS-UX-01 à 05 — cadrage : résumé d'abord, détail à la demande */
+.cadrage-top{display:flex;flex-wrap:wrap;align-items:center;gap:10px 20px;margin:0 0 12px}
+.cadrage-progress{display:flex;align-items:center;gap:10px;font-size:14px;color:#33463f}.cadrage-progress i{display:block;width:120px;height:6px;border-radius:6px;background:#e4eae5;overflow:hidden}.cadrage-progress i::after{content:"";display:block;height:100%;width:var(--done);background:#2f7a5f}
+.cadrage-todo{display:flex;align-items:center;gap:8px;border:0;background:none;padding:6px 0;font:600 14px/1.4 Manrope,sans-serif;color:#1f6243;cursor:pointer;text-align:left}
+.cadrage-custom>button{border:1px solid #d5ddd8;border-radius:9px;background:#fff;padding:8px 12px;font:600 13px/1.4 Manrope,sans-serif;color:#33463f;cursor:pointer}.cadrage-custom>button[aria-expanded=true]{background:#eef3ef}
+.cadrage-custom-panel{border:1px solid #dfe5e0;border-radius:12px;background:#fff;padding:14px 16px;margin:0 0 12px;display:grid;gap:8px}
+.cadrage-custom-panel[hidden]{display:none}
+.cadrage-list{display:grid;gap:10px}.cadrage-list [data-moved-fields=review]:not(:empty){grid-template-columns:minmax(0,1fr)}.cadrage-list .feas-field textarea{width:100%;box-sizing:border-box}
+.cat-head>svg.cat-icon{flex:none;margin-left:0;transform:none!important;color:#48604f}.cat-head>span small{display:block;font:400 13.5px/1.4 Manrope,sans-serif;color:#5b6a64;margin-top:2px}
+.cat-head>.cat-count.is-first{margin-left:auto}.cat-head>.cat-count.is-first+svg{margin-left:0}
+.cadrage-list .cat-body>.canon-card{border:0;padding:0;border-radius:0;gap:16px;background:none}.cadrage-list .cat-body>.canon-card>h3{display:none}
+.cadrage-list .cadrage-grid,.cadrage-list .cat-body>.canon-card.is-grid,.cadrage-list [data-moved-fields]:not(:empty){display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px 20px;align-items:start}
+.cadrage-list [data-moved-fields]:empty{display:none}
+.cadrage-list .is-grid>:has(textarea),.cadrage-list .is-grid>p,.cadrage-list .is-grid>fieldset,.cadrage-list .is-grid>div:not([data-field-dnd]),.cadrage-list .cadrage-grid>.wide,.cadrage-list .feas-field.is-wide{grid-column:1/-1}
+.cadrage-list .feas-field{position:relative;gap:8px}.cadrage-list .feas-field>.inline-pencil{position:absolute;top:-2px;right:0;width:auto}
+.cadrage-list .feas-field input:not([type=checkbox]):not([type=radio]),.cadrage-list .feas-field select{min-height:44px;width:100%;box-sizing:border-box}
+.cadrage-list .canon-card fieldset+fieldset{margin-top:0;padding-top:16px}.cadrage-list .canon-card fieldset>legend{margin-bottom:8px}
+.cadrage-list .canon-grid,.cadrage-list .canon-row{gap:16px 20px}
+.cadrage-optional{font-weight:400;color:#5b6a64}
+.cadrage-tools{display:none;justify-content:flex-end;align-items:center;gap:8px}.cadrage-list.is-custom .cadrage-tools{display:flex}
+@media(max-width:700px){.cadrage-list .cadrage-grid,.cadrage-list .cat-body>.canon-card.is-grid,.cadrage-list [data-moved-fields]:not(:empty){grid-template-columns:minmax(0,1fr)}.cadrage-progress i{width:80px}.cat-head{flex-wrap:nowrap}}

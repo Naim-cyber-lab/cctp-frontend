@@ -23,12 +23,13 @@ function useProjectFacts(projectId) {
 }
 
 /** PROJECT-01 §10 : contexte général du projet en tête d'un lot — lecture seule (jamais de copie locale du formulaire) ; « Voir les informations générales » ramène à la fiche projet. */
-export function ProjectContextSummary({ projectId }) {
+export function ProjectContextSummary({ projectId, compact = false }) {
   const project = useProjectFacts(projectId);
   if (!project) return null;
   const drivers = project.cadrage_drivers || {};
   const values = [project.location?.city ? `Commune : ${project.location.city}` : null, NATURE[project.project_nature], USAGE[drivers.building_type], OCCUPIED[project.occupied_site]].filter(Boolean);   // 1030 : commune venue des documents
   if (project.__phasing === "TRUE") values.push("Phasage particulier");
+  if (compact) return <small className="pl-context" data-project-context>{values.length ? <span data-project-context-values>{values.join(" · ")}</span> : <span data-project-context-empty>Informations générales du projet non renseignées</span>} <button type="button" className="link-button" data-project-context-open onClick={() => window.dispatchEvent(new CustomEvent("calepin:open-general-info"))}>Modifier</button></small>;
   return <section data-project-context style={{ border: "1px solid var(--line, #dde3df)", borderRadius: 10, padding: "8px 12px", margin: "8px 0", display: "grid", gap: 4 }}>
     <b>Contexte général du projet</b>
     {values.length ? <span data-project-context-values>{values.join(" · ")}</span> : <small data-project-context-empty>Les informations générales du projet ne sont pas encore renseignées. Elles sont communes à tous les lots.</small>}

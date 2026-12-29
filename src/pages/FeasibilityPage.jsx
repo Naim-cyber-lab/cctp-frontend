@@ -1,9 +1,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { MoreHorizontal, Plus, Trash2, X } from "lucide-react";
 import { actOnFeasibilityFact, addFeasibilityHypothesis, archiveFeasibility, createFeasibility, createFeasibilityVersion, extractFeasibility, getFeasibility, getFeasibilityAudit, getFeasibilityBrief, listFeasibilityVersions, markFeasibilityStep, saveFeasibilityAnswers, submitFeasibility, uploadAttachment } from "../api/client";
+import { openNoticeSection } from "../components/NoticeWorkspace";
 import { DecisionForm, GlobalEstimation } from "../components/FeasibilityV2";
 import { UseDocuments } from "../components/UseDocuments";
 import { DemoNotice } from "../components/DemoNotice";
+import { INFO_SECTION, isBlank, TWIN } from "../utils/cadrageStatus";
+import { slotOf, useMovedSlots } from "../components/FeasibilitySectionDrawer";
+import { revealField } from "../components/CategorySection";
 import { FeasibilityCanonical } from "../components/FeasibilityCanonical";
 import { FeasFieldPencil, fieldLabel, useFeasOverrides } from "../components/FeasibilityFieldDrawer";
 import "../feasibility-canonical.css";
@@ -25,8 +30,8 @@ const DOC_CATEGORIES = [["plans", "Plans"], ["programme", "Programme MOA"], ["do
 // Cadrage unique (V2.4) : nature, destination, besoin, surfaces, niveaux, budget, échéance, adresse, amiante et site occupé se saisissent UNE fois, dans les cartes du cadrage ; ces informations sont reportées automatiquement
 // dans les « informations du projet ». Ne restent ici que les compléments qui n'existent pas ailleurs.
 const MIRRORED_KEYS = ["nature", "destination", "need", "area_m2", "existing_area", "levels", "budget_amount", "delivery", "address", "asbestos_status"];
-const SECTIONS = [["Programme", ["capacity"]], ["Nature du budget", ["budget_nature"]], ["Calendrier", ["calendar_constraints"]], ["Terrain", ["parcel", "land_area"]], ["Repères sur les contraintes", ["constraints"]],
-  ["Existant à rénover", ["existing_structure", "plans_reliable", "asbestos_notes", "lead_status", "lead_notes", "diagnostics_available", "elements_kept"]], ["Site occupé", ["activity_maintained", "phasing", "accessible_zones"]], ["Notes MOE", ["moe_notes"]]];
+const NOT_KNOWN = "__unknown";
+const SECTION_TITLE = { project: "Projet et programme", existing: "Existant et surfaces", sites: "Sites, foncier et servitudes", regulatory: "Contraintes", framework: "Cadre financier", schedule: "Calendrier" };
 const LEGACY_NATURE = { RENOVATION: "Rénovation", RESTRUCTURING: "Réhabilitation" };
 const LEGACY_ASBESTOS = { PRESENT: "Présence connue", TO_DIAGNOSE: "Diagnostic à consulter", DIAGNOSED: "Diagnostic à consulter" };
 const LONG_TEXT = ["need", "moe_notes", "calendar_constraints", "diagnostics_available", "elements_kept", "phasing", "accessible_zones", "existing_structure", "asbestos_notes", "lead_notes"];
@@ -66,7 +71,7 @@ export function FeasibilityPage({ project, onNavigate, initialTab }) {
   const goTab = (key) => { setTab(TAB_ALIAS[key] || key); setNavError(""); window.scrollTo?.({ top: 0 }); };
   // « Voir la notice » : ouvre l'écran Notice ET amène le document à l'écran (déjà sur l'écran Notice, le bouton ne doit pas sembler inerte)
   const showNotice = () => { goTab("notice"); setTimeout(() => (document.querySelector("[data-feasibility-panel=notice]") || document.querySelector("[data-canon-notice]"))?.scrollIntoView({ behavior: "smooth", block: "start" }), 250); };
-  const toDecision = () => { setTab("notice"); setModal(null); setTimeout(() => document.getElementById("feas-decision")?.scrollIntoView({ behavior: "smooth", block: "start" }), 350); };
+  const toDecision = () => { openNoticeSection("conclusion"); setTab("notice"); setModal(null); };
   const run = async (action) => { setError(""); try { const result = await action(); if (result && result.exists) setData(result); else await load(); return result; } catch (reason) { setError(reason.message); return null; } };
   // enregistre tout ce qui attend AVANT de changer d'étape ; en cas d'échec on ne navigue pas en silence
   const goStep = async (from, to, mark = true) => {
@@ -97,7 +102,7 @@ export function FeasibilityPage({ project, onNavigate, initialTab }) {
   const missingInfo = IMPORTANT_KEYS.filter((key) => !data.facts.some((fact) => fact.key === key && fact.status !== "MISSING" && fact.value !== null && fact.value !== "")).length;
   const nav = {
     cadrage: { primary: "Continuer vers les points à traiter", note: missingInfo ? `${missingInfo} information${missingInfo > 1 ? "s" : ""} important${missingInfo > 1 ? "es restent" : "e reste"} à renseigner. Vous pourrez les compléter plus tard.` : "Vous pourrez encore modifier ces informations plus tard.", why: "Étape suivante : voir ce qu’il reste à vérifier, obtenir ou décider.", next: "points" },
-    points: { previous: ["Retour au cadrage", "cadrage"], primary: "Continuer vers l’estimation", next: "estimation", why: "Étape suivante : établir une première estimation des postes de travaux.", note: `${counts.open} point${counts.open > 1 ? "s" : ""} ${counts.open > 1 ? "restent ouverts" : "reste ouvert"}. Vous pourrez revenir les traiter plus tard.` },
+    points: { previous: ["Retour au cadrage", "cadrage"], primary: "Continuer vers l’estimation", next: "estimation", why: "Étape suivante : établir une première estimation des postes de travaux.", note: "Vous pourrez revenir traiter les points encore ouverts plus tard." },
     estimation: { previous: ["Retour aux points à traiter", "points"], primary: "Préparer la notice", next: "notice", why: "Étape suivante : produire la notice, synthèse de l’étude de faisabilité.", note: totals.counts.estimated ? `Estimation globale actuelle : ${money.format(totals.central)} HT.` : "L’estimation peut rester non renseignée à ce stade." },
     notice: { previous: ["Retour à l’estimation", "estimation"] },
   }[current];
@@ -125,11 +130,11 @@ export function FeasibilityPage({ project, onNavigate, initialTab }) {
     <p className="feas-subtitle" data-feasibility-subtitle>{SUBTITLE[current]}</p>
     {current === "cadrage" && <p className="feas-intro">Renseignez ce que vous savez aujourd’hui. Chaque information se saisit une seule fois ; tout peut rester « non connu à ce stade » : rien n’est obligatoire pour continuer.</p>}
     {current === "cadrage" && <FeasibilityCanonical id={id} editable={editable} view="cadrage" goTab={goTab} onSaved={load}
-      legacy={{ factsSig, renderExtras: (ctx) => <Cadrage data={data} id={id} editable={editable} run={run} onNavigate={onNavigate} register={register} ctx={ctx} /> }} />}
+      legacy={{ factsSig, facts: data.facts, renderExtras: (ctx) => <Cadrage data={data} id={id} editable={editable} run={run} onNavigate={onNavigate} register={register} ctx={ctx} /> }} />}
     {current === "estimation" && <FeasibilityCanonical id={id} editable={editable} view="estimation" goTab={goTab} />}
     {current === "estimation" && <details className="canon-card" data-legacy-estimation><summary>Repère global au ratio (facultatif)</summary><GlobalEstimation data={data} id={id} editable={editable} run={run} register={register} /></details>}
     {current === "points" && <FeasibilityCanonical id={id} editable={editable} view="points" goTab={goTab} legacy={{ data, id, editable, run, goTab, factsSig: (data.analysis?.issues || []).map((issue) => `${issue.id}:${issue.status}`).join("|") }} />}
-    {current === "notice" && <FeasibilityCanonical id={id} editable={editable} view="notice" goTab={goTab} legacy={{ renderDecision: () => <DecisionForm data={data} id={id} editable={editable} onData={setData} register={register} /> }} />}
+    {current === "notice" && <FeasibilityCanonical id={id} editable={editable} view="notice" goTab={goTab} legacy={{ decisionKey: JSON.stringify([data.decision, data.status, data.reserves]), renderDecision: (options) => <DecisionForm data={data} id={id} editable={editable} onData={setData} register={register} {...options} /> }} />}
     {current === "notice" && <footer className="feas-step-nav" data-step-nav><div className="feas-step-nav-buttons"><button type="button" className="link-button" data-step-previous onClick={() => goTab("estimation")}>← {nav.previous[0]}</button></div></footer>}
     {current !== "notice" && nav && <StepNavigation previous={nav.previous?.[0]} primary={nav.primary} note={nav.note} why={nav.why} error={navError} busy={navBusy} onPrevious={() => goStep(current, nav.previous[1], false)} onNext={() => goStep(current, nav.next)} onRetry={() => goStep(current, nav.next)} />}
     {premature && <Modal title="La notice peut être incomplète" onClose={() => setPremature(false)}>
@@ -159,7 +164,10 @@ function Provenance({ fact }) {
 function Cadrage({ data, id, editable, run, onNavigate, register, ctx = {} }) {
   const byKey = useMemo(() => Object.fromEntries(data.facts.map((fact) => [fact.key, fact])), [data.facts]);
   const feasOverrides = useFeasOverrides(id);   // FEAS-ALL-FIELDS-001 : libellé, aide et caractère obligatoire de chaque question complémentaire sont ceux de l'agence ou du projet
-  const initial = useMemo(() => Object.fromEntries(Object.keys(data.definitions).filter((key) => data.definitions[key].category && !MIRRORED_KEYS.includes(key)).map((key) => [key, { value: byKey[key]?.status === "MISSING" ? "" : (byKey[key]?.value ?? (data.definitions[key].type === "multi" ? [] : "")), unknown: byKey[key]?.status === "MISSING" }])), [data.facts]); // eslint-disable-line react-hooks/exhaustive-deps
+  useMovedSlots();
+  // question posée aussi par un complément : elle n'apparaît que si l'ancienne réponse n'a pas d'équivalent (« Suspicion », « À définir »…)
+  const doubled = (key) => TWIN[key] && !(byKey[key]?.status !== "MISSING" && !isBlank(byKey[key]?.value) && isBlank(ctx.complements?.[TWIN[key]]));
+  const initial = useMemo(() => Object.fromEntries(Object.keys(data.definitions).filter((key) => data.definitions[key].category && !MIRRORED_KEYS.includes(key) && !doubled(key)).map((key) => [key, { value: byKey[key]?.status === "MISSING" ? "" : (byKey[key]?.value ?? (data.definitions[key].type === "multi" ? [] : "")), unknown: byKey[key]?.status === "MISSING" }])), [data.facts]); // eslint-disable-line react-hooks/exhaustive-deps
   const [factsOpen, setFactsOpen] = useState(() => data.facts.some((fact) => ["PROPOSED", "CONFLICT"].includes(fact.status)));
   const [answerFilter, setAnswerFilter] = useState("");
   useEffect(() => { if (data.facts.some((fact) => ["PROPOSED", "CONFLICT"].includes(fact.status))) setFactsOpen(true); }, [data.facts]);
@@ -197,27 +205,29 @@ function Cadrage({ data, id, editable, run, onNavigate, register, ctx = {} }) {
   const upload = async (files) => { for (const file of files) await uploadAttachment(id, "", file, category, "FEASIBILITY").catch(() => {}); await run(() => getFeasibility(id)); };
   // question conditionnelle : affichée seulement quand sa condition est remplie (selon la saisie en cours), jamais exigée
   const visible = (key) => {
+    if (doubled(key) || (feasOverrides?.overrides?.[`info_${key}`]?.section === "__off__" && isBlank(byKey[key]?.value))) return false;
     const when = data.definitions[key]?.when; if (!when) return true;
     return Object.entries(when).every(([source, wanted]) => {
-      const current = source === "nature" ? LEGACY_NATURE[ctx.nature] : source === "constraints" ? (ctx.occupied === "TRUE" ? ["Site occupé"] : []) : source === "asbestos_status" ? LEGACY_ASBESTOS[ctx.asbestos] : form[source]?.value;
+      const current = source === "nature" ? LEGACY_NATURE[ctx.nature] : source === "constraints" ? (ctx.occupied === "TRUE" ? ["Site occupé"] : []) : source === "asbestos_status" ? LEGACY_ASBESTOS[ctx.asbestos] : source === "lead_status" && ctx.complements?.lead === "TRUE" ? "Présence connue" : form[source]?.value;
       return (Array.isArray(current) ? current : [current]).some((item) => wanted.includes(item));
     });
   };
   const field = (key) => {
     const definition = data.definitions[key], state = form[key] || { value: "", unknown: false }, options = key === "constraints" ? data.options[key].filter((option) => option !== "Site occupé") : data.options[key]; // « Site occupé » = carte Projet
     const disabled = !editable || state.unknown;
-    return <div key={key} className={`feas-field${byKey[key]?.needsClarification ? " needs-clarification" : ""}`} data-feasibility-field={key}><label htmlFor={`fact-${key}`}>{fieldLabel(feasOverrides, `info_${key}`, definition.label)}</label><FeasFieldPencil fieldKey={`info_${key}`} label={definition.label} type={definition.type} options={[]} projectId={id} />
-      {definition.type === "select" && <select id={`fact-${key}`} value={state.value} disabled={disabled} data-fact-input={key} onChange={(event) => set(key, { value: event.target.value })}><option value="">—</option>{options.map((option) => <option key={option}>{option}</option>)}</select>}
+    return <div key={key} className={`feas-field${LONG_TEXT.includes(key) || definition.type === "multi" ? " is-wide" : ""}${byKey[key]?.needsClarification ? " needs-clarification" : ""}`} data-feasibility-field={key}><label htmlFor={`fact-${key}`}>{fieldLabel(feasOverrides, `info_${key}`, definition.label)}</label><FeasFieldPencil fieldKey={`info_${key}`} label={definition.label} type={definition.type} options={[]} projectId={id} />
+      {definition.type === "select" && <select id={`fact-${key}`} value={state.unknown ? NOT_KNOWN : state.value} disabled={!editable} data-fact-input={key} onChange={(event) => set(key, event.target.value === NOT_KNOWN ? { value: "", unknown: true } : { value: event.target.value, unknown: false })}><option value="">À renseigner</option>{options.map((option) => <option key={option}>{option}</option>)}<option value={NOT_KNOWN}>Non connu à ce stade</option></select>}
       {definition.type === "text" && (LONG_TEXT.includes(key) ? <textarea id={`fact-${key}`} rows={2} value={state.value} disabled={disabled} data-fact-input={key} onChange={(event) => set(key, { value: event.target.value })} /> : <input id={`fact-${key}`} value={state.value} disabled={disabled} data-fact-input={key} onChange={(event) => set(key, { value: event.target.value })} />)}
       {definition.type === "number" && <input id={`fact-${key}`} type="number" min="0" step="any" value={state.value} disabled={disabled} data-fact-input={key} onChange={(event) => set(key, { value: event.target.value })} />}
       {definition.type === "multi" && <span className="feas-multi">{options.map((option) => <label key={option} className="inline-check"><input type="checkbox" disabled={disabled} data-fact-option={option} checked={(state.value || []).includes(option)} onChange={(event) => set(key, { value: event.target.checked ? [...(state.value || []), option] : (state.value || []).filter((item) => item !== option) })} /> {option}</label>)}</span>}
-      <span className="feas-field-foot"><label className="inline-check"><input type="checkbox" data-fact-unknown={key} disabled={!editable} checked={state.unknown} onChange={(event) => set(key, { unknown: event.target.checked })} /> Non connu à ce stade</label><Provenance fact={byKey[key]} />{byKey[key]?.sourceType && !isManualSource(byKey[key].sourceType) && <FieldDetails fact={byKey[key]} id={id} />}</span>
+      <span className="feas-field-foot">{definition.type !== "select" && <label className="inline-check"><input type="checkbox" data-fact-unknown={key} disabled={!editable} checked={state.unknown} onChange={(event) => set(key, { unknown: event.target.checked })} /> Non connu à ce stade</label>}<Provenance fact={byKey[key]} />{byKey[key]?.sourceType && !isManualSource(byKey[key].sourceType) && <FieldDetails fact={byKey[key]} id={id} />}</span>
       {byKey[key]?.needsClarification && <small className="feas-clarify" data-fact-clarify role="status">{byKey[key].clarification}</small>}
     </div>;
   };
   const answersBySource = { Renseignées: [], Documents: [], Manuelles: [], "À compléter": [], "À confirmer": [] };
-  for (const [section, keys] of SECTIONS) {
-    for (const key of keys.filter(visible)) {
+  for (const [key, home] of Object.entries(INFO_SECTION).filter(([one]) => visible(one))) {
+    {
+      const section = SECTION_TITLE[home];
       const fact = byKey[key];
       const answer = { key, section, label: data.definitions[key]?.label, fact };
       if (["PROPOSED", "CONFLICT", "HYPOTHESIS"].includes(fact?.status)) {
@@ -232,7 +242,10 @@ function Cadrage({ data, id, editable, run, onNavigate, register, ctx = {} }) {
       }
     }
   }
-  return <section className="feas-panel" data-feasibility-panel="cadrage">
+  const review = slotOf("review");
+  return <>{Object.keys(SECTION_TITLE).map((home) => { const keys = Object.keys(INFO_SECTION).filter((key) => INFO_SECTION[key] === home && visible(key)), slot = slotOf(`info-${home}`); return slot && keys.length ? createPortal(<>{keys.map(field)}</>, slot, home) : null; })}
+  <div className="feas-save"><span className="feas-autosave" data-cadrage-autosave role="status">{busy ? "Enregistrement…" : saved ? "✓ Enregistré automatiquement" : ""}</span>{saved && <span className="price-message" data-feasibility-saved role="status">{saved}</span>}</div>
+  {review && createPortal(<section data-feasibility-panel="cadrage">
     <details data-feasibility-answer-review>
       <summary>Réponses des informations complémentaires</summary>
       <div className="feas-save">
@@ -245,8 +258,9 @@ function Cadrage({ data, id, editable, run, onNavigate, register, ctx = {} }) {
         <li key={key}>
           <button type="button" className="link-button" onClick={() => {
             const field = document.getElementById(`fact-${key}`);
-            field?.focus({ preventScroll: true });
-            (field || document.querySelector(`[data-feasibility-field="${CSS.escape(key)}"]`))?.scrollIntoView({ block: "center" });
+            revealField(field || document.querySelector(`[data-feasibility-field="${CSS.escape(key)}"]`));
+            setTimeout(() => { field?.focus({ preventScroll: true });
+            (field || document.querySelector(`[data-feasibility-field="${CSS.escape(key)}"]`))?.scrollIntoView({ block: "center" }); }, 60);
           }}>{label}</button> · {section}
           {fact?.value != null && <> · {Array.isArray(fact.value) ? fact.value.join(", ") : String(fact.value)}</>}
           {" "}<Provenance fact={fact} />
@@ -254,8 +268,6 @@ function Cadrage({ data, id, editable, run, onNavigate, register, ctx = {} }) {
         </li>
       ))}</ul>}
     </details>
-    {SECTIONS.map(([title, keys]) => { const shown = keys.filter(visible); return shown.length ? <fieldset key={title} className="feas-section" data-feasibility-section={title}><legend>{title}</legend>{shown.map(field)}</fieldset> : null; })}
-    <div className="feas-save"><span className="feas-autosave" data-cadrage-autosave role="status">{busy ? "Enregistrement…" : saved ? "✓ Enregistré automatiquement" : "Enregistrement automatique"}</span>{saved && <span className="price-message" data-feasibility-saved role="status">{saved}</span>}</div>
     <details className="feas-facts-box" data-feasibility-facts open={factsOpen} onToggle={(event) => setFactsOpen(event.currentTarget.open)}><summary>Informations extraites, hypothèses et conflits <small>{data.facts.filter((fact) => ["PROPOSED", "CONFLICT", "HYPOTHESIS"].includes(fact.status)).length}</small></summary>
       <Donnees data={data} id={id} editable={editable} run={run} /></details>
     <section className="feas-documents" data-feasibility-documents><h3>Documents du projet</h3>
@@ -267,7 +279,7 @@ function Cadrage({ data, id, editable, run, onNavigate, register, ctx = {} }) {
         <button type="button" className="secondary" data-feasibility-all-docs onClick={() => onNavigate?.("documents")}>Voir tous les documents</button>
       </div>
     </section>
-  </section>;
+  </section>, review)}</>;
 }
 
 function FieldDetails({ fact, id }) {

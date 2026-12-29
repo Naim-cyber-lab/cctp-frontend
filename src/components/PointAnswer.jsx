@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { ArrowUpRight } from "lucide-react";
 import { apiFetch } from "../api/client";
 import { answerText, fieldLabel, useFeasOverrides, visibleCodes } from "./FeasibilityFieldDrawer";
@@ -27,7 +27,7 @@ const setValue = (state, question, value) => {
 };
 const openCadrage = (selector) => window.dispatchEvent(new CustomEvent("calepin:feas-goto", { detail: { view: "cadrage", selector } }));
 
-export function PointAnswer({ projectId, question, editable, update, settle, refresh, onAnswered }) {
+export function PointAnswer({ projectId, question, editable, update, settle, refresh, onAnswered, onDirty }) {
   const overrides = useFeasOverrides(projectId);
   const [draft, setDraft] = useState(undefined), [busy, setBusy] = useState(false), [error, setError] = useState("");
   if (question.custom) return <CustomPointAnswer projectId={projectId} ids={question.custom} editable={editable} refresh={refresh} onAnswered={onAnswered} />;
@@ -38,6 +38,8 @@ export function PointAnswer({ projectId, question, editable, update, settle, ref
   const invalid = kind === "number" && value !== "" && !(number > 0);
   const label = fieldLabel(overrides, key, question.label);
   const title = key.startsWith("intervention_") && label === question.label ? `Les travaux comprennent-ils : ${label} ?` : label;
+  const changed = String(value) !== String(saved);
+  useEffect(() => { onDirty?.(changed); return () => onDirty?.(false); }, [changed]); // eslint-disable-line react-hooks/exhaustive-deps
   const save = async () => {
     setBusy(true); setError("");
     const next = choice ? value : kind === "number" ? number : String(value).trim() || null;

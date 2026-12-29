@@ -68,6 +68,7 @@ const chapterProgress = (section) => {
 };
 
 export function DraftPage({
+  onProjectChanged,
   onOpenGeneralInfo,
   project,
   projects,
@@ -293,7 +294,7 @@ export function DraftPage({
             </span>
           </div>
           {reorderError && <div className="folder-error" role="alert">{reorderError}</div>}
-          <CctpConsistencyAudit project={project} lotTitles={Object.fromEntries(selected.map((c) => [c.id, c.title]))}onOpenLot={(lotId) => onEdit?.(lotId)} onOpenDocuments={() => onOpenDocuments?.()} />
+          <CctpConsistencyAudit project={project} lotTitles={Object.fromEntries(selected.map((c) => [c.id, c.title]))} onProjectChanged={onProjectChanged} onOpenLot={(lotId) => onEdit?.(lotId)} onOpenDocuments={() => onOpenDocuments?.()} />
           <div className="chapter-list">
             {selected.map((c, index) => {
               const section = project.sections[c.id];

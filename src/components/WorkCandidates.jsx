@@ -1,8 +1,9 @@
-import { Archive, Check, Clock, Pencil, X } from "lucide-react";
+import { Archive, Check, ChevronDown, Clock, Pencil, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { AgencyMatch } from "./AgencyMatch";
 import { ChangesList, useChanges } from "./DocumentChanges";
 import { AnswerRow, Comparison, Fold, TargetPicker, incoherent, many, shortName, useReview } from "./ReviewParts";
+import { CategorySection } from "./CategorySection";
 import { SourceRef } from "./SourceRef";
 
 // 1042, 1051 à 1054 — ouvrages et prestations lus dans les documents. Carte courte : nom, type, localisation, ce qui bloque, actions ; le détail est dans trois sections fermées.
@@ -21,6 +22,10 @@ function useAnswers(ref) {
   const [open, setOpen] = useState(false);
   return [open, setOpen, () => { setOpen(true); setTimeout(() => inScreen(ref.current?.querySelector('[data-answer-state="OPEN"], [data-answer-state="LATER"], [data-answer-conflict]')), 30); }];
 }
+
+/** ING-UX-02 : la carte reste courte ; tout le reste est ici, à la demande. */
+const More = ({ open, onClick }) => <button type="button" className="di-btn is-quiet di-more-btn" data-card-details aria-expanded={open} onClick={onClick}>{open ? "Réduire" : "Détails"}<ChevronDown size={15} aria-hidden="true" /></button>;
+const SourceLink = ({ proposal, onSource }) => proposal.source ? <button type="button" className="link-button" data-card-source onClick={() => onSource(proposal.sourceFactId || proposal.factIds[0])}>Voir la source{proposal.source.page ? ` · page ${proposal.source.page}` : ""}</button> : null;
 
 /** Prestations déduites de l'article : proposées, jamais cochées d'avance. */
 function Suggestions({ list, chosen, setChosen }) {
@@ -41,7 +46,7 @@ function Prescriptions({ list, left, setLeft }) {
     {list.map((p) => <label key={p.text} data-prescription><input type="checkbox" checked={!left.includes(p.text)} onChange={() => setLeft((c) => (c.includes(p.text) ? c.filter((x) => x !== p.text) : [...c, p.text]))} /><span><b>{p.section}</b> {p.text}{p.conditional ? " (sous condition)" : ""}</span></label>)}</div>;
 }
 
-function WorkCard({ proposal, merged, onUnmerge, lotLabel, lotId, families, questions, base, names, onSource, busy, act, revision, selected, onSelect, onForm, matches }) {
+function WorkCard({ proposal, merged, onUnmerge, lotLabel, lotId, families, questions, base, names, onSource, busy, act, revision, selected, onSelect, onForm, matches, hidden }) {
   const extra = merged.flatMap((m) => m.proposal.items.filter((i) => !i.identity));
   const factIds = [...proposal.factIds, ...merged.flatMap((m) => m.proposal.factIds)];
   const items = [...proposal.items, ...extra];
@@ -53,6 +58,7 @@ function WorkCard({ proposal, merged, onUnmerge, lotLabel, lotId, families, ques
   const [agency, setAgency] = useState(null);   // BIB-06 : ouvrage de l'agence choisi pour compléter ce que les documents ne disent pas
   const [left, setLeft] = useState([]), offered = (proposal.prescriptions || []).filter((p) => !p.unless?.some((q) => chosen.some((key) => key.startsWith(`${q}|`)))), prescriptions = offered.filter((p) => !left.includes(p.text)).map((p) => p.text);   // une ligne dont la réponse est acceptée n'est pas répétée
   const [open, setOpen, goAnswers] = useAnswers(card);
+  const [more, setMore] = useState(false), details = (go) => { setMore(true); go?.(); };
   const existing = proposal.matches.find((w) => w.workId === target);
   const body = { fact_ids: factIds, name: form.name || proposal.name, family: form.family || null, location: form.location || null, lot_id: existing?.lotId || lotId, work_id: existing?.workId || null,
     decisions: review.payload, suggestions: suggestionBody(proposal.suggestions, chosen), complements: merged.filter((m) => m.keepText).map((m) => complementOf(m.proposal, m.apart)), prescriptions,
@@ -67,10 +73,15 @@ function WorkCard({ proposal, merged, onUnmerge, lotLabel, lotId, families, ques
   const submit = (confirm = false) => act(existing
     ? { url: "/work-proposals/attach-to", body: { ...body, name: undefined, family: undefined, lot_id: existing.lotId, work_id: existing.workId }, kind: "attach" }
     : { url: "/work-candidates/create", body: { ...body, work_id: undefined, validate_facts: true, confirm_duplicate: confirm }, kind: "create" }, state.data?.changes?.length || 0, state.data);
-  return <li ref={(n) => { ref.current = n; card.current = n; }} className="di-card di-work" data-work-candidate={proposal.id} data-work-kind="WORK" data-work-nature={proposal.nature.code} data-work-facts={factIds.join(" ")} data-work-article={proposal.article || ""}>
+  return <li ref={(n) => { card.current = n; if (existing) ref.current = n; }} hidden={hidden} className="di-card di-work" data-work-candidate={proposal.id} data-work-kind="WORK" data-work-nature={proposal.nature.code} data-work-facts={factIds.join(" ")} data-work-article={proposal.article || ""}>
     <div className="di-head">{ready && <input type="checkbox" checked={selected} aria-label={`Sélectionner ${form.name}`} data-work-select onChange={onSelect} />}<div><h4 data-work-title>{form.name}</h4>
       <p className="di-sub">{[lotLabel, family || "type à préciser", form.location].filter(Boolean).join(" · ")}</p>
-      <p className="di-sub" data-work-prefilled>{many(review.kept.length, "réponse prête", "réponses prêtes")}{wait ? `, ${wait} à confirmer` : ""}{prescriptions.length ? `, ${many(prescriptions.length, "prescription gardée", "prescriptions gardées")}` : ""}{agency ? `, ${many(agency.answers.length, "réponse de votre agence", "réponses de votre agence")}` : ""}</p></div></div>
+      <p className="di-sub" data-work-prefilled>{many(review.kept.length, "réponse prête", "réponses prêtes")}{wait ? `, ${wait} à confirmer` : ""}{prescriptions.length ? `, ${many(prescriptions.length, "prescription gardée", "prescriptions gardées")}` : ""}{agency ? `, ${many(agency.answers.length, "réponse de votre agence", "réponses de votre agence")}` : ""}</p><SourceLink proposal={proposal} onSource={onSource} /></div>
+      <em className={`di-chip ${ready && !wait ? "is-applied" : "is-check"}`} data-card-status>{existing ? "À compléter" : !form.family ? "Type à préciser" : proposal.same.length ? "Doublon possible" : wait ? "À confirmer" : "Prêt à créer"}</em></div>
+    {state.data?.conflicts > 0 && <Need data-work-conflicts action={<button type="button" className="link-button" onClick={() => details(goAnswers)}>Choisir</button>}>{many(state.data.conflicts, "réponse différente déjà saisie", "réponses différentes déjà saisies")} dans cet ouvrage : rien n’est écrasé sans votre accord.</Need>}
+    {!existing && proposal.same.length > 0 && <Need data-work-duplicate>Un ouvrage au nom proche existe déjà : créez un second ouvrage seulement si c’en est bien un autre.</Need>}
+    {merged.map((m) => <p key={m.proposal.id} className="di-muted" data-work-merged>Inclut « {m.proposal.name} ». <button type="button" className="link-button" onClick={() => onUnmerge(m.proposal.id)}>Retirer</button></p>)}
+    <div className="di-details" hidden={!more} ref={(n) => { if (!existing) ref.current = n; }}>
     {wait > 0 && <Need data-work-waiting action={<button type="button" className="link-button" data-work-waiting-open onClick={goAnswers}>Voir {wait > 1 ? "ces réponses" : "cette réponse"}</button>}>{wait > 1 ? `${wait} réponses restent à confirmer.` : "1 réponse reste à confirmer."}</Need>}
     {doubts.length > 0 && <Need data-work-doubts action={!editing && <button type="button" className="link-button" onClick={() => setEditing(true)}>Préciser</button>}><b>À préciser :</b> {doubts.join(" ; ")}</Need>}
     {editing && <div className="di-form" data-work-form>
@@ -81,9 +92,6 @@ function WorkCard({ proposal, merged, onUnmerge, lotLabel, lotId, families, ques
     {proposal.matches.length > 0 && <div className="di-choice" role="group" aria-label="Destination" data-work-destination>
       <label><input type="radio" name={proposal.id} checked={!target} data-work-new onChange={() => setTarget("")} /> Créer un nouvel ouvrage</label>
       {proposal.matches.map((w) => <label key={w.workId}><input type="radio" name={proposal.id} checked={target === w.workId} data-work-attach={w.workId} onChange={() => setTarget(w.workId)} /> Compléter « {shortName(w.label)} »{proposal.same.some((s) => s.workId === w.workId) ? " (nom proche)" : ""}</label>)}</div>}
-    {state.data?.conflicts > 0 && <Need data-work-conflicts action={<button type="button" className="link-button" onClick={goAnswers}>Choisir</button>}>{many(state.data.conflicts, "réponse différente déjà saisie", "réponses différentes déjà saisies")} dans cet ouvrage : rien n’est écrasé sans votre accord.</Need>}
-    {!existing && proposal.same.length > 0 && <Need data-work-duplicate>Un ouvrage au nom proche existe déjà : créez un second ouvrage seulement si c’en est bien un autre.</Need>}
-    {merged.map((m) => <p key={m.proposal.id} className="di-muted" data-work-merged>Inclut « {m.proposal.name} ». <button type="button" className="link-button" onClick={() => onUnmerge(m.proposal.id)}>Retirer</button></p>)}
     <div>
       <Fold id="answers" title="Réponses à préremplir" open={open} onToggle={setOpen} count={[many(review.kept.length, "prête", "prêtes"), wait ? `${wait} à confirmer` : "", unmapped.length ? `${unmapped.length} sans question` : ""].filter(Boolean).join(", ")}>
         <ul className="wr-answers">{items.filter((i) => !i.identity).sort((a, b) => ["OPEN", "LATER"].includes(review.stateOf(b)) - ["OPEN", "LATER"].includes(review.stateOf(a))).map((i) => <AnswerRow key={i.factId} item={i} review={review} questions={questions} family={form.family} names={names} onSource={onSource} row={rows[review.decisions[i.factId]?.question_id || i.questionId]} />)}</ul>
@@ -92,21 +100,21 @@ function WorkCard({ proposal, merged, onUnmerge, lotLabel, lotId, families, ques
         <Comparison rows={(state.data?.comparison || []).filter((r) => existing || r.state === "NEW")} skip={existing ? [] : [...shownQuestions, "Q-W01", "Q-W02"]} />
         {state.data?.progress && <p className="di-muted" data-work-progress>Après validation : {state.data.progress.answered} questions renseignées sur {state.data.progress.total}.</p>}</Fold>
       <Fold id="impacts" title="Utilité et conséquences métier" count={form.family ? changesCount(state) : "type à préciser"}>{form.family ? <ChangesList state={state} limit={3} /> : <p className="di-muted">Choisissez le type d’ouvrage pour calculer les modifications.</p>}</Fold>
-      <SourceFold proposal={proposal} names={names} onSource={onSource} /></div>
+      <SourceFold proposal={proposal} names={names} onSource={onSource} /></div></div>
     <div className="di-actions">
       <button type="button" className="di-btn is-primary" data-work-confirm disabled={busy || !form.family || !form.name.trim()} onClick={() => submit(proposal.same.length > 0)}><Check size={15} />{existing ? (wait ? "Compléter avec les réponses confirmées" : "Compléter l’ouvrage") : wait ? "Créer l’ouvrage avec les réponses confirmées" : "Valider et créer l’ouvrage"}</button>
-      <button type="button" className="di-btn" data-work-edit aria-expanded={editing} onClick={() => setEditing(!editing)}><Pencil size={14} />Modifier</button>
-      <button type="button" className="di-btn is-quiet" data-work-reject disabled={busy} onClick={() => act({ url: "/work-proposals/reject", body: { fact_ids: proposal.factIds }, kind: "reject", label: proposal.name })}><X size={14} />Rejeter</button></div>
+      <button type="button" className="di-btn" data-work-edit aria-expanded={editing && more} onClick={() => { setEditing(!(editing && more)); setMore(true); }}><Pencil size={14} />Modifier</button>
+      <button type="button" className="di-btn is-quiet" data-work-reject disabled={busy} onClick={() => act({ url: "/work-proposals/reject", body: { fact_ids: proposal.factIds }, kind: "reject", label: proposal.name })}><X size={14} />Rejeter</button><More open={more} onClick={() => setMore(!more)} /></div>
   </li>;
 }
 
 /** Prestation complémentaire, caractéristique, mise en œuvre, interface, prestation non couverte : à rattacher, à garder ou à rejeter. */
-function LooseCard({ proposal, works, natures, questions, families, base, names, onSource, busy, act, onMerge, onPromote, revision }) {
+function LooseCard({ proposal, works, natures, questions, families, base, names, onSource, busy, act, onMerge, onPromote, revision, hidden }) {
   const card = useRef(null), review = useReview(proposal.items);
   const nature = proposal.nature, uncovered = nature.code === "UNCOVERED";
   const [mode, setMode] = useState(""), [targets, setTargets] = useState([]), [near, setNear] = useState("");
   const [chosen, setChosen] = useState([]), [keepText, setKeepText] = useState(["COMPLEMENTARY", "INTERFACE", "IMPLEMENTATION", "UNCOVERED"].includes(nature.code)), [apart, setApart] = useState(false), [shown, setShown] = useState(0);
-  const [open, setOpen, goAnswers] = useAnswers(card);
+  const [open, setOpen, goAnswers] = useAnswers(card), [more, setMore] = useState(false);
   const first = targets[Math.min(shown, Math.max(0, targets.length - 1))];
   const body = { fact_ids: proposal.factIds, accept_incoherence: targets.some(incoherent), decisions: review.payload, suggestions: suggestionBody(proposal.suggestions, chosen), complements: keepText ? [complementOf(proposal, apart)] : [] };
   const [ref, state] = useChanges(mode === "attach" && first ? { url: `${base}/work-proposals/changes`, body: { ...body, name: proposal.name, family: first.family, location: null, lot_id: first.lotId, work_id: first.workId } } : null, JSON.stringify([body, first?.workId, mode, revision]));
@@ -125,8 +133,9 @@ function LooseCard({ proposal, works, natures, questions, families, base, names,
   const can = mode === "own" || (mode === "near" && near) || (mode === "attach" && targets.length);
   const answerCount = proposal.items.filter((i) => !i.identity).length;
   const option = (value, label) => <label><input type="radio" name={`m-${proposal.id}`} checked={mode === value} data-loose-mode={value} onChange={() => setMode(value)} /><span>{label}</span></label>;
-  return <li ref={(n) => { ref.current = n; card.current = n; }} className="di-card is-loose" data-work-candidate={proposal.id} data-work-kind={proposal.kind} data-work-nature={nature.code} data-work-facts={proposal.factIds.join(" ")} data-work-article={proposal.article || ""} data-deferred={proposal.deferred || undefined}>
-    <div className="di-head"><div><h4 data-work-title>{proposal.name}</h4><p className="di-sub" data-nature-label>{[nature.label, proposal.location].filter(Boolean).join(" · ")}</p></div>{proposal.deferred && <em className="di-chip">Gardée pour plus tard</em>}</div>
+  return <li ref={(n) => { ref.current = n; card.current = n; }} hidden={hidden} className="di-card is-loose" data-work-candidate={proposal.id} data-work-kind={proposal.kind} data-work-nature={nature.code} data-work-facts={proposal.factIds.join(" ")} data-work-article={proposal.article || ""} data-deferred={proposal.deferred || undefined}>
+    <div className="di-head"><div><h4 data-work-title>{proposal.name}</h4><p className="di-sub" data-nature-label>{[nature.label, proposal.location].filter(Boolean).join(" · ")}</p><SourceLink proposal={proposal} onSource={onSource} /></div><em className="di-chip is-check" data-card-status>{proposal.deferred ? "Gardée pour plus tard" : "À rattacher"}</em></div>
+    <div className="di-details" hidden={!more}>
     <p className="di-muted" data-nature-reason>{nature.reason}{uncovered ? " Son contenu peut être conservé dans le projet, avec sa source." : ""}</p>
     {wait > 0 && <Need data-work-waiting action={<button type="button" className="link-button" data-work-waiting-open onClick={goAnswers}>Voir</button>}>{wait > 1 ? `${wait} réponses restent à confirmer.` : "1 réponse reste à confirmer."}</Need>}
     <div className="wr-treat" role="group" aria-label="Que faire de cette information ?" data-loose-treatment>
@@ -162,44 +171,48 @@ function LooseCard({ proposal, works, natures, questions, families, base, names,
       <SourceFold proposal={proposal} names={names} onSource={onSource} /></div>
     <div className="wr-nature">Ce n’est pas la bonne nature ? <select value={nature.code} aria-label="Nature de la prestation" data-nature-select disabled={busy} onChange={(e) => simple("/work-proposals/mark", { nature: e.target.value }, "mark")}>{natures.map((n) => <option key={n.id} value={n.id}>{n.label}</option>)}</select></div>
     {["UNCOVERED", "TO_ARBITRATE"].includes(nature.code) && !mode && <p className="di-muted" data-loose-keep-effect>« Conserver comme référence uniquement » : aucun effet sur le CCTP, la DPGF ni le Planning ; l’information et sa source restent consultables dans Documents.</p>}
+    </div>
     <div className="di-actions">
-      {mode !== "custom" && (mode || !uncovered) && <button type="button" className="di-btn is-primary" data-loose-confirm disabled={busy || !can || Boolean(mode === "attach" && state.error)} onClick={confirm}><Check size={15} />{mode === "own" ? "Préparer cet ouvrage" : "Rattacher"}</button>}
-      {["UNCOVERED", "TO_ARBITRATE"].includes(nature.code) && <button type="button" className={`di-btn${uncovered && !mode ? " is-primary" : ""}`} data-loose-keep disabled={busy} onClick={() => simple("/work-proposals/keep", { fact_ids: proposal.factIds }, "keep")}><Archive size={14} />Conserver comme référence uniquement</button>}
+      {!more && <button type="button" className="di-btn is-primary" data-loose-open onClick={() => setMore(true)}>Rattacher…</button>}
+      {more && mode !== "custom" && (mode || !uncovered) && <button type="button" className="di-btn is-primary" data-loose-confirm disabled={busy || !can || Boolean(mode === "attach" && state.error)} onClick={confirm}><Check size={15} />{mode === "own" ? "Préparer cet ouvrage" : "Rattacher"}</button>}
+      {["UNCOVERED", "TO_ARBITRATE"].includes(nature.code) && <button type="button" className={`di-btn${uncovered && !mode && more ? " is-primary" : ""}`} data-loose-keep disabled={busy} onClick={() => simple("/work-proposals/keep", { fact_ids: proposal.factIds }, "keep")}><Archive size={14} />Conserver comme référence uniquement</button>}
       <button type="button" className="di-btn" data-loose-later disabled={busy} onClick={() => simple("/work-proposals/mark", { deferred: !proposal.deferred }, proposal.deferred ? "mark" : "defer")}><Clock size={14} />{proposal.deferred ? "Traiter maintenant" : "Traiter plus tard"}</button>
-      <button type="button" className="di-btn is-quiet" data-work-reject disabled={busy} onClick={() => act({ url: "/work-proposals/reject", body: { fact_ids: proposal.factIds }, kind: "reject", label: proposal.name })}><X size={14} />Rejeter</button></div>
+      <button type="button" className="di-btn is-quiet" data-work-reject disabled={busy} onClick={() => act({ url: "/work-proposals/reject", body: { fact_ids: proposal.factIds }, kind: "reject", label: proposal.name })}><X size={14} />Rejeter</button><More open={more} onClick={() => setMore(!more)} /></div>
   </li>;
 }
 
-export function WorkCandidates({ agencyMatches = {}, proposals, promoted, onPromote, merged, setMerged, base, names, onSource, busy, act, revision }) {
+/** Répartition unique des propositions : les compteurs de l'écran et les listes viennent d'ici. */
+export function splitProposals(proposals, merged, promoted) {
+  const list = (proposals?.proposals || []).filter((p) => !merged[p.id]), isWork = (p) => promoted.includes(p.id) || p.nature.code === "AUTONOMOUS";
+  return { works: list.filter(isWork), loose: list.filter((p) => !isWork(p) && !p.deferred), later: list.filter((p) => !isWork(p) && p.deferred), kept: proposals?.kept || [] };
+}
+
+export function WorkCandidates({ section, extra = null, extraCount = 0, shows = () => true, agencyMatches = {}, proposals, promoted, onPromote, merged, setMerged, base, names, onSource, busy, act, revision }) {
   const all = proposals?.proposals || [];
-  const list = all.filter((p) => !merged[p.id]);
-  const isWork = (p) => promoted.includes(p.id) || p.nature.code === "AUTONOMOUS";
-  const works = list.filter(isWork), loose = list.filter((p) => !isWork(p) && !p.deferred), later = list.filter((p) => !isWork(p) && p.deferred);
+  const { works, loose, later, kept } = splitProposals(proposals, merged, promoted), seen = (list) => list.filter(shows).length;
   const extrasOf = (id) => all.filter((p) => merged[p.id]?.to === id).map((p) => ({ proposal: p, ...merged[p.id] }));
   const [forms, setForms] = useState({}), [selection, setSelection] = useState([]);
   const onForm = (id, body) => setForms((f) => ({ ...f, [id]: body }));
-  const eligible = works.filter((p) => forms[p.id]).map((p) => p.id), chosen = selection.filter((id) => eligible.includes(id));
+  const eligible = works.filter((p) => forms[p.id] && shows(p)).map((p) => p.id), chosen = selection.filter((id) => eligible.includes(id));
   const toggle = (id) => setSelection((s) => (s.includes(id) ? s.filter((x) => x !== id) : [...s, id]));
   const createMany = async () => { if (await act({ url: "/work-candidates/create-many", body: { works: chosen.map((id) => forms[id]) }, kind: "createMany" })) setSelection([]); };
   const shared = { base, names, onSource, busy, act, revision, questions: proposals?.questions, families: proposals?.families || [] };
   // seuls les ouvrages réellement proposés peuvent recevoir une prestation
   const near = (p) => ({ ...p, targets: (p.targets || []).filter((t) => works.some((w) => w.id === t.proposalId)) });
-  const looseCard = (p) => <LooseCard key={p.id} proposal={near(p)} natures={proposals.natures} onPromote={onPromote} onMerge={(from, to, how) => { setMerged((m) => ({ ...m, [from.id]: { to, ...how } })); inScreen(document.querySelector(`[data-work-candidate="${to}"]`)); }} {...shared} />;
-  const kept = proposals?.kept || [];
+  const looseCard = (p) => <LooseCard key={p.id} hidden={!shows(p)} proposal={near(p)} natures={proposals.natures} onPromote={onPromote} onMerge={(from, to, how) => { setMerged((m) => ({ ...m, [from.id]: { to, ...how } })); inScreen(document.querySelector(`[data-work-candidate="${to}"]`)); }} {...shared} />;
   return <>
-    {works.length > 0 && <section className="di-group" data-work-candidates><h3>Ouvrages identifiés <span className="di-count">{works.length}</span></h3>
-      <p className="di-muted">Rien n’est créé sans votre accord. Les réponses déduites restent à confirmer.</p>
-      {eligible.length > 1 && <div className="di-bulk" data-work-bulk><label><input type="checkbox" data-work-select-all checked={chosen.length === eligible.length} onChange={() => setSelection(chosen.length === eligible.length ? [] : eligible)} /> Sélectionner les ouvrages prêts ({eligible.length})</label>
-        <button type="button" className="di-btn is-primary" data-work-create-many disabled={busy || !chosen.length} onClick={createMany}><Check size={15} />{chosen.length > 1 ? `Créer les ${chosen.length} ouvrages` : "Créer l’ouvrage sélectionné"}</button>
+    {works.length > 0 && <CategorySection {...section("works", seen(works))} title="Ouvrages identifiés" tone="info" hint="Rien n’est créé sans votre accord. Les réponses déduites restent à confirmer." data-work-candidates>
+      {eligible.length > 1 && <div className={`di-bulk${chosen.length ? " is-active" : ""}`} data-work-bulk><label><input type="checkbox" data-work-select-all checked={chosen.length === eligible.length} onChange={() => setSelection(chosen.length === eligible.length ? [] : eligible)} /> Sélectionner les ouvrages prêts ({eligible.length})</label>
+        {chosen.length > 0 && <button type="button" className="di-btn is-primary" data-work-create-many disabled={busy} onClick={createMany}><Check size={15} />{chosen.length > 1 ? `Créer les ${chosen.length} ouvrages` : "Créer l’ouvrage sélectionné"}</button>}
         {eligible.length < works.length && <small>Les autres attendent une précision : type d’ouvrage, conflit ou ouvrage déjà présent.</small>}</div>}
-      <ul className="di-list">{works.map((p) => <WorkCard key={p.id} proposal={p} matches={agencyMatches[p.id]} selected={chosen.includes(p.id)} onSelect={() => toggle(p.id)} onForm={onForm} merged={extrasOf(p.id)} onUnmerge={(id) => setMerged((m) => { const n = { ...m }; delete n[id]; return n; })} lotLabel={proposals.lotLabel} lotId={proposals.lotId} {...shared} />)}</ul></section>}
-    {loose.length > 0 && <section className="di-group" data-loose-group><h3>Prestations et informations à rattacher <span className="di-count">{loose.length}</span></h3>
-      <p className="di-muted">Ce ne sont pas des ouvrages à part entière, ou Calepin n’a pas de questionnaire pour elles.</p><ul className="di-list">{loose.map(looseCard)}</ul></section>}
-    {later.length > 0 && <details className="di-more" data-later-group><summary>Gardées pour plus tard ({later.length})</summary><ul className="di-list">{later.map(looseCard)}</ul></details>}
-    {kept.length > 0 && <details className="di-more" data-kept-group><summary>Prestations conservées sans questionnaire ({kept.length})</summary><p className="di-muted">Calepin n’a pas encore de questionnaire pour elles : elles n’apparaissent ni dans le CCTP ni dans la DPGF.</p>
-      <ul className="di-list">{kept.map((k) => <li key={k.id} className="di-card" data-kept={k.id}><div className="di-head"><div><h4>{k.name}</h4><p className="di-sub">{k.natureLabel}</p></div></div>
+      <ul className="di-list">{works.map((p) => <WorkCard key={p.id} hidden={!shows(p)} proposal={p} matches={agencyMatches[p.id]} selected={chosen.includes(p.id)} onSelect={() => toggle(p.id)} onForm={onForm} merged={extrasOf(p.id)} onUnmerge={(id) => setMerged((m) => { const n = { ...m }; delete n[id]; return n; })} lotLabel={proposals.lotLabel} lotId={proposals.lotId} {...shared} />)}</ul></CategorySection>}
+    {loose.length + extraCount > 0 && <CategorySection {...section("loose", seen(loose) + extraCount)} title="Prestations et informations à rattacher" tone="warn" hint="Ce ne sont pas des ouvrages à part entière, ou Calepin ne sait pas encore à quel ouvrage elles appartiennent." data-loose-group>
+      {extra}{loose.length > 0 && <ul className="di-list">{loose.map(looseCard)}</ul>}</CategorySection>}
+    {later.length > 0 && <CategorySection {...section("later", seen(later))} title="Gardées pour plus tard" tone="ref" data-later-group><ul className="di-list">{later.map(looseCard)}</ul></CategorySection>}
+    {kept.length > 0 && <CategorySection {...section("kept", seen(kept))} title="Prestations conservées sans questionnaire" tone="ref" hint="Calepin n’a pas encore de questionnaire pour elles : elles n’apparaissent ni dans le CCTP ni dans la DPGF." data-kept-group>
+      <ul className="di-list">{kept.map((k) => <li key={k.id} hidden={!shows(k)} className="di-card" data-kept={k.id}><div className="di-head"><div><h4>{k.name}</h4><p className="di-sub">{k.natureLabel}</p></div></div>
         {k.characteristics.length > 0 && <table className="di-table"><tbody>{k.characteristics.map((c, i) => <tr key={i}><th>{c.label}</th><td>{c.value}</td></tr>)}</tbody></table>}
         <Fold id="source" title="Source documentaire" count={k.source?.page ? `page ${k.source.page}` : null}><SourceRef source={k.source} names={names} article={k.article} onOpen={() => onSource(k.factIds[0])} />{k.text && <div className="wr-body" tabIndex={0}>{k.text}</div>}</Fold>
-        <div className="di-actions"><button type="button" className="di-btn" data-kept-restore disabled={busy} onClick={() => act({ url: "/work-proposals/keep", body: { id: k.id, restore: true }, kind: "mark", label: k.name })}>Reprendre cette prestation</button></div></li>)}</ul></details>}
+        <div className="di-actions"><button type="button" className="di-btn" data-kept-restore disabled={busy} onClick={() => act({ url: "/work-proposals/keep", body: { id: k.id, restore: true }, kind: "mark", label: k.name })}>Reprendre cette prestation</button></div></li>)}</ul></CategorySection>}
   </>;
 }

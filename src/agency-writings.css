@@ -1,0 +1,11 @@
+.lib-writings p{white-space:pre-line}
+.lib-writings .aw-tabs{display:flex;flex-wrap:wrap;gap:6px}
+.lib-writings .aw-tabs button[aria-pressed=true]{background:#dcefe2;border-color:#a9cfb6;color:#1f5137}
+.lib-writings .aw-head{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}
+.lib-writings .aw-same{background:#dcefe2;color:#1f5137;border-radius:20px;padding:2px 9px;font-size:12px;font-weight:600}
+.aw-compare{display:grid;gap:12px}
+.aw-compare>div:first-child,.aw-compare>label{display:grid;gap:4px}
+.aw-compare .aw-current{margin:0;padding:10px;background:#fff;border:1px solid #dde5df;border-radius:9px;max-height:180px;overflow:auto}
+.aw-compare textarea{width:100%;box-sizing:border-box;padding:10px;font:inherit;line-height:1.5;border:1px solid #b9c8bf;border-radius:9px}
+.aw-compare .aw-note{margin:0;padding:9px 12px;border-radius:9px;background:#fff7e3;font-size:13.5px}
+.aw-compare .aw-note p{margin:0 0 6px}

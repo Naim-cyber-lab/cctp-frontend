@@ -1,15 +1,8 @@
 import { useEffect, useState } from "react";
-import { apiFetch, getDpgfCatalog, getPlanningHistory, restorePlanningTaskTemplate, savePlanningTaskTemplate, searchPlanningTaskTemplates } from "../api/client";
-
-/** Planning › Activités & séquences : activités types du référentiel Calepin et durées réelles de l'agence (historique), au même endroit. Lecture ; l'enrichissement se fait depuis un projet (« Enregistrer pour l'agence »). */
-/** « Créée à partir de » (LIB-PLANNING-01) : d'où vient l’activité type — ligne DPGF (motifs de poste), lot, ou ajout manuel. Calculé à partir du catalogue, jamais saisi. */
-export function templateSource(item) {
-  const provenance = item.provenance || { source_label: "Ajout manuel uniquement", dpgf_match_label: null };
-  const manual = provenance.source_type === "MANUAL_ONLY" || !provenance.source_type;
-  return <span>{provenance.source_label}{provenance.dpgf_match_label && <small className="muted" data-planning-template-dpgf-match style={{ display: "block" }}>{provenance.dpgf_match_label}{manual ? " (simple repère : cette reconnaissance ne crée pas l’activité)" : ""}</small>}
-    {manual && provenance.dpgf_match_label && <small className="muted" data-planning-template-dpgf-hint style={{ display: "block" }}>Pour qu’elle soit créée automatiquement avec les postes DPGF : Personnaliser, puis « Quand un poste DPGF est présent ».</small>}</span>;
-}
-export const templateWhen = (item) => item.provenance?.when || "Jamais automatiquement : à ajouter depuis la bibliothèque du Planning";
+import { Plus } from "lucide-react";
+import { apiFetch, attachPlanningDuration, getDpgfCatalog, getPlanningLibrary, restorePlanningTaskTemplate, savePlanningTaskTemplate } from "../api/client";
+import { LibEmpty } from "./LibEmpty";
+import { ActivitySheet, ActivityTable, LooseDurations, Sequences } from "./PlanningActivities";
 
 const SOURCE_OF = { DPGF: "DPGF_LINE", CCTP_WORK: "CCTP_WORK", COMMERCIAL_LOT: "COMMERCIAL_LOT", PROJECT_CONTEXT: "PROJECT_CONTEXT" };
 const WHEN_OF = { DPGF_LINE: "DPGF", CCTP_WORK: "CCTP_WORK", COMMERCIAL_LOT: "COMMERCIAL_LOT", PROJECT_CONTEXT: "PROJECT_CONTEXT" };
@@ -23,13 +16,22 @@ const WHEN_HELP = {
 };
 const WORK_FAMILIES = [["cloison", "Cloisons"], ["doublage", "Doublages"], ["plafond", "Faux plafonds"], ["gaine", "Gaines"], ["protection_feu", "Protections feu"]];
 
-export function PlanningLibrary({ query = "", origin = "all", focusKey = "" }) {
-  const [templates, setTemplates] = useState(null), [history, setHistory] = useState(null), [error, setError] = useState(""), [editing, setEditing] = useState(null), [reload, setReload] = useState(0), [catalog, setCatalog] = useState([]), [projects, setProjects] = useState([]), [previewProject, setPreviewProject] = useState(""), [preview, setPreview] = useState(null);
+const ORIGINS = [["all", "Tout"], ["agency", "Agence"], ["history", "Historique"], ["standard", "Standard Calepin"]];
+const plain = (text) => String(text || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+const blank = { label: "", family: "", steps: "", base_template_id: null, method: "", value: "", unit: "", after: [], when: "MANUAL", triggers: [], policy: "" };
+
+/** Planning › Activités & séquences : activités, durées de l'agence et durées historiques dans une seule liste. `refresh` change quand une durée vient d'être validée. */
+export function PlanningLibrary({ query = "", focusKey = "", refresh = 0, onImport }) {
+  const [data, setData] = useState(null), [error, setError] = useState(""), [editing, setEditing] = useState(null), [first, setFirst] = useState(""), [reload, setReload] = useState(0), [catalog, setCatalog] = useState([]), [projects, setProjects] = useState([]), [previewProject, setPreviewProject] = useState(""), [preview, setPreview] = useState(null);
+  const [tab, setTab] = useState("activities"), [origin, setOrigin] = useState("all"), [open, setOpen] = useState(""), [attach, setAttach] = useState(null);
   useEffect(() => {
-    const params = { ...(query.trim() ? { q: query.trim() } : {}), ...(origin === "agency" || origin === "standard" ? { origin } : {}) };
-    searchPlanningTaskTemplates(params).then((result) => setTemplates(result.templates || [])).catch((reason) => setError(reason?.detail?.message || reason?.message || "Bibliothèque d’activités indisponible"));
-    getPlanningHistory().then(setHistory).catch(() => setHistory({ entries: [] }));
-  }, [query, origin, reload]);
+    let live = true;
+    getPlanningLibrary().then((result) => live && setData(result), (reason) => live && setError(reason?.detail?.message || reason?.message || "Bibliothèque d’activités indisponible"));
+    return () => { live = false; };
+  }, [reload, refresh]);
+  const activities = data?.activities || [], templates = activities.filter((item) => !item.template_id.startsWith("REF:"));
+  const edit = (draft, duration = null) => { setOpen(""); setPreview(null); setAttach(duration); setEditing(draft); setFirst(JSON.stringify(draft)); };
+  const close = () => { if (JSON.stringify(editing) === first || window.confirm("Votre modification n’est pas enregistrée.\nQuitter sans enregistrer ?")) setEditing(null); };
   // PLANNING-LIB-CUSTOMIZE-01 : « Personnaliser » ouvre un formulaire placé en haut de la bibliothèque, alors que le bouton est en bas de la liste : sans défilement, le clic paraît ne rien faire. On amène le formulaire à l'écran et on place le curseur dans le nom de l’activité.
   const countText = (key) => { const option = preview?.policyOptions?.[key]; return !option || option.count === null ? "" : option.count === 0 ? " — aucune sur ce projet" : ` — ${option.count} activité${option.count > 1 ? "s" : ""}`; };
   const editingOpen = Boolean(editing);
@@ -47,17 +49,18 @@ export function PlanningLibrary({ query = "", origin = "all", focusKey = "" }) {
   const runPreview = () => apiFetch("/planning-v1/task-templates/preview", { method: "POST", body: JSON.stringify({ project_id: previewProject, label: editing.label || "Activité", trigger_source_type: SOURCE_OF[editing.when] || "", trigger_catalog_codes: editing.when === "DPGF" ? editing.triggers || [] : [], trigger_works: editing.when === "CCTP_WORK" ? editing.works || [] : [], trigger_condition: editing.when === "PROJECT_CONTEXT" ? { question_id: editing.condQuestion || "", contains: editing.condValue || "" } : {}, generation_policy: ["DPGF", "CCTP_WORK"].includes(editing.when) ? editing.policy || "" : "", duration_method: editing.method || "", duration_value: editing.value ? Number(editing.value) : null, duration_unit: editing.unit || "" }) }).then(setPreview).catch((reason) => setPreview({ text: reason?.detail?.message || reason?.message || "Aperçu impossible" }));
   const fail = (reason) => setError(reason?.detail?.message || reason?.message || "Action impossible");
   const save = () => savePlanningTaskTemplate({ label: editing.label, base_template_id: editing.base_template_id || null, family: editing.family || null, sequence_steps: (editing.stepList ?? String(editing.steps || "").split("\n")).map((x) => x.trim()).filter(Boolean), duration_method: editing.method || "", duration_value: editing.method === "FIXED_DAYS" || editing.method === "PRODUCTIVITY" ? Number(editing.value) || null : null, duration_unit: editing.method === "PRODUCTIVITY" ? editing.unit || "" : "", after_template_ids: editing.after || [], trigger_source_type: SOURCE_OF[editing.when] || "", trigger_catalog_codes: editing.when === "DPGF" ? editing.triggers || [] : [], trigger_works: editing.when === "CCTP_WORK" ? editing.works || [] : [], trigger_condition: editing.when === "PROJECT_CONTEXT" ? { question_id: editing.condQuestion || "", contains: editing.condValue || "" } : {}, generation_policy: ["DPGF", "CCTP_WORK"].includes(editing.when) ? editing.policy || "" : "" })
-    .then(() => { setEditing(null); setError(""); setReload((n) => n + 1); }).catch(fail);
-  const restore = (item) => restorePlanningTaskTemplate(item.override_id).then(() => { setError(""); setReload((n) => n + 1); }).catch(fail);
-  const entries = (history?.entries || history?.observations || []).filter((entry) => !query.trim() || String(entry.label || entry.activity || entry.canonical_id || "").toLowerCase().includes(query.trim().toLowerCase()));
+    .then((saved) => (attach ? attachPlanningDuration(attach, `AGENCY-${saved.id}`) : null)).then(() => { setEditing(null); setAttach(null); setError(""); setReload((n) => n + 1); }).catch(fail);
+  const restore = (item) => restorePlanningTaskTemplate(item.override_id).then(() => { setOpen(""); setError(""); setReload((n) => n + 1); }).catch(fail);
+  const wanted = plain(query.trim());
+  const shown = activities.filter((item) => (origin === "all" || (origin === "agency" ? item.origin === "AGENCY" : origin === "history" ? item.history.length > 0 : item.origin !== "AGENCY" && item.source_level === "CALEPIN_STANDARD")) && (!wanted || plain([item.label, item.family, ...(item.aliases || []), ...item.history.map((row) => row.document.name)].join(" ")).includes(wanted)));
+  const sheet = activities.find((item) => item.template_id === open);
+  const customize = (item) => edit({ label: item.label, family: item.family || "", steps: (item.sequence_steps || []).join("\n"), method: item.duration_method || "", value: item.duration_value ?? "", unit: item.duration_unit || "", after: item.after_template_ids || [], when: WHEN_OF[item.trigger_source_type] || ((item.trigger_catalog_codes || []).length ? "DPGF" : "MANUAL"), triggers: item.trigger_catalog_codes || [], works: item.trigger_works || [], condQuestion: item.trigger_condition?.question_id || "", condValue: item.trigger_condition?.contains || "", policy: item.generation_policy || "", standard: item.source_level === "AGENCY" ? null : { source: item.provenance?.source_label, when: item.provenance?.when, match: item.provenance?.dpgf_match_label, steps: item.sequence_steps || [] }, base_template_id: item.base_template_id || (item.source_level === "AGENCY" ? null : item.template_id) });
   return <section data-planning-library>
     {error && <div className="err" role="alert">{error}</div>}
-    <h3>Activités types</h3>
-    <p><button type="button" className="secondary" data-planning-template-new onClick={() => setEditing({ label: "", family: "", steps: "", base_template_id: null, method: "", value: "", unit: "", after: [], when: "MANUAL", triggers: [], policy: "" })}>Nouvelle activité de l’agence</button></p>
     {editing && <form className="devis-form pln-customize" data-planning-template-form onSubmit={(event) => { event.preventDefault(); save(); }}>
       <header className="pln-customize-head">
         <div><small className="muted">{editing.base_template_id ? "Personnalisation agence" : "Nouvelle activité de l’agence"}</small><h3 style={{ margin: 0 }}>{editing.label || "Nouvelle activité"}</h3></div>
-        <button type="button" className="link-button" data-template-close aria-label="Fermer" onClick={() => setEditing(null)}>✕</button>
+        <button type="button" className="link-button" data-template-close aria-label="Fermer" onClick={close}>✕</button>
       </header>
       <div className="pln-customize-body">
         {editing.standard && <section className="pln-customize-card pln-customize-standard muted" data-template-standard-explain><b>Standard Calepin</b>
@@ -89,7 +92,7 @@ export function PlanningLibrary({ query = "", origin = "all", focusKey = "" }) {
           {editing.method === "PRODUCTIVITY" && <label>Unité <input data-template-duration-unit value={editing.unit || ""} onChange={(event) => setEditing({ ...editing, unit: event.target.value })} placeholder="m²" required /></label>}
         </section>
         <section className="pln-customize-card"><h4>Place dans la séquence</h4>
-          <label>Cette activité intervient après <select data-template-after multiple value={editing.after || []} onChange={(event) => setEditing({ ...editing, after: [...event.target.selectedOptions].map((o) => o.value) })}>{(templates || []).filter((t) => t.template_id !== editing.base_template_id).map((t) => <option key={t.template_id} value={t.template_id}>{t.label}</option>)}</select><small className="muted">Aucune sélection : pas d’activité préalable. Ctrl (ou Cmd) pour en choisir plusieurs.</small></label>
+          <label>Cette activité intervient après <select data-template-after multiple value={editing.after || []} onChange={(event) => setEditing({ ...editing, after: [...event.target.selectedOptions].map((o) => o.value) })}>{templates.filter((t) => t.template_id !== editing.base_template_id).map((t) => <option key={t.template_id} value={t.template_id}>{t.label}</option>)}</select><small className="muted">Aucune sélection : pas d’activité préalable. Ctrl (ou Cmd) pour en choisir plusieurs.</small></label>
           <fieldset data-template-sequence style={{ border: 0, padding: 0, margin: 0 }}><legend><b>Sous-étapes</b> <small className="muted">(facultatif : décomposez l’activité)</small></legend>
             {(editing.stepList ?? (editing.steps ? String(editing.steps).split("\n") : [])).map((step, index, all) => <div key={index} data-template-step style={{ display: "flex", gap: 6, margin: "4px 0" }}>
               <span className="muted">{index + 1}.</span>
@@ -100,22 +103,16 @@ export function PlanningLibrary({ query = "", origin = "all", focusKey = "" }) {
             <button type="button" className="secondary" data-template-step-add onClick={() => setEditing({ ...editing, stepList: [...(editing.stepList ?? (editing.steps ? String(editing.steps).split("\n") : [])), ""] })}>+ Ajouter une sous-étape</button></fieldset>
         </section>
       </div>
-      <footer className="pln-customize-foot"><button type="button" className="secondary" onClick={() => setEditing(null)}>Annuler</button> <button type="submit" className="primary" data-template-save>Enregistrer pour l’agence</button></footer>
+      <footer className="pln-customize-foot"><button type="button" className="secondary" onClick={close}>Annuler</button> <button type="submit" className="primary" data-template-save>Enregistrer pour l’agence</button></footer>
     </form>}
-    {templates === null ? <p className="muted">Chargement…</p> : !templates.length ? <p className="muted" data-planning-library-empty>Aucune activité type ne correspond.</p>
-      : <div className="planning-rule-cards" data-planning-library-templates style={{ display: "grid", gap: 12 }}>{templates.map((item) => <article key={item.template_id} className="planning-rule-card" data-planning-template={item.template_id} data-origin={item.source_level} data-focused={focusKey && focusKey === item.template_id ? "true" : "false"} ref={focusKey && focusKey === item.template_id ? (node) => node?.scrollIntoView?.({ block: "center" }) : undefined} style={{ border: "1px solid #e2e6dd", borderRadius: 12, padding: 14, background: "#fff", display: "grid", gap: 6 }}>
-        <header style={{ display: "flex", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}><h4 style={{ margin: 0 }}>{item.label}{item.standard_label && item.standard_label !== item.label && <small className="muted"> (standard : {item.standard_label})</small>}</h4>
-          <small className="muted" data-planning-template-origin>{item.source_level === "AGENCY" ? <>Personnalisé par l’agence <span>v{item.version}</span></> : "Standard Calepin"}</small></header>
-        <dl style={{ display: "grid", gridTemplateColumns: "minmax(120px, 190px) 1fr", gap: "4px 12px", margin: 0 }}>
-          <dt className="muted">Source</dt><dd style={{ margin: 0 }} data-planning-template-source>{templateSource(item)}</dd>
-          <dt className="muted">Quand Calepin crée cette activité ?</dt><dd style={{ margin: 0 }} data-planning-template-when>{templateWhen(item)}{!item.provenance?.when || /^Jamais/.test(templateWhen(item)) ? <small className="muted" data-planning-template-manual style={{ display: "block" }}>Calepin ne crée jamais automatiquement cette activité : elle s’ajoute à la main.</small> : null}</dd>
-          <dt className="muted">Durée</dt><dd style={{ margin: 0 }} data-planning-template-duration>{item.duration_label}</dd>
-          <dt className="muted">Place dans la séquence</dt><dd style={{ margin: 0 }} data-planning-template-after>{(item.after_labels || []).length ? `Après : ${(item.after_labels || []).join(", ")}` : "Aucune activité préalable"}</dd>
-          {item.family && <><dt className="muted">Famille</dt><dd style={{ margin: 0 }}>{item.family}</dd></>}</dl>
-        <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}><button type="button" className="secondary" data-template-customize onClick={() => setEditing({ label: item.label, family: item.family || "", steps: (item.sequence_steps || []).join("\n"), method: item.duration_method || "", value: item.duration_value ?? "", unit: item.duration_unit || "", after: item.after_template_ids || [], when: WHEN_OF[item.trigger_source_type] || ((item.trigger_catalog_codes || []).length ? "DPGF" : "MANUAL"), triggers: item.trigger_catalog_codes || [], works: item.trigger_works || [], condQuestion: item.trigger_condition?.question_id || "", condValue: item.trigger_condition?.contains || "", policy: item.generation_policy || "", standard: item.source_level === "AGENCY" ? null : { source: item.provenance?.source_label, when: item.provenance?.when, match: item.provenance?.dpgf_match_label, steps: item.sequence_steps || [] }, base_template_id: item.base_template_id || (item.source_level === "AGENCY" ? null : item.template_id) })}>Personnaliser</button>
-          {item.source_level === "AGENCY" && <> <button type="button" className="secondary" data-template-restore onClick={() => restore(item)}>{item.base_template_id ? "Restaurer le standard" : "Supprimer"}</button></>}</div></article>)}</div>}
-    {origin !== "standard" && <><h3>Durées de l’agence</h3>
-      {!entries.length ? <p className="muted" data-planning-library-history-empty>Aucune durée enregistrée par l’agence pour l’instant : elles proviennent des plannings validés.</p>
-        : <ul data-planning-library-history>{entries.map((entry, index) => <li key={entry.id || index}>{entry.label || entry.activity || entry.canonical_id} — {entry.days ?? entry.baseline_days ?? entry.duration_days ?? "?"} j <small className="muted">Personnalisé par l’agence</small></li>)}</ul>}</>}
+    <div className="lib">
+      <div className="lib-tabs" role="tablist" aria-label="Planning">{[["activities", "Activités et durées"], ["sequences", "Séquences et dépendances"]].map(([key, label]) => <button key={key} type="button" role="tab" aria-selected={tab === key} data-planning-tab={key} onClick={() => setTab(key)}>{label}</button>)}</div>
+      {!data ? !error && <p>Chargement…</p> : tab === "sequences" ? <Sequences dependencies={data.dependencies} query={query} /> : <>
+        <div className="pl-bar"><nav className="library-filters" data-library-origin-filters aria-label="Origine">{ORIGINS.map(([id, label]) => <button key={id} type="button" className={origin === id ? "lib-main" : ""} data-library-origin={id} aria-pressed={origin === id} onClick={() => setOrigin(id)}>{label}</button>)}</nav>
+          {data.canEdit && <button type="button" data-planning-template-new onClick={() => edit(blank)}><Plus size={15} /> Nouvelle activité</button>}</div>
+        <LooseDurations rows={data.loose.filter((row) => !wanted || plain(`${row.title} ${row.document.name}`).includes(wanted))} activities={activities} canEdit={data.canEdit} onData={setData} onCreate={(row) => edit({ ...blank, label: row.title, ...(Number.isInteger(row.days) ? { method: "FIXED_DAYS", value: row.days } : {}) }, row.id)} />
+        {shown.length ? <ActivityTable activities={shown} focusKey={focusKey} onOpen={setOpen} /> : !wanted && origin !== "standard" ? <LibEmpty data-planning-library-empty onImport={onImport} onStandard={() => setOrigin("standard")} /> : <p className="lib-empty" data-planning-library-empty>Aucune activité ne correspond.</p>}</>}
+      {sheet && <ActivitySheet key={sheet.template_id} item={sheet} activities={activities} canEdit={data.canEdit} onData={setData} onClose={() => setOpen("")} onCustomize={customize} onRestore={restore} />}
+    </div>
   </section>;
 }

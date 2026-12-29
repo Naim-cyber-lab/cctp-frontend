@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { usePanelGuard } from "../hooks/usePanelGuard";
 import { apiFetch, getQuestionnaireCatalog, getWritingBlocks, listProjectsForBlocks, previewWritingBlockOverride, publishWritingBlockOverride, restoreWritingBlock, saveWritingBlockOverride } from "../api/client";
 import { AgencyWritings } from "./AgencyWritings";
+import { technicalChanges } from "../utils/technicalChanges";
 import { NoticeLibrary } from "./NoticeLibrary";
 
 /** Bibliothèque › Ouvrages & rédaction › Blocs de rédaction : les textes Standard Calepin du CCTP Plâtrerie et les dérogations de l'agence.
@@ -18,13 +20,6 @@ function diffWords(before, after) {
 }
 const VARIABLES = { nature: "Nature de l’opération", dest: "Destination du bâtiment", article_title_text: "Nom de l’ouvrage" };
 const prettyVar = (name) => { if (VARIABLES[name]) return VARIABLES[name]; const text = String(name).replace(/_/g, " ").toLowerCase(); return text.charAt(0).toUpperCase() + text.slice(1); };
-/** Valeurs techniques (cotes, classements, normes) du Standard absentes du nouveau texte, et celles qui s'y ajoutent : à relire avant de publier. */
-const TECHNICAL = /\b\d+(?:[.,]\d+)?\s*(?:mm|cm|m²|m2|ml|m|db|kg|h|jours?|%)(?![a-zà-ÿ])|\b(?:r?ei|cf|pf)\s*\d+|\b(?:dtu|nf(?:\s?en)?|ba)\s?[\d.]+/gi;
-function technicalChanges(before, after) {
-  const values = (text) => new Set((String(text || "").match(TECHNICAL) || []).map((one) => one.replace(/\s+/g, " ").toLowerCase()));
-  const old = values(before), now = values(after);
-  return { removed: [...old].filter((one) => !now.has(one)), added: [...now].filter((one) => !old.has(one)) };
-}
 const MODE_LABEL = { REPLACE: "Texte remplacé", COMPLETE: "Texte complété", DISABLE: "Bloc masqué" };
 const fmtDate = (iso) => (iso ? new Date(iso).toLocaleString("fr-FR", { dateStyle: "medium", timeStyle: "short" }) : "");
 
@@ -51,17 +46,10 @@ export function WritingBlocksLibrary({ query = "", canPublish = true, focusKey =
   const load = useCallback(() => getWritingBlocks({ q: query.trim(), section, origin, activation, document: documentKind }).then((result) => { setData(result); setError(""); }).catch((e) => setError(e.message || "Blocs indisponibles.")), [query, section, origin, activation, documentKind]);
   useEffect(() => { load(); }, [load]);
   // Fermeture de l'éditeur (croix, clic à l'extérieur, Échap) : on prévient avant de perdre une modification non enregistrée.
-  const closeEditor = useCallback(() => {
-    if (editing && ((editing.text ?? "") !== (editing.baseText ?? "") || (editing.mode || "REPLACE") !== (editing.baseMode || "REPLACE")) && !window.confirm("Des modifications n’ont pas été enregistrées.\nQuitter sans enregistrer ?")) return;
-    setEditing(null);
-  }, [editing]);
-  useEffect(() => {
-    if (!editing) return undefined;
-    const onKey = (event) => { if (event.key === "Escape") closeEditor(); };
-    document.addEventListener("keydown", onKey);
-    return () => document.removeEventListener("keydown", onKey);
-  }, [editing, closeEditor]);
-  const act = async (fn, done) => { setBusy(true); setError(""); setMessage(""); try { await fn(); await load(); setMessage(done); } catch (e) { setError(e.message || "Action impossible."); } finally { setBusy(false); } };
+  const panel = useRef(null), saveEditor = useRef(null), edited = Boolean(editing) && ((editing.text ?? "") !== (editing.baseText ?? "") || (editing.mode || "REPLACE") !== (editing.baseMode || "REPLACE"));
+  const { requestClose: closeEditor, dialog } = usePanelGuard({ node: panel, dirty: edited, onClose: () => setEditing(null), outside: false, onSave: () => saveEditor.current() });
+  const act = async (fn, done) => { setBusy(true); setError(""); setMessage(""); try { await fn(); await load(); setMessage(done); return true; } catch (e) { setError(e.message || "Action impossible."); return false; } finally { setBusy(false); } };
+  saveEditor.current = () => act(async () => { await saveWritingBlockOverride(editing.id, editing.text, editing.mode || "REPLACE"); setEditing(null); }, "Brouillon enregistré. Publiez-le pour l’appliquer aux prochains chapitres générés.");
   if (error && !data) return <p className="err" role="alert" data-writing-blocks-error>{error}</p>;
   if (!data) return <p className="pln-muted" data-writing-blocks-loading>Chargement des blocs de rédaction…</p>;
   const isNotice = documentKind === "notice", shown = data.blocks;
@@ -98,7 +86,7 @@ export function WritingBlocksLibrary({ query = "", canPublish = true, focusKey =
         {block.draft && <small data-writing-block-draft style={{ display: "block" }}><b>Brouillon en cours</b> (version {block.draft.version}) : pas encore appliqué.</small>}
         {block.standardChanged && <small className="err" data-writing-block-standard-changed style={{ display: "block" }}>Le texte Standard a évolué depuis votre adaptation : relisez-la.</small>}
         {editing?.id === block.id
-          ? <><div data-writing-block-backdrop aria-hidden="true" onClick={closeEditor} style={{ position: "fixed", inset: 0, background: "rgba(20,30,25,.28)", zIndex: 1299 }} /><div className="inline-drawer" role="dialog" aria-label="Modifier le bloc" data-writing-block-editor style={{ position: "fixed", top: 0, right: 0, bottom: 0, width: "min(520px, 100vw)", boxSizing: "border-box", background: "var(--paper, #fff)", boxShadow: "-4px 0 24px rgba(0,0,0,.18)", padding: 16, overflowY: "auto", zIndex: 1300, display: "grid", gap: 8, alignContent: "start" }}>
+          ? <><div data-writing-block-backdrop aria-hidden="true" onClick={closeEditor} style={{ position: "fixed", inset: 0, background: "rgba(20,30,25,.28)", zIndex: 1299 }} />{dialog}<div ref={panel} className="inline-drawer" role="dialog" aria-label="Modifier le bloc" data-writing-block-editor style={{ position: "fixed", top: 0, right: 0, bottom: 0, width: "min(520px, 100vw)", boxSizing: "border-box", background: "var(--paper, #fff)", boxShadow: "-4px 0 24px rgba(0,0,0,.18)", padding: 16, overflowY: "auto", zIndex: 1300, display: "grid", gap: 8, alignContent: "start" }}>
             <header style={{ position: "sticky", top: -16, background: "var(--paper, #fff)", margin: "-16px -16px 0", padding: "16px 16px 8px", zIndex: 2, display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 8 }}><div style={{ minWidth: 0 }}><small className="eyebrow">Modifier le bloc</small><h3 style={{ margin: "2px 0" }}>{block.section}</h3><span className={`canon-badge ${block.origin === "AGENCY" ? "agency" : ""}`} style={{ fontSize: 11 }}>{block.originLabel}</span></div><button type="button" className="secondary" aria-label="Fermer" data-writing-block-editor-close onClick={closeEditor} style={{ flex: "0 0 auto", width: 34, height: 34, padding: 0, display: "grid", placeItems: "center", lineHeight: 1, fontSize: 20 }}>×</button></header>
             {block.kind === "template" && <small className="muted" data-writing-block-variables style={{ display: "block" }}>Ce paragraphe contient des informations du projet : {block.variables.map(prettyVar).join(", ")}. Gardez-les dans votre texte, leur valeur vient toujours du projet.</small>}
             <p className="muted" data-writing-block-when style={{ margin: 0, fontSize: 13 }}><b>Quand ce texte est-il écrit ?</b> {String(block.blockActivation || block.activationLabel).replace(" (présent dans tous les cas de test)", "").replace(/\.$/, "")}. Modifier le texte ne change pas cette règle.</p>
@@ -107,7 +95,7 @@ export function WritingBlocksLibrary({ query = "", canPublish = true, focusKey =
             {(editing.mode || "REPLACE") !== "DISABLE" && <textarea ref={area} rows={6} style={{ boxSizing: "border-box", width: "100%", minHeight: 140, padding: 10, font: "inherit", lineHeight: 1.5 }} data-writing-block-text value={editing.text} onChange={(e) => setEditing({ ...editing, text: e.target.value })} aria-label="Texte de votre agence pour ce paragraphe" />}
             {(editing.mode || "REPLACE") !== "DISABLE" && block.kind === "template" && <div data-writing-block-insert style={{ display: "flex", flexWrap: "wrap", gap: 6, alignItems: "center", fontSize: 13 }}><span>Insérer une information du projet :</span>{block.variables.map((name) => <button key={name} type="button" className="secondary" data-writing-block-insert-variable={name} onClick={() => insertVariable(name)}>{prettyVar(name)}</button>)}</div>}
             {(editing.mode || "REPLACE") === "REPLACE" && block.kind === "template" && block.variables.some((name) => !editing.text.includes(`{${name}}`)) && <p className="err" role="alert" data-writing-block-variables-missing style={{ margin: 0 }}>Il manque : {block.variables.filter((name) => !editing.text.includes(`{${name}}`)).map(prettyVar).join(", ")}. Remettez cette information avant d’enregistrer.</p>}
-            {(editing.mode || "REPLACE") !== "DISABLE" && (writings ? <AgencyWritings blockId={block.id} onClose={() => setWritings(false)} onUse={(row) => { if (editing.text.trim() && editing.text !== editing.baseText && !window.confirm("Votre texte actuel sera remplacé par l’ancien texte.\nContinuer ?")) return; setEditing({ ...editing, text: row.text }); setTaken(row); setWritings(false); }} /> : <button type="button" className="secondary" data-writing-block-reuse onClick={() => setWritings(true)} style={{ justifySelf: "start" }}>Reprendre une rédaction de mon agence</button>)}
+            {(editing.mode || "REPLACE") !== "DISABLE" && (writings ? <AgencyWritings blockId={block.id} blockLabel={block.section} current={editing.text || block.text} variables={block.kind === "template" && (editing.mode || "REPLACE") === "REPLACE" ? block.variables : []} variableLabel={prettyVar} onClose={() => setWritings(false)} onUse={(row) => { setEditing({ ...editing, text: row.text }); setTaken(row); setWritings(false); }} /> : <button type="button" className="secondary" data-writing-block-reuse onClick={() => setWritings(true)} style={{ justifySelf: "start" }}>Reprendre une rédaction de mon agence</button>)}
             {taken && !writings && <p className="muted" data-writing-block-taken style={{ margin: 0, fontSize: 13 }}>Texte repris de « {taken.document} »{taken.page ? `, page ${taken.page}` : ""}. Relisez-le : il n’est pas encore enregistré.</p>}
             {(() => { if ((editing.mode || "REPLACE") === "DISABLE") return null; const change = technicalChanges(block.standardText, editing.mode === "COMPLETE" ? `${block.standardText} ${editing.text}` : editing.text); return change.removed.length + change.added.length ? <p role="alert" data-writing-block-technical style={{ margin: 0, padding: "9px 12px", borderRadius: 9, background: "#fff7e3", fontSize: 13 }}><b>Cette modification peut changer une prescription technique.</b>{change.removed.length > 0 && <> Valeurs retirées : {change.removed.join(", ")}.</>}{change.added.length > 0 && <> Valeurs ajoutées, qui s’appliqueront à tous les projets concernés : {change.added.join(", ")}.</>}</p> : null; })()}
             <details data-writing-block-compare><summary>Voir les différences</summary><section data-writing-block-diff style={{ display: "grid", gap: 4, fontSize: 13 }}>
@@ -125,10 +113,10 @@ export function WritingBlocksLibrary({ query = "", canPublish = true, focusKey =
               {test.result.changed && <><p style={{ margin: "4px 0 0" }}><b>Avant :</b> {test.result.before.join(" / ") || "—"}</p><p style={{ margin: 0 }}><b>Après :</b> {test.result.after.join(" / ") || "—"}</p></>}
               <p style={{ margin: "4px 0 0" }}><b>Impact :</b> {test.result.impact.text}</p></section>}
             <div data-writing-block-footer style={{ position: "sticky", bottom: 0, background: "var(--paper, #fff)", padding: "8px 0", display: "flex", gap: 8, justifyContent: "flex-end" }}><button type="button" className="link-button" data-writing-block-cancel onClick={closeEditor}>Annuler</button> <button type="button" className="primary" data-writing-block-save disabled={busy || ((editing.mode || "REPLACE") === "REPLACE" && (editing.text.trim().length < 20 || editing.text.trim() === block.standardText.trim())) || (editing.mode === "COMPLETE" && editing.text.trim().length < 5)}
-              onClick={() => act(async () => { await saveWritingBlockOverride(block.id, editing.text, editing.mode || "REPLACE"); setEditing(null); }, "Brouillon enregistré. Publiez-le pour l’appliquer aux prochains chapitres générés.")}>Enregistrer le brouillon</button></div></div></>
+              onClick={() => saveEditor.current()}>Enregistrer le brouillon</button></div></div></>
           : <span className="pln-inline" data-writing-block-actions style={{ marginTop: 8, paddingTop: 8, borderTop: "1px solid #eef0ec", display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
             {block.editable
-              ? <button type="button" className="primary" style={{ padding: "5px 12px", fontSize: 13 }} data-writing-block-edit onClick={() => { const mode = block.draft?.mode || block.override?.mode || "REPLACE"; const text = block.draft ? block.draft.text : (block.override && block.override.mode !== "REPLACE" ? "" : block.text); setEditing({ id: block.id, mode, text, baseMode: mode, baseText: text }); }}>{block.origin === "AGENCY" ? "Modifier la version de mon agence" : "Adapter pour mon agence"}</button>
+              ? <button type="button" className="secondary" style={{ padding: "5px 12px", fontSize: 13 }} data-writing-block-edit onClick={() => { const mode = block.draft?.mode || block.override?.mode || "REPLACE"; const text = block.draft ? block.draft.text : (block.override && block.override.mode !== "REPLACE" ? "" : block.text); setEditing({ id: block.id, mode, text, baseMode: mode, baseText: text }); }}>{block.origin === "AGENCY" ? "Modifier la version de mon agence" : "Adapter pour mon agence"}</button>
               : <small className="muted" data-writing-block-not-editable title="Ce paragraphe est mêlé à une phrase qui contient des informations du projet, ou son effet n’a pas pu être vérifié : le remplacer seul casserait la phrase.">Non modifiable seul</small>}
             {block.text.length > 220 && <button type="button" className="secondary" style={{ padding: "5px 10px", fontSize: 13 }} data-writing-block-toggle aria-expanded={!!open[block.id]} onClick={() => setOpen({ ...open, [block.id]: !open[block.id] })}>{open[block.id] ? "Réduire le paragraphe" : "Voir le paragraphe complet"}</button>}
             {block.draft && canPublish && <button type="button" className="secondary" style={{ padding: "5px 10px", fontSize: 13 }} data-writing-block-publish disabled={busy} onClick={() => setReview({ id: block.id })}>Relire l’impact et publier</button>}

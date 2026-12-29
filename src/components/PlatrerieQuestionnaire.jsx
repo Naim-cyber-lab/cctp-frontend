@@ -1,18 +1,22 @@
 import './lot-index.css';
+import '../questionnaire-compact.css';
 import "./work-review.css";
 import { publishLive } from '../utils/questionnaireLive';
 import { UnitChips, measureHint } from './UnitChips';
 import {InlinePersonalizationTrigger} from './InlinePersonalization';
-import { ArrowLeft, ArrowRight, Check, ChevronDown, Copy, Eye, FileSearch, FileText, Info, Layers3, Pencil, Plus, Sparkles, Trash2 } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Check, ChevronDown, Copy, Ellipsis, Eye, FileSearch, Info, Layers3, Pencil, Plus, Sparkles, Trash2 } from 'lucide-react';
 import { WorksRecap } from './WorksRecap';
 import { SaveWorkTemplateModal } from './SaveWorkTemplateModal';
 import { PastWorks } from './PastWorks';
 import { WorkPeekDrawer } from './WorkPeek';
 import { CompatibilityAlerts, ReusedWork, useCompatibility } from './ReusedWork';
+import { QuestionnaireTodo } from './QuestionnaireTodo';
+import { TYPE_QUESTION, conflictOf, countStatus, doubtOf, hiddenDecisions, withStatus } from '../utils/questionnaireStatus';
 import { useWorkspaces } from '../hooks/useWorkspaces';
 import { downloadWorksRecap, getPastWorks, listQuestionChanges } from '../api/client';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { isProjectQuestion, isQuestionVisible, widgetFits, widgetScope } from '../utils/questionnaireLogic';
+import { createPortal } from 'react-dom';
+import { isQuestionVisible, widgetFits, widgetScope } from '../utils/questionnaireLogic';
 import { ProjectContextSummary, useInheritedProjectAnswers, PROJECT_GLOBAL_QUESTION_IDS } from './ProjectGeneralInfo';
 
 const parseOptions=value=>(value||'').split(';').map(item=>item.trim()).filter(Boolean);
@@ -36,7 +40,6 @@ const FAMILY_LABEL={prestation_perso:'Prestation personnalisée',cloison:'Cloiso
 // Une proposition IA n'est pertinente que pour l'ouvrage dont la réponse en est issue.
 const sameAsCandidate=(candidate,value)=>candidate&&String(Array.isArray(value)?value.join(' ; '):value??'')===String(Array.isArray(candidate.value)?candidate.value.join(' ; '):candidate.value??'');
 const filled=value=>value!==''&&value!=null&&(!Array.isArray(value)||value.length>0);
-const answeredCount=(questions,answers)=>questions.filter(question=>{const value=answers[question.id];return value!==''&&value!=null&&(!Array.isArray(value)||value.length)}).length;
 
 // Retours MOE V22.5 : formulation contextualisée de l'étanchéité à l'air pour une cloison.
 const labelFor=(question,family)=>question.id==='Q-AIR01'&&family==='cloison'?'Une continuité d’étanchéité à l’air avec le doublage est-elle requise ?':question.label;
@@ -139,7 +142,6 @@ export function questionnaireStats(manifest,state){
   missing:items.filter(item=>!item.answered).length,conflicts:(state.conflicts||[]).filter(conflict=>!conflict.resolved&&conflict.kind!=='to_confirm').length};
 }
 
-const REVIEW_FILTERS=[['all','Tous'],['toverify','À vérifier'],['tofill','À compléter'],['found','Trouvés dans les documents'],['conflict','Conflits']];
 const where=item=>`${item.documentName||'document'}${item.page?` — p.${item.page}`:''}`;
 
 /** 07 Finalisation : écran de contrôle avant génération — pleine largeur, du plus important au moins important (obligatoire / recommandé / facultatif / à confirmer). Une question vide n'est jamais lue « Non ». */
@@ -205,8 +207,8 @@ function ProvenanceBar({prov,conflict,onConfirm,onUseCandidate,onOpenSource}){
 
 const DOC_MODES=[{id:'notice',label:'Notice descriptive',hint:'Synthétique, centrée sur les prestations essentielles'},{id:'cctp',label:'CCTP détaillé',hint:'Prescription technique et contractuelle complète'}];
 
-const STANDARD_TYPES={cloison:'Q-CLO01',doublage:'Q-DOU01',plafond:'Q-PLF03',habillage:'Q-HAB01',acoustique:'Q-ACO05'}; // question qui donne le type d'un ouvrage de cette famille
-export function PlatrerieQuestionnaire({focus,manifest,state,candidates,onOpenProof,docMode,onChangeDocMode,projectId,onChangeProject,onChangeWork,onCreateWork,onChangeWorkFamily,onDeleteWork,onDuplicateWork,onProgressChange,onBack,onGenerate,generating,onProvenance,onResolveConflict,onAddDocuments,onOrigin,onWorkTexts}){
+const STANDARD_TYPES=TYPE_QUESTION; // question qui donne le type d'un ouvrage de cette famille
+export function PlatrerieQuestionnaire({focus,manifest,state,candidates,onOpenProof,docMode,onChangeDocMode,projectId,onChangeProject,onChangeWork,onCreateWork,onChangeWorkFamily,onDeleteWork,onDuplicateWork,onProgressChange,onBack,onGenerate,generating,onProvenance,onResolveConflict,onAddDocuments,lotName='Plâtrerie',onOrigin,onWorkTexts,onFlush}){
  const [peek,setPeek]=useState(null);   // LIB-UX-14 : ouvrage dont on regarde le texte du CCTP
  const {isAgency}=useWorkspaces();const [templateWork,setTemplateWork]=useState(null);
  // La question à laquelle on répond garde sa place à l'écran : répondre peut faire apparaître, disparaître ou replier d'autres blocs (questions conditionnelles, étapes), ce qui décalait la page.
@@ -225,7 +227,8 @@ export function PlatrerieQuestionnaire({focus,manifest,state,candidates,onOpenPr
  const widgets=useMemo(()=>manifest.widgets.map(widget=>({...widget,scope:widgetScope(widget)})),[manifest]);
  const steps=useMemo(()=>[...new Set(widgets.map(widget=>widget.step))],[widgets]);
  const families=useMemo(()=>widgets.filter(widget=>widget.id.startsWith('CW-FAMILY-')).map(widget=>({code:FAMILY_CODE[widget.id.replace('CW-FAMILY-','')]||widget.id,label:FAMILY_LABEL[FAMILY_CODE[widget.id.replace('CW-FAMILY-','')]]||widget.title,desc:FAMILY_DESC[FAMILY_CODE[widget.id.replace('CW-FAMILY-','')]]||''})),[widgets]);
- const [reviewFilter,setReviewFilter]=useState('all');
+ const [todoOpen,setTodoOpen]=useState(null); // null : fermé ; '' : premier onglet utile ; sinon l'onglet demandé
+ const [workSearch,setWorkSearch]=useState('');const [workFamily,setWorkFamily]=useState('');const [workStatus,setWorkStatus]=useState('');
  const [answerView,setAnswerView]=useState('Toutes');
  const [groupBy,setGroupBy]=useState('ouvrage');
  const answerRows=useMemo(()=>{
@@ -233,7 +236,7 @@ export function PlatrerieQuestionnaire({focus,manifest,state,candidates,onOpenPr
   for(const [id,value] of Object.entries(inherited||{})){
    if(questionMap[id]&&filled(value)&&PROJECT_GLOBAL_QUESTION_IDS.has(id))rows.push({scope:'project',id,value,question:questionMap[id],answered:true,inherited:true});
   }
-  return rows.map(i=>{
+  return withStatus(rows.map(i=>{
    const p=state.provenance?.[i.scope]?.[i.id];
    const widget=widgets.find(w=>w.questions.includes(i.id)&&(!i.work||widgetFits(w,i.work.family)));
    const pending=String(i.value)==='À confirmer'||(p?.validation!=='CONFIRMED_BY_USER'&&p?.validation!=='EDITED_BY_USER'&&
@@ -242,26 +245,28 @@ export function PlatrerieQuestionnaire({focus,manifest,state,candidates,onOpenPr
     p?.origin==='DOCUMENT_INGESTION'||p?.level==='PUBLIC_DCE'||['DOCUMENT_CONFIRMED','DOCUMENT_INFERRED'].includes(p?.status)?'Documents':
     p?.level?.startsWith('DEMO_')||p?.status==='DEMO_HYPOTHESIS'?'Suggestions validées':
     ['RULE','REFERENCE','REFERENTIAL'].includes(p?.origin)?'Règles': 'Manuelles';
-   return {...i,p,origin,step:widget?.step||'Projet',group:widget?.title,registered:i.answered&&!pending};
-  });
+   return {...i,p,origin,step:widget?.step||'Projet',group:widget?.title,pending:i.answered&&pending};
+  }),state).map(i=>({...i,registered:i.status==='done'}));
  },[manifest,state,inherited,questionMap,widgets]);
  const filteredAnswers=label=>answerRows.filter(i=>label==='Toutes'||(label==='Renseignées'?i.registered:i.origin===label));
- const stats=useMemo(()=>questionnaireStats(manifest,state),[manifest,state]);
+ const ownRows=useMemo(()=>answerRows.filter(row=>!row.inherited),[answerRows]); // les informations générales du projet se comptent dans le cadrage
+ const hidden=useMemo(()=>hiddenDecisions(answerRows,state),[answerRows,state]);
+ const counts=useMemo(()=>{const all=countStatus(ownRows);const more=kind=>hidden.filter(row=>(row.kind==='to_confirm')===(kind==='confirm')).length;const confirm=all.confirm+more('confirm'),conflict=all.conflict+more('conflict');return {...all,confirm,conflict,todo:confirm+conflict+all.missing}},[ownRows,hidden]);
+ const workCounts=useMemo(()=>Object.fromEntries(state.works.map(work=>[work.id,countStatus(ownRows.filter(row=>row.scope===work.id))])),[ownRows,state.works]);
  // CCTP-08 : une question Oui/Non sans réponse a trois états (non renseignée / Oui / Non). Non renseignée n'est JAMAIS lue comme « Non » : on la signale avant la génération.
- const unansweredYesNo=useMemo(()=>enumerateQuestions(manifest,state).filter(item=>!item.answered&&item.question.answer_type==='single'&&/^non\s*;|(^|;\s*)non(\s*;|$)/i.test(String(item.question.options||''))&&/(^|;\s*)oui(\s*;|$)/i.test(String(item.question.options||''))),[manifest,state]);
  // 07 Finalisation : mêmes questions applicables que le questionnaire (enumerateQuestions), classées par niveau, groupées par étape.
  const finalReview=useMemo(()=>{
-  const rules=manifest.applicability?.rules||{};const widgetOf=id=>widgets.find(w=>w.questions.includes(id));
+  const widgetOf=id=>widgets.find(w=>w.questions.includes(id));
   const missing=[];const toConfirm=[];
-  answerRows.forEach(item=>{
+  ownRows.forEach(item=>{
    const widget=widgetOf(item.id);const base={...item,step:widget?.step||'Autres',widgetTitle:widget?.title||''};
-   if(!item.answered){const isYesNo=item.question.answer_type==='single'&&/(^|;s*)oui(s*;|$)/i.test(String(item.question.options||''));
-    const level=rules[item.id]?.display?.required_when_visible?'mandatory':isYesNo?'recommended':'optional';missing.push({...base,level});}
-   else if(item.origin==='À confirmer')toConfirm.push(base);
+   if(!item.answered&&item.status!=='confirm'){const isYesNo=item.question.answer_type==='single'&&/(^|;\s*)oui(\s*;|$)/i.test(String(item.question.options||''));
+    const level=item.status==='missing'?'mandatory':isYesNo?'recommended':'optional';missing.push({...base,level});}
+   if(item.status==='confirm')toConfirm.push(base);
   });
   const groups={};missing.forEach(item=>{(groups[item.step]=groups[item.step]||[]).push(item)});
   return {missing,toConfirm,groups,mandatory:missing.filter(i=>i.level==='mandatory').length,recommended:missing.filter(i=>i.level==='recommended').length,optional:missing.filter(i=>i.level==='optional').length};
- },[manifest,state,widgets,answerRows]);
+ },[widgets,ownRows]);
  const documentReview=Object.values(state.provenance||{}).some(scope=>Object.values(scope||{}).some(entry=>!entry?.past))||(state.conflicts||[]).some(conflict=>!conflict.past); // une reprise d'ancien CCTP n'est pas une extraction des documents du projet
  // L'étape et l'ouvrage courant survivent à un rafraîchissement du navigateur (ticket 992) : deux axes indépendants, mémorisés par projet.
  const storageKey=projectId?`calepin.questionnaire.${projectId}`:null;
@@ -270,7 +275,13 @@ export function PlatrerieQuestionnaire({focus,manifest,state,candidates,onOpenPr
  const [activeWorkId,setActiveWorkId]=useState(()=>state.works.find(item=>item.id===saved?.work)?.id||state.works[0]?.id||null);
  useEffect(()=>{if(projectId)publishLive({projectId,activeWorkId})},[projectId,activeWorkId]);
  const [ctxEditing,setCtxEditing]=useState(false);
- useEffect(()=>{if(storageKey&&steps[stepIndex])try{localStorage.setItem(storageKey,JSON.stringify({step:steps[stepIndex],work:activeWorkId}))}catch{/* stockage indisponible : le contexte reste en mémoire */}},[storageKey,stepIndex,activeWorkId,steps]);
+ const [questionView,setQuestionView]=useState(()=>['todo','done'].includes(saved?.view)?saved.view:'all');
+ const statusOf=useMemo(()=>new Map(answerRows.map(row=>[row.scope+'|'+row.id,row.status])),[answerRows]);
+ const inView=status=>questionView==='all'||(questionView==='todo'?['missing','confirm','conflict'].includes(status):status==='done');
+ // une question à laquelle on vient de répondre reste affichée jusqu'au prochain changement d'étape, d'ouvrage ou de vue
+ const held=useRef({at:'',ids:new Set()});const heldAt=[questionView,stepIndex,activeWorkId].join('|');if(held.current.at!==heldAt)held.current={at:heldAt,ids:new Set()};
+ const inQuestionView=(scope,id)=>{const key=scope+'|'+id;if(inView(statusOf.get(key)))held.current.ids.add(key);return held.current.ids.has(key)};
+ useEffect(()=>{if(storageKey&&steps[stepIndex])try{localStorage.setItem(storageKey,JSON.stringify({step:steps[stepIndex],work:activeWorkId,view:questionView}))}catch{/* stockage indisponible : le contexte reste en mémoire */}},[storageKey,stepIndex,activeWorkId,steps,questionView]);
  const [open,setOpen]=useState(widgets[0]?.id);
  const [creating,setCreating]=useState(false);
  const [tplMode,setTplMode]=useState(false); // false : création libre ; 'past' : ouvrages de l'agence ; 'standard' : types du Calepin
@@ -285,8 +296,7 @@ export function PlatrerieQuestionnaire({focus,manifest,state,candidates,onOpenPr
  const activeWork=state.works.find(item=>item.id===activeWorkId)||state.works[0]||null;
  const [dismissed,setDismissed]=useState([]);
  const [recapOpen,setRecapOpen]=useState(false);const [finalListOpen,setFinalListOpen]=useState(false);
- const filtering=reviewFilter!=='all'&&documentReview;
- const showMain=!recapOpen&&!filtering;
+ const showMain=!recapOpen;
  const asText=value=>Array.isArray(value)?value.join(' ; '):String(value??'');
  const isProjectId=id=>/^Q-(?:P|R)\d+$/.test(id);
  const currentAnswer=id=>isProjectId(id)?state.project[id]:activeWork?.answers[id];
@@ -298,11 +308,7 @@ export function PlatrerieQuestionnaire({focus,manifest,state,candidates,onOpenPr
  const allAnswersFor=work=>({...state.project,...(work?.answers||{}),__family:work?.family});
  const visibleQuestionsFor=(widget,answers)=>widget.questions.map(id=>questionMap[id]).filter(question=>question&&!(question.id in inherited)&&!PROJECT_GLOBAL_QUESTION_IDS.has(question.id)&&isQuestionVisible(question.id,manifest.applicability,answers));
 
- const totalProjectQuestions=widgets.filter(widget=>widget.scope==='project').flatMap(widget=>visibleQuestionsFor(widget,state.project));
- const totalWorkQuestions=state.works.reduce((sum,work)=>{const answers=allAnswersFor(work);return sum+widgets.filter(widget=>widget.scope==='work'&&widgetFits(widget,work.family)).flatMap(widget=>visibleQuestionsFor(widget,answers)).length},0);
- const completedProject=answeredCount(totalProjectQuestions,state.project);
- const completedWork=state.works.reduce((sum,work)=>{const answers=allAnswersFor(work);const questions=widgets.filter(widget=>widget.scope==='work'&&widgetFits(widget,work.family)).flatMap(widget=>visibleQuestionsFor(widget,answers));return sum+answeredCount(questions,work.answers)},0);
- const completed=completedProject+completedWork; const total=totalProjectQuestions.length+totalWorkQuestions;
+ const completed=counts.done,total=counts.total;
  useEffect(()=>{onProgressChange?.({answered:completed,total})},[completed,total,onProgressChange]);
 
  const step=steps[stepIndex]; const stepWidgets=widgets.filter(widget=>widget.step===step);
@@ -310,8 +316,9 @@ export function PlatrerieQuestionnaire({focus,manifest,state,candidates,onOpenPr
  const isOuvragesStep=step==='02 Ouvrages';
  const gated=stepHasWorkWidgets&&!isOuvragesStep&&!state.works.length;
  // Widgets réellement applicables à l'ouvrage courant sur cette étape : sert à ouvrir d'office le premier groupe et à distinguer « aucune question applicable » d'un écran non chargé.
- const applicableWidgets=stepWidgets.filter(widget=>widgetFits(widget,activeWork?.family)&&(widget.scope==='project'||activeWork)&&visibleQuestionsFor(widget,widget.scope==='project'?state.project:allAnswersFor(activeWork)).length>0);
- useEffect(()=>{if(isOuvragesStep||gated||!applicableWidgets.length)return;if(!applicableWidgets.some(widget=>widget.id===open))setOpen(applicableWidgets[0].id)},[stepIndex,activeWorkId,applicableWidgets.length]);// eslint-disable-line react-hooks/exhaustive-deps
+ const applicableWidgets=stepWidgets.filter(widget=>widgetFits(widget,activeWork?.family)&&(widget.scope==='project'||activeWork)&&visibleQuestionsFor(widget,widget.scope==='project'?state.project:allAnswersFor(activeWork)).some(question=>inQuestionView(widget.scope==='project'?'project':activeWork.id,question.id)));
+ const stepQuestions=stepWidgets.filter(widget=>widgetFits(widget,activeWork?.family)&&(widget.scope==='project'||activeWork)).flatMap(widget=>visibleQuestionsFor(widget,widget.scope==='project'?state.project:allAnswersFor(activeWork)).map(question=>statusOf.get((widget.scope==='project'?'project':activeWork.id)+'|'+question.id)));
+ useEffect(()=>{if(isOuvragesStep||gated||!applicableWidgets.length)return;if(!applicableWidgets.some(widget=>widget.id===open))setOpen(applicableWidgets[0].id)},[stepIndex,activeWorkId,applicableWidgets.length,questionView]);// eslint-disable-line react-hooks/exhaustive-deps
  useEffect(()=>{setCtxEditing(false)},[stepIndex,activeWorkId]);
 
  useEffect(()=>{if(!isOuvragesStep||!projectId)return;let live=true;getPastWorks(projectId).then(data=>{if(live)reusable.current=(data.works||[]).length>0},()=>{});return()=>{live=false}},[isOuvragesStep,projectId]);
@@ -331,10 +338,9 @@ export function PlatrerieQuestionnaire({focus,manifest,state,candidates,onOpenPr
  const openCharacteristics=(id,family)=>{const next=Math.min(steps.indexOf('02 Ouvrages')+1,steps.length-1);const nextName=steps[next];const first=widgets.find(widget=>widget.step===nextName&&widget.scope==='work'&&widgetFits(widget,family));setActiveWorkId(id);setEditingId(null);setCreating(false);setRecapOpen(false);setStepIndex(next);if(first)setOpen(first.id)};
  // GA8ihKLt : après suppression du dernier ouvrage on revient à l'état vide seul (jamais l'état vide + le formulaire de création ensemble).
  const removeWork=id=>{onDeleteWork(id);if(editingId===id)setEditingId(null);if(activeWorkId===id)setActiveWorkId(null);if(state.works.length<=1){setCreating(false);setTplMode(false);setEditingId(null)}};
- const identityPending=work=>['Q-W02','Q-W04'].filter(id=>!filled(work.answers[id])).length;
  const registerWidgets=work=>widgets.filter(widget=>widget.step==='02 Ouvrages'&&widget.scope==='work'&&widgetFits(widget,work.family));
  const editingWork=state.works.find(item=>item.id===editingId)||null;
- const goToAnswer=id=>{const widget=widgets.find(item=>item.scope==='work'&&item.questions.includes(id)&&widgetFits(item,activeWork?.family));if(!widget)return;if(widget.step==='02 Ouvrages'){setCtxEditing(true)}else{setStepIndex(steps.indexOf(widget.step));setOpen(widget.id)}setTimeout(()=>[...document.querySelectorAll(`[data-question-id="${id}"]`)].at(-1)?.scrollIntoView({block:'center',behavior:'smooth'}),250)};
+ const goToAnswer=id=>{setQuestionView('all');const widget=widgets.find(item=>item.scope==='work'&&item.questions.includes(id)&&widgetFits(item,activeWork?.family));if(!widget)return;if(widget.step==='02 Ouvrages'){setCtxEditing(true)}else{setStepIndex(steps.indexOf(widget.step));setOpen(widget.id)}setTimeout(()=>[...document.querySelectorAll(`[data-question-id="${id}"]`)].at(-1)?.scrollIntoView({block:'center',behavior:'smooth'}),250)};
  // Éditeur d'identité d'un ouvrage : utilisé dans l'étape « Ouvrages » ET directement dans les étapes suivantes (« Modifier l'ouvrage » reste sur l'étape courante, ticket 992).
  const identityEditor=(work,onClose,closeLabel,kicker)=><div className="pl-work-editor" data-work-editor><div className="pl-editor-head"><div><small>{kicker}</small><b>{work.answers['Q-W01']||work.label}</b></div><label>Famille<select value={work.family} onChange={event=>{const next=event.target.value;if(next===work.family)return;const hasDetails=Object.keys(work.answers).some(id=>!['Q-W01','Q-W02','Q-W03','Q-W04'].includes(id)&&filled(work.answers[id]));if(hasDetails&&!window.confirm('Changer de famille réinitialisera les réponses techniques déjà saisies pour cet ouvrage. Continuer ?'))return;onChangeWorkFamily(work.id,next)}}>{families.map(family=><option key={family.code} value={family.code}>{family.label}</option>)}</select></label></div>
   <p className="pl-works-intro">Renseignez ici l’identité et le type de cet ouvrage. Ses performances (feu, acoustique, thermique…), interfaces et cas particuliers se complètent dans les étapes suivantes, ouvrage par ouvrage.</p>
@@ -342,26 +348,29 @@ export function PlatrerieQuestionnaire({focus,manifest,state,candidates,onOpenPr
   <div className="pl-editor-actions"><button className="secondary" onClick={onClose}><Check size={14}/> {closeLabel}</button></div>
  </div>;
 
+ const workName=work=>work.answers['Q-W01']||work.label;
+ const shownWorks=state.works.length>6?state.works.filter(work=>(!workFamily||work.family===workFamily)&&(!workStatus||(workCounts[work.id].todo>0)===(workStatus==='todo'))&&(workName(work)+' '+(work.answers['Q-W02']||'')).toLowerCase().includes(workSearch.trim().toLowerCase())):state.works;
  const readyWorks=state.works.filter(work=>Object.entries(work.answers).some(([id,value])=>id!=='Q-W01'&&filled(value)));
  const emptyWork=state.works.find(work=>!readyWorks.includes(work))||null;
  const canGenerate=readyWorks.length>0;
- const workName=work=>work.answers['Q-W01']||work.label;
  const goCreate=()=>{setStepIndex(Math.max(0,steps.indexOf('02 Ouvrages')));startCreate()};
  const goToFinalItem=item=>{
-  setReviewFilter('all');
+  setQuestionView('all');
   requestAnimationFrame(()=>{
    const el=document.querySelector('[data-question-id="'+CSS.escape(item.id)+'"]');
    if(el){el.scrollIntoView({block:'center'});el.classList.add('pl-focus-flash');setTimeout(()=>el.classList.remove('pl-focus-flash'),1800)}
   });
   if(item.work){goToQuestion(item.work,item.id);return}const widget=widgets.find(w=>w.questions.includes(item.id));if(widget){setRecapOpen(false);setStepIndex(Math.max(0,steps.indexOf(widget.step)));setOpen(widget.id)}};
- const goToQuestion=(work,qid)=>{const widget=widgets.find(item=>item.questions.includes(qid)&&widgetFits(item,work.family));setRecapOpen(false);setActiveWorkId(work.id);if(!widget){goDescribe(work);return}const index=steps.indexOf(widget.step);setStepIndex(Math.max(0,index));if(widget.step==='02 Ouvrages')editWork(work.id);else{setEditingId(null);setOpen(widget.id)}};
+ const goToQuestion=(work,qid)=>{setQuestionView('all');const widget=widgets.find(item=>item.questions.includes(qid)&&widgetFits(item,work.family));setRecapOpen(false);setActiveWorkId(work.id);if(!widget){goDescribe(work);return}const index=steps.indexOf(widget.step);setStepIndex(Math.max(0,index));if(widget.step==='02 Ouvrages')editWork(work.id);else{setEditingId(null);setOpen(widget.id)}};
  useEffect(()=>{
   if(!focus?.questionId)return;
+  setQuestionView('all');
+  if((state.conflicts||[]).some(row=>!row.resolved&&row.kind==='to_confirm'&&row.questionId===focus.questionId&&(!focus.workId||row.workId===focus.workId)))setTodoOpen('confirm');
   const work=state.works.find(item=>item.id===focus.workId)||activeWork||state.works[0];
   if(isProjectId(focus.questionId)){const widget=widgets.find(item=>item.questions.includes(focus.questionId));if(widget){setRecapOpen(false);setStepIndex(Math.max(0,steps.indexOf(widget.step)));setOpen(widget.id)}}
   else if(work)goToQuestion(work,focus.questionId);
   // 1030 : la question ciblée est rendue visible puis surlignée quelques secondes
-  const timer=setTimeout(()=>{const node=document.querySelector(`[data-question-id="${focus.questionId}"]`);if(!node)return;node.scrollIntoView({block:'center',behavior:'smooth'});node.classList.add('pl-focus-flash');node.setAttribute('data-focused','true');setTimeout(()=>{node.classList.remove('pl-focus-flash');node.removeAttribute('data-focused')},6000)},350);
+  const timer=setTimeout(()=>{const at=`[data-question-id="${focus.questionId}"]`,node=document.querySelector(`[data-todo-panel] ${at}`)||document.querySelector(at);if(!node)return;node.scrollIntoView({block:'center',behavior:'smooth'});node.classList.add('pl-focus-flash');node.setAttribute('data-focused','true');setTimeout(()=>{node.classList.remove('pl-focus-flash');node.removeAttribute('data-focused')},6000)},350);
   return()=>clearTimeout(timer);
  },[focus]);
  const goDescribe=work=>{setStepIndex(Math.max(0,steps.indexOf('02 Ouvrages')));editWork(work.id)};
@@ -376,53 +385,43 @@ export function PlatrerieQuestionnaire({focus,manifest,state,candidates,onOpenPr
  };
  const blockReason=!state.works.length?'Aucun ouvrage n’a encore été créé.':`L’ouvrage « ${workName(emptyWork||state.works[0])} » est encore vide : renseignez au moins une information.`;
 
- return <section className="pl-questionnaire" onChangeCapture={remember} onClickCapture={remember} onInputCapture={remember}>
-  <header><button onClick={onBack}><ArrowLeft size={16}/> Modifier ma demande</button><div><span><FileSearch size={18}/></span><div><b>Questionnaire canonique Plâtrerie</b><small>Décrivez vos ouvrages · seules les questions pertinentes sont affichées</small></div></div><div className="pl-doc-modes">{DOC_MODES.map(mode=><button key={mode.id} className={docMode===mode.id?'on':''} onClick={()=>onChangeDocMode(mode.id)}><FileText size={13}/><span><b>{mode.label}</b><small>{mode.hint}</small></span></button>)}</div><strong>{completed}/{total} renseignées</strong></header>
-  <div className="pl-progress"><i style={{width:`${total?Math.min(100,completed/total*100):0}%`}}/></div>
- {projectId&&<ProjectContextSummary projectId={projectId}/>}
-  {(()=>{const entries=Object.values(state.provenance||{}).flatMap(scope=>Object.values(scope||{}));const docs=entries.filter(item=>item.level==='PUBLIC_DCE'||item.status==='DOCUMENT_CONFIRMED').length,demo=entries.filter(item=>(item.level==='DEMO_HYPOTHESIS'||item.level==='DEMO_ASSUMPTION'||item.status==='DEMO_HYPOTHESIS')&&item.validation!=='CONFIRMED_BY_USER').length;return docs+demo>0?<><p className="pl-demo-works" data-demo-works><b>Ouvrages proposés</b> : {state.works.map(work=>work.label||work.id).join(' · ')}</p><p className="pl-demo-summary" data-demo-provenance-summary><b>Questionnaire prérempli</b> · {docs} réponse{docs>1?'s':''} trouvée{docs>1?'s':''} dans les documents · {demo} proposition{demo>1?'s':''} de Calepin à confirmer</p></>:null})()}
-  {(documentReview||onAddDocuments)&&<section className="pl-review" data-document-review>
-   {documentReview&&<><b>Revue des données extraites</b>
-    <span data-review-progress>{stats.verified} / {stats.proposals} proposition{stats.proposals>1?'s':''} vérifiée{stats.verified>1?'s':''} · {stats.conflicts} conflit{stats.conflicts>1?'s':''} restant{stats.conflicts>1?'s':''} · {stats.missing} information{stats.missing>1?'s':''} manquante{stats.missing>1?'s':''}</span>
-    <nav className="pl-filters" aria-label="Filtrer les questions">{REVIEW_FILTERS.map(([id,label])=>{const count={all:stats.total,toverify:stats.toVerify,tofill:stats.missing,found:stats.found,conflict:stats.conflicts}[id];return <button type="button" key={id} className={reviewFilter===id?'on':''} data-review-filter={id} onClick={()=>setReviewFilter(id)}>{label}{id==='all'?'':` (${count})`}</button>})}</nav></>}
-   {onAddDocuments&&<button type="button" className="secondary" data-add-documents onClick={onAddDocuments}>Ajouter des documents</button>}
-  </section>}
+ const fromDocuments=row=>row.answered&&row.origin==='Documents'&&row.status==='done';
+ const listed=(rows,kind)=>rows.map(row=>({key:kind+row.scope+row.id,scope:row.scope,id:row.id,row}));
+ const todoLists={confirm:[...listed(ownRows.filter(row=>row.status==='confirm'),'c'),...hidden.filter(row=>row.kind==='to_confirm').map(row=>({key:row.id,scope:row.workId,id:row.questionId}))],
+  conflict:[...listed(ownRows.filter(row=>row.status==='conflict'),'x'),...hidden.filter(row=>row.kind!=='to_confirm').map(row=>({key:row.id,scope:row.workId,id:row.questionId}))],
+  missing:listed(ownRows.filter(row=>row.status==='missing'),'m'),documents:listed(ownRows.filter(fromDocuments),'d')};
+ const renderTodo=(item,tab)=>{const {scope,id,row}=item,doubt=doubtOf(state,scope,id),conflict=conflictOf(state,scope,id)||doubt,prov=state.provenance?.[scope]?.[id],change=value=>scope==='project'?onChangeProject(id,value):onChangeWork(scope,id,value);
+  return <div className="pl-qwrap" data-to-confirm-row={doubt?id:undefined}>
+   {row?<QuestionField workId={scope==='project'?null:scope} family={row.work?.family} question={row.question} value={row.value} candidate={null} onChange={change}/>:<b>{questionMap[id]?.label||conflict?.label||'Question'}</b>}
+   <ProvenanceBar prov={doubt?null:prov} conflict={conflict} onConfirm={()=>onProvenance?.(scope,id,{validation:'CONFIRMED_BY_USER'})} onUseCandidate={candidate=>onResolveConflict?.(conflict.id,candidate)} onOpenSource={source=>onOpenProof?.(source)}/>
+   {tab==='confirm'&&(doubt?!doubt.past:row?.answered)&&<button type="button" className="link-button" data-todo-reject onClick={()=>doubt?onResolveConflict?.(doubt.id,null):change('')}>Rejeter cette réponse</button>}
+   {row&&<button type="button" className="link-button" data-todo-go onClick={()=>{setTodoOpen(null);goToFinalItem(row)}}>Voir dans le questionnaire</button>}
+  </div>};
+ const proposalList=proposals.length>0&&<section className="pl-proposals" data-proposals aria-label="Propositions de l’IA à valider"><header><span><b><Sparkles size={15}/> {proposals.length} proposition{proposals.length>1?'s':''} de l’IA à valider</b><small>Chaque réponse est justifiée par un extrait de vos pièces. Rien n’est appliqué sans votre accord.</small></span>{confident.length>0&&<button type="button" className="pl-accept-all" onClick={()=>confident.forEach(acceptProposal)}>Tout accepter ({confident.length} sûre{confident.length>1?'s':''}, &gt; 90 %)</button>}</header>
+   <ul>{proposals.map(item=>{const question=questionMap[item.questionId];const applicable=canApply(item);const target=!isProjectId(item.questionId)&&activeWork?` · ouvrage « ${activeWork.answers['Q-W01']||activeWork.label} »`:'';return <li key={item.questionId}><div className="pl-proposal-main"><b>{question.label}</b><span className="pl-proposal-value">→ {asText(item.value)}</span><small>Confiance {Math.round(item.confidence*100)} %{target}</small></div><blockquote className="pl-proof">{item.excerpt?<>« {item.excerpt} »</>:item.evidence}{item.documentId?<button type="button" onClick={()=>onOpenProof?.(item)} title="Ouvre la pièce à la page concernée"><FileSearch size={12}/> Voir la preuve : {item.source}{item.page?`, p. ${item.page}`:''}</button>:<small>Source : {item.source}</small>}</blockquote><div className="pl-proposal-actions"><button type="button" className="accept" disabled={!applicable} title={applicable?undefined:'Créez d’abord un ouvrage pour appliquer cette réponse'} onClick={()=>acceptProposal(item)}><Check size={13}/> Accepter</button><button type="button" onClick={()=>setDismissed(list=>[...list,item.questionId])}>Ignorer</button></div></li>})}</ul></section>;
 
-  {proposals.length>0&&<section className="pl-proposals" data-proposals aria-label="Propositions de l’IA à valider"><header><span><b><Sparkles size={15}/> {proposals.length} proposition{proposals.length>1?'s':''} de l’IA à valider</b><small>Chaque réponse est justifiée par un extrait de vos pièces. Rien n’est appliqué sans votre accord.</small></span>{confident.length>0&&<button type="button" className="pl-accept-all" onClick={()=>confident.forEach(acceptProposal)}>Tout accepter ({confident.length} sûre{confident.length>1?'s':''}, &gt; 90 %)</button>}</header>
-   <ul>{proposals.map(item=>{const question=questionMap[item.questionId];const applicable=canApply(item);const target=!isProjectId(item.questionId)&&activeWork?` · ouvrage « ${activeWork.answers['Q-W01']||activeWork.label} »`:'';return <li key={item.questionId}><div className="pl-proposal-main"><b>{question.label}</b><span className="pl-proposal-value">→ {asText(item.value)}</span><small>Confiance {Math.round(item.confidence*100)} %{target}</small></div><blockquote className="pl-proof">{item.excerpt?<>« {item.excerpt} »</>:item.evidence}{item.documentId?<button type="button" onClick={()=>onOpenProof?.(item)} title="Ouvre la pièce à la page concernée"><FileSearch size={12}/> Voir la preuve : {item.source}{item.page?`, p. ${item.page}`:''}</button>:<small>Source : {item.source}</small>}</blockquote><div className="pl-proposal-actions"><button type="button" className="accept" disabled={!applicable} title={applicable?undefined:'Créez d’abord un ouvrage pour appliquer cette réponse'} onClick={()=>acceptProposal(item)}><Check size={13}/> Accepter</button><button type="button" onClick={()=>setDismissed(list=>[...list,item.questionId])}>Ignorer</button></div></li>})}</ul></section>}
+ return <section className="pl-questionnaire" onChangeCapture={remember} onClickCapture={remember} onInputCapture={remember}>
+  <header><button onClick={onBack}><ArrowLeft size={16}/> Modifier ma demande</button><div><span><FileSearch size={18}/></span><div><b data-lot-name>{lotName}</b>{projectId&&<ProjectContextSummary projectId={projectId} compact/>}</div></div><div className="pl-doc-modes">{DOC_MODES.map(mode=><button key={mode.id} type="button" className={docMode===mode.id?'on':''} aria-pressed={docMode===mode.id} title={mode.hint} onClick={()=>onChangeDocMode(mode.id)}><b>{mode.label}</b></button>)}</div></header>
+  <div className="pl-summary" data-document-review={documentReview||counts.todo||onAddDocuments?'':undefined}>
+   <span data-review-progress><b>{completed}</b> / {total} réponses renseignées</span>
+   <div className="pl-progress" role="progressbar" aria-label="Avancement du questionnaire" aria-valuemin={0} aria-valuemax={total} aria-valuenow={completed}><i style={{width:`${total?Math.min(100,completed/total*100):0}%`}}/></div>
+   <div className="pl-summary-actions">
+    <button type="button" className={counts.todo+proposals.length?'todo':''} data-todo-open onClick={()=>setTodoOpen('')}>À traiter <b data-todo-count>{counts.todo+proposals.length}</b></button>
+    {todoLists.documents.length>0&&<button type="button" data-todo-documents onClick={()=>setTodoOpen('documents')}>{todoLists.documents.length} réponse{todoLists.documents.length>1?'s':''} issue{todoLists.documents.length>1?'s':''} des documents</button>}
+    {onAddDocuments&&<button type="button" data-add-documents onClick={onAddDocuments}>Ajouter des documents</button>}
+   </div>
+  </div>
+  {todoOpen!==null&&<QuestionnaireTodo key={todoOpen} start={todoOpen} lists={todoLists} titleOf={scope=>scope==='project'?'Projet':workName(state.works.find(work=>work.id===scope)||{answers:{},label:'Ouvrage'})} render={renderTodo} proposals={{count:proposals.length,node:proposalList}} onClose={()=>setTodoOpen(null)}/>}
   <nav className="pl-steps">{steps.map((item,index)=><button key={item} className={!recapOpen&&index===stepIndex?'on':''} onClick={()=>{setRecapOpen(false);setStepIndex(index)}}>{item}</button>)}<button type="button" data-recap-tab className={`pl-recap-tab ${recapOpen?'on':''}`} onClick={()=>setRecapOpen(true)}>Récapitulatif{state.works.length>0&&<b>{state.works.length}</b>}</button></nav>
-  {filtering&&<section className="pl-filtered" data-review-list>
-   {(()=>{
-    const items=enumerateQuestions(manifest,state);
-    const keep=item=>{const prov=state.provenance?.[item.scope]?.[item.id];const conflict=(state.conflicts||[]).find(c=>!c.resolved&&c.kind!=='to_confirm'&&c.questionId===item.id&&c.workId===item.scope);
-     return {toverify:prov?.status==='DOCUMENT_INFERRED'&&prov.validation==='UNREVIEWED',tofill:!item.answered,found:prov?.status==='DOCUMENT_CONFIRMED',conflict:Boolean(conflict)}[reviewFilter]};
-    const shown=items.filter(keep);
-    // un conflit peut concerner une question que les règles masquent (ex. réponse supprimée) : il reste arbitrable
-    const orphans=reviewFilter==='conflict'?(state.conflicts||[]).filter(c=>!c.resolved&&c.kind!=='to_confirm'&&!items.some(item=>item.id===c.questionId&&item.scope===c.workId)):[];
-    if(!shown.length&&!orphans.length)return <p className="consult-hint">Rien à afficher pour ce filtre : tout est traité.</p>;
-    const groups=[...new Set(shown.map(item=>item.scope))];
-    return <>{groups.map(scope=><div className="pl-filtered-group" key={scope}><h4>{scope==='project'?'Projet':workName(state.works.find(work=>work.id===scope)||{answers:{},label:scope})}</h4>
-     <div className="pl-fields">{shown.filter(item=>item.scope===scope).map(item=>{const prov=state.provenance?.[scope]?.[item.id];const conflict=(state.conflicts||[]).find(c=>!c.resolved&&c.questionId===item.id&&c.workId===scope);
-      return <div className="pl-qwrap" key={item.id}><QuestionField workId={scope==='project'?null:scope} family={item.work?.family} question={item.question} value={item.value} candidate={null} onChange={value=>scope==='project'?onChangeProject(item.id,value):onChangeWork(scope,item.id,value)}/>
-       <ProvenanceBar prov={prov} conflict={conflict} onConfirm={()=>onProvenance?.(scope,item.id,{validation:'CONFIRMED_BY_USER'})} onUseCandidate={candidate=>onResolveConflict?.(conflict.id,candidate)} onOpenSource={source=>onOpenProof?.(source)}/></div>})}</div></div>)}
-     {orphans.map(conflict=><div className="pl-qwrap" key={conflict.id}><b>{conflict.questionId}</b><ProvenanceBar prov={null} conflict={conflict} onUseCandidate={candidate=>onResolveConflict?.(conflict.id,candidate)} onOpenSource={source=>onOpenProof?.(source)}/></div>)}</>;
-   })()}
-  </section>}
-  {(()=>{
-   // 1051 : réponses déduites des documents, y compris quand leur question n'est pas encore affichée
-   const rows=(state.conflicts||[]).filter(c=>!c.resolved&&c.kind==='to_confirm'&&state.works.some(w=>w.id===c.workId));
-   return rows.length>0&&<section className="pl-to-confirm" data-to-confirm-list aria-label="Réponses à confirmer"><h4>{rows.length>1?`${rows.length} réponses lues dans vos documents restent à confirmer`:'1 réponse lue dans vos documents reste à confirmer'}</h4>
-    {rows.map(c=><div key={c.id} data-to-confirm-row={c.questionId}><p><b>{questionMap[c.questionId]?.label||c.label}</b> <small>{workName(state.works.find(w=>w.id===c.workId))}</small></p>
-     <ProvenanceBar conflict={c} onUseCandidate={candidate=>onResolveConflict?.(c.id,candidate)} onOpenSource={source=>onOpenProof?.(source)}/></div>)}
-    <small>Pour une autre valeur, répondez directement à la question. Tant qu’elle n’est pas confirmée, la réponse n’est utilisée dans aucun livrable.</small></section>;
-  })()}
   {recapOpen&&<WorksRecap works={state.works} familyLabel={code=>families.find(item=>item.code===code)?.label||code} onFix={goToQuestion} onCreate={()=>{setRecapOpen(false);goCreate()}} onExport={(columns,rows)=>downloadWorksRecap(projectId,columns,rows)}/>}
   {showMain&&isOuvragesStep&&<section className="pl-works">
-   <p className="pl-works-intro">Créez ici les prestations réellement différentes de ce lot. Chaque ouvrage aura ensuite ses propres caractéristiques, performances et interfaces. « Ajouter un autre ouvrage » crée une prestation indépendante ; il ne modifie jamais l’ouvrage précédent.</p>
+   {state.works.length>0&&<div className="pl-works-head"><h3>Mes ouvrages</h3><button type="button" className="secondary pl-add-work" onClick={startCreate}><Plus size={15}/> Ajouter un ouvrage</button></div>}
+   {state.works.length>6&&<div className="pl-works-tools" data-work-tools><input type="search" aria-label="Rechercher un ouvrage" placeholder="Rechercher un ouvrage" value={workSearch} onChange={event=>setWorkSearch(event.target.value)}/>
+    <select aria-label="Famille d’ouvrage" value={workFamily} onChange={event=>setWorkFamily(event.target.value)}><option value="">Toutes les familles</option>{families.filter(family=>state.works.some(work=>work.family===family.code)).map(family=><option key={family.code} value={family.code}>{family.label}</option>)}</select>
+    <select aria-label="État" value={workStatus} onChange={event=>setWorkStatus(event.target.value)}><option value="">Tous les états</option><option value="todo">À traiter</option><option value="done">Rien à traiter</option></select></div>}
    {state.works.length===0
     ?(creating?null:<div className="pl-works-empty"><Layers3 size={26}/><b>Aucun ouvrage créé</b><p>Un ouvrage correspond à un type de prestation homogène : par exemple « Cloison séparative bureaux », « Doublage périphérique » ou « Plafond acoustique salles de réunion ».</p><button className="primary" onClick={startCreate}><Plus size={15}/> Créer mon premier ouvrage</button><button className="secondary" data-empty-past onClick={()=>{startCreate();setTplMode('past')}}>{isAgency?'Choisir dans mon agence':'Reprendre un ancien ouvrage'}</button></div>)
-    :<div className="pl-work-list">{state.works.map(work=>{const answers=allAnswersFor(work);const questions=widgets.filter(widget=>widget.scope==='work'&&widgetFits(widget,work.family)).flatMap(widget=>visibleQuestionsFor(widget,answers));const done=answeredCount(questions,work.answers);const pending=identityPending(work);const loc=String(work.answers['Q-W02']||'').trim();const fn=String(work.answers['Q-W04']||'').trim();return <article key={work.id} className={work.id===editingId?'active':''} onClick={()=>openCharacteristics(work.id,work.family)} title="Ouvrir les caractéristiques de cet ouvrage" data-work-open><div><b>{work.answers['Q-W01']||work.label}</b><span className="pl-work-meta"><span className="pl-badge">{families.find(item=>item.code===work.family)?.label||work.family}</span><span className={`pl-badge ${pending?'todo':'done'}`}>{pending?`${pending} point${pending>1?'s':''} à compléter`:'Identité renseignée'}</span>{(compat.works[work.id]||[]).some(row=>row.status==='CONFLICT')&&<span className="pl-badge rw-badge" data-work-conflict>Point à corriger</span>}</span><span className="pl-work-family">{loc?<><b>Localisation :</b> {loc}</>:'Localisation à préciser'}{fn&&<> · <b>Fonction :</b> {fn}</>}</span></div><small>{done}/{questions.length} renseignées</small><div className="pl-work-actions"><button className="pl-work-edit" data-work-edit onClick={event=>{event.stopPropagation();editWork(work.id)}} title="Modifier cet ouvrage dans ce projet" aria-label="Modifier cet ouvrage dans ce projet"><Pencil size={13}/><span>Modifier</span></button><span onClick={event=>event.stopPropagation()}><InlinePersonalizationTrigger icon="settings" label="Personnaliser le modèle d’ouvrage de mon agence" onOpen={()=>window.dispatchEvent(new CustomEvent("calepin:inline-personalize",{detail:{entityType:"cctp_work",entityId:work.id}}))}/></span><button onClick={event=>{event.stopPropagation();onDuplicateWork(work.id)}} title="Dupliquer cet ouvrage" aria-label="Dupliquer cet ouvrage"><Copy size={13}/></button><button onClick={event=>{event.stopPropagation();removeWork(work.id)}} title="Supprimer cet ouvrage" aria-label="Supprimer cet ouvrage"><Trash2 size={13}/></button></div></article>})}
-     <button className="secondary pl-add-work" onClick={startCreate}><Plus size={15}/> Ajouter un autre ouvrage</button>
+    :<div className="pl-work-list">{shownWorks.length===0&&<p className="pl-works-intro">Aucun ouvrage ne correspond à cette recherche.</p>}{shownWorks.map(work=>{const own=workCounts[work.id],loc=String(work.answers['Q-W02']||'').trim();return <article key={work.id} className={work.id===editingId?'active':''} onClick={()=>openCharacteristics(work.id,work.family)} title="Ouvrir les caractéristiques de cet ouvrage" data-work-open><div><b>{work.answers['Q-W01']||work.label}</b><span className="pl-work-family">{families.find(item=>item.code===work.family)?.label||work.family}{loc&&<>, {loc}</>} · <span data-work-count>{own.done}/{own.total} réponses renseignées</span></span><span className="pl-work-meta">{own.confirm>0&&<span className="pl-badge todo" data-work-confirm>{own.confirm} réponse{own.confirm>1?'s':''} à confirmer</span>}{own.conflict>0&&<span className="pl-badge rw-badge">{own.conflict} conflit{own.conflict>1?'s':''} à résoudre</span>}{own.missing>0&&<span className="pl-badge todo" data-work-missing>{own.missing} point{own.missing>1?'s':''} à compléter</span>}{own.todo===0&&<span className="pl-badge done">Rien à traiter</span>}{(compat.works[work.id]||[]).some(row=>row.status==='CONFLICT')&&<span className="pl-badge rw-badge" data-work-conflict>Point à corriger</span>}</span></div><div className="pl-work-actions"><button className="pl-work-edit" data-work-edit onClick={event=>{event.stopPropagation();editWork(work.id)}} title="Modifier cet ouvrage dans ce projet" aria-label="Modifier cet ouvrage dans ce projet"><Pencil size={13}/><span>Modifier</span></button><span onClick={event=>event.stopPropagation()}><InlinePersonalizationTrigger icon="settings" label="Personnaliser le modèle d’ouvrage de mon agence" onOpen={()=>setPeek(work.id)}/></span><details className="pl-work-more" data-work-more onClick={event=>event.stopPropagation()}><summary aria-label={`Autres actions pour ${workName(work)}`}><Ellipsis size={16}/></summary><div><button type="button" onClick={event=>{event.currentTarget.closest('details').open=false;onDuplicateWork(work.id)}} title="Dupliquer cet ouvrage"><Copy size={14}/> Dupliquer</button><button type="button" onClick={event=>{event.currentTarget.closest('details').open=false;removeWork(work.id)}} title="Supprimer cet ouvrage"><Trash2 size={14}/> Supprimer</button></div></details></div></article>})}
     </div>}
    {creating&&tplMode==='past'&&<div className="pl-create-work" data-past-picker><div className="pl-create-head"><b>Ajouter des ouvrages</b><button onClick={()=>setCreating(false)}>Annuler</button></div>{createTabs}<div className="pl-create-section"><PastWorks cctpId={projectId} use="answers" families={families} taken={state.works.map(workName)} project={state.project} questions={questionsById} onPick={usePastWorks}/></div></div>}
    {creating&&tplMode==='standard'&&<div className="pl-create-work" data-standard-picker><div className="pl-create-head"><b>Ajouter des ouvrages</b><button onClick={()=>setCreating(false)}>Annuler</button></div>{createTabs}
@@ -461,9 +460,9 @@ export function PlatrerieQuestionnaire({focus,manifest,state,candidates,onOpenPr
       : <button type="button" title="Voir la question" aria-label="Voir la question" onClick={() => goToFinalItem(i)}><ArrowRight size={17}/></button>}
     </div>)}</details>)}
    </details>
-   {isLastStep&&canGenerate&&<FinalisationReview review={finalReview} completed={filteredAnswers('Renseignées').length} total={answerRows.length} open={finalListOpen} onToggle={()=>setFinalListOpen(value=>!value)} onGo={goToFinalItem}/>}
+   {isLastStep&&canGenerate&&<FinalisationReview review={finalReview} completed={counts.done} total={counts.total} open={finalListOpen} onToggle={()=>setFinalListOpen(value=>!value)} onGo={goToFinalItem}/>}
    {stepHasWorkWidgets&&state.works.length>1&&<div className="pl-worktabs">{state.works.map(work=><button key={work.id} className={work.id===activeWorkId?'on':''} onClick={()=>setActiveWorkId(work.id)}>{work.answers['Q-W01']||work.label}</button>)}</div>}
-   {stepHasWorkWidgets&&activeWork&&<div className="pl-work-context" data-work-context data-current-work={activeWork.id}><span><small>Ouvrage actuel</small><b>{workName(activeWork)}</b></span><span className="pl-work-meta"><span className="pl-badge">{families.find(item=>item.code===activeWork.family)?.label||activeWork.family}</span><span className={`pl-badge ${identityPending(activeWork)?'todo':'done'}`}>{identityPending(activeWork)?`${identityPending(activeWork)} point${identityPending(activeWork)>1?'s':''} d’identité à compléter`:'Identité renseignée'}</span>{(()=>{const qs=widgets.filter(widget=>widget.scope==='work'&&widgetFits(widget,activeWork.family)).flatMap(widget=>visibleQuestionsFor(widget,allAnswersFor(activeWork)));return <span className="pl-badge" data-work-progress>{answeredCount(qs,activeWork.answers)} / {qs.length} renseignées</span>})()}</span>{state.templateOrigin?.[activeWork.id]&&<span className="pl-template-origin" data-template-origin><Layers3 size={12}/> {state.templateOrigin[activeWork.id].past?<>Repris de : <b>{state.templateOrigin[activeWork.id].past}</b></>:<>Prérempli depuis : <b>{state.templateOrigin[activeWork.id].templateName}</b> (version {state.templateOrigin[activeWork.id].versionNumber||1})</>} — à vérifier</span>}<button type="button" aria-expanded={ctxEditing} onClick={()=>setCtxEditing(value=>!value)} data-work-edit-identity><Pencil size={12}/> {ctxEditing?'Fermer l’édition':'Modifier l’ouvrage'}</button>{projectId&&<button type="button" data-work-peek-open onClick={()=>setPeek(activeWork.id)}><Eye size={12}/> Aperçu CCTP</button>}{isAgency&&projectId&&<button type="button" data-save-as-template onClick={()=>setTemplateWork(activeWork)}><Layers3 size={12}/> Enregistrer comme modèle d’ouvrage</button>}</div>}{peek&&(()=>{const work=state.works.find(item=>item.id===peek);return work&&<WorkPeekDrawer key={`peek-${peek}`} projectId={projectId} work={work} name={workName(work)} project={state.project} origin={state.templateOrigin?.[peek]} texts={state.workTexts?.[peek]||{}} onTexts={change=>onWorkTexts(peek,change)} questions={questionsById} onClose={()=>setPeek(null)}/>})()}{templateWork&&<SaveWorkTemplateModal projectId={projectId} work={templateWork} origin={state.templateOrigin?.[templateWork.id]} onClose={()=>setTemplateWork(null)}/>}
+   {stepHasWorkWidgets&&activeWork&&<div className="pl-work-context" data-work-context data-current-work={activeWork.id}><span><small>Ouvrage actuel</small><b>{workName(activeWork)}</b></span><span className="pl-work-meta"><span className="pl-badge">{families.find(item=>item.code===activeWork.family)?.label||activeWork.family}</span><span className="pl-badge" data-work-progress>{workCounts[activeWork.id].done} / {workCounts[activeWork.id].total} renseignées</span>{workCounts[activeWork.id].todo>0&&<span className="pl-badge todo">{workCounts[activeWork.id].todo} à traiter</span>}</span>{state.templateOrigin?.[activeWork.id]&&<span className="pl-template-origin" data-template-origin><Layers3 size={12}/> {state.templateOrigin[activeWork.id].past?<>Repris de : <b>{state.templateOrigin[activeWork.id].past}</b></>:<>Prérempli depuis : <b>{state.templateOrigin[activeWork.id].templateName}</b> (version {state.templateOrigin[activeWork.id].versionNumber||1})</>} — à vérifier</span>}<button type="button" aria-expanded={ctxEditing} onClick={()=>setCtxEditing(value=>!value)} data-work-edit-identity><Pencil size={12}/> {ctxEditing?'Fermer l’édition':'Modifier l’ouvrage'}</button>{projectId&&<button type="button" data-work-peek-open onClick={()=>setPeek(activeWork.id)}><Eye size={12}/> Aperçu CCTP</button>}{isAgency&&projectId&&<button type="button" data-save-as-template onClick={()=>setTemplateWork(activeWork)}><Layers3 size={12}/> Enregistrer comme modèle d’ouvrage</button>}</div>}
    {stepHasWorkWidgets&&activeWork&&state.templateOrigin?.[activeWork.id]?.values&&<ReusedWork key={activeWork.id} work={activeWork} origin={state.templateOrigin[activeWork.id]} labels={Object.fromEntries(manifest.questions.map(question=>[question.id,question.label]))}
      adapt={['Q-W02','Q-G01','Q-HYG01'].filter(id=>questionMap[id]&&isQuestionVisible(id,manifest.applicability,allAnswersFor(activeWork)))} onSaveModel={isAgency&&projectId?()=>setTemplateWork(activeWork):null}
      alerts={compat.works[activeWork.id]} onGo={goToAnswer} onOpenProof={onOpenProof} onOrigin={patch=>onOrigin?.(activeWork.id,patch)}
@@ -473,14 +472,16 @@ export function PlatrerieQuestionnaire({focus,manifest,state,candidates,onOpenPr
      renderField={id=><QuestionField workId={activeWork.id} family={activeWork.family} question={questionMap[id]} value={activeWork.answers[id]} onChange={value=>onChangeWork(activeWork.id,id,value)}/>}/>}
    {stepHasWorkWidgets&&activeWork&&!state.templateOrigin?.[activeWork.id]?.values&&<CompatibilityAlerts rows={compat.works[activeWork.id]} onOpenProof={onOpenProof} onGo={goToAnswer}/>}
    {ctxEditing&&activeWork&&identityEditor(activeWork,()=>setCtxEditing(false),'Enregistrer','Modifier l’ouvrage actuel')}
-   {!applicableWidgets.length&&!ctxEditing&&<div className="pl-empty-step" data-no-applicable-questions><Info size={20}/>{stepHasWorkWidgets?<><b>Aucune question nécessaire pour cet ouvrage à cette étape.</b><p>Les réponses déjà renseignées ne nécessitent aucune précision supplémentaire.</p></>:<><b>Les informations communes au projet sont déjà renseignées.</b><p>Nature, destination, occupation et phases viennent des Informations générales : elles ne sont pas redemandées dans le lot.</p></>}{!isLastStep&&<button type="button" className="primary" onClick={goNext}>Étape suivante : {nextStepLabel} <ArrowRight size={14}/></button>}</div>}
+   {!applicableWidgets.length&&!ctxEditing&&stepQuestions.length>0&&<p className="pl-view-empty" data-view-empty>{questionView==='todo'?'Rien à traiter dans cette étape.':'Aucune réponse renseignée dans cette étape.'} <button type="button" className="link-button" onClick={()=>setQuestionView('all')}>Voir toutes les questions</button></p>}
+   {!stepQuestions.length&&!ctxEditing&&<div className="pl-empty-step" data-no-applicable-questions><Info size={20}/>{stepHasWorkWidgets?<><b>Aucune question nécessaire pour cet ouvrage à cette étape.</b><p>Les réponses déjà renseignées ne nécessitent aucune précision supplémentaire.</p></>:<><b>Les informations communes au projet sont déjà renseignées.</b><p>Nature, destination, occupation et phases viennent des Informations générales : elles ne sont pas redemandées dans le lot.</p></>}{!isLastStep&&<button type="button" className="primary" onClick={goNext}>Étape suivante : {nextStepLabel} <ArrowRight size={14}/></button>}</div>}
+   {stepQuestions.length>0&&<div className="pl-view" role="group" aria-label="Questions affichées" data-question-view={questionView}>{[['todo','À traiter',stepQuestions.filter(status=>['missing','confirm','conflict'].includes(status)).length],['all','Toutes',stepQuestions.length],['done','Renseignées',stepQuestions.filter(status=>status==='done').length]].map(([id,label,count])=><button type="button" key={id} aria-pressed={questionView===id} data-question-view-set={id} onClick={()=>setQuestionView(id)}>{label} ({count})</button>)}</div>}
    <div className="pl-widgets">{stepWidgets.filter(widget=>widgetFits(widget,activeWork?.family)).map(widget=>{
     const answers=widget.scope==='project'?state.project:allAnswersFor(activeWork);
-    const questions=visibleQuestionsFor(widget,answers);
+    const applicable=visibleQuestionsFor(widget,answers),questions=applicable.filter(question=>inQuestionView(widget.scope==='project'?'project':activeWork?.id,question.id));
     if(!questions.length)return null;
-    const count=answeredCount(questions,widget.scope==='project'?state.project:(activeWork?.answers||{}));
+    const count=applicable.filter(question=>statusOf.get((widget.scope==='project'?'project':activeWork.id)+'|'+question.id)==='done').length;
     const onChange=widget.scope==='project'?onChangeProject:(id,value)=>onChangeWork(activeWork.id,id,value);
-    return <section className={`pl-widget ${open===widget.id?'open':''}`} key={widget.id}><button className="pl-widget-title" onClick={()=>setOpen(open===widget.id?'':widget.id)}><span><small>{widget.step}</small><b>{widget.title}</b></span><span>{count}/{questions.length}<ChevronDown size={16}/></span></button>{(open===widget.id||reviewFilter!=='all')&&<div className="pl-fields">{widget.id==='CW-SUPPORT'&&<LegacySupport work={activeWork} manifest={manifest} onChange={onChange}/>}{questions.map(question=>{const scopeKey=widget.scope==='project'?'project':activeWork.id;const prov=state.provenance?.[scopeKey]?.[question.id];const conflict=(state.conflicts||[]).find(item=>!item.resolved&&item.questionId===question.id&&item.workId===scopeKey);const current=(widget.scope==='project'?state.project:activeWork.answers)[question.id];const keep={all:true,toverify:prov?.status==='DOCUMENT_INFERRED'&&prov.validation==='UNREVIEWED',tofill:!filled(current),found:prov?.status==='DOCUMENT_CONFIRMED',conflict:Boolean(conflict)}[reviewFilter];if(!keep)return null;return <div className="pl-qwrap" key={question.id}><QuestionField workId={widget.scope==='project'?null:activeWork?.id} family={activeWork?.family} question={question} value={current} choices={question.id==='Q-PERF02'?asItems(activeWork?.answers?.['Q-PERF01']):undefined} candidate={widget.scope==='project'||sameAsCandidate(candidateMap[question.id],activeWork.answers[question.id])?candidateMap[question.id]:null} onChange={value=>{
+    return <section className={`pl-widget ${open===widget.id?'open':''}`} key={widget.id}><button className="pl-widget-title" onClick={()=>setOpen(open===widget.id?'':widget.id)}><span><small>{widget.step}</small><b>{widget.title}</b></span><span>{count}/{applicable.length}<ChevronDown size={16}/></span></button>{open===widget.id&&<div className="pl-fields">{widget.id==='CW-SUPPORT'&&<LegacySupport work={activeWork} manifest={manifest} onChange={onChange}/>}{questions.map(question=>{const scopeKey=widget.scope==='project'?'project':activeWork.id;const prov=state.provenance?.[scopeKey]?.[question.id];const conflict=(state.conflicts||[]).find(item=>!item.resolved&&item.questionId===question.id&&item.workId===scopeKey);const current=(widget.scope==='project'?state.project:activeWork.answers)[question.id];return <div className="pl-qwrap" key={question.id}><QuestionField workId={widget.scope==='project'?null:activeWork?.id} family={activeWork?.family} question={question} value={current} choices={question.id==='Q-PERF02'?asItems(activeWork?.answers?.['Q-PERF01']):undefined} candidate={widget.scope==='project'||sameAsCandidate(candidateMap[question.id],activeWork.answers[question.id])?candidateMap[question.id]:null} onChange={value=>{
      if(question.id==='Q-PERF01'&&activeWork){
       // Désélectionner une performance déjà renseignée : jamais de suppression silencieuse
       const removed=asItems(current).filter(item=>!asItems(value).includes(item));
@@ -499,9 +500,12 @@ export function PlatrerieQuestionnaire({focus,manifest,state,candidates,onOpenPr
     }}/><ProvenanceBar prov={prov} conflict={conflict} onConfirm={()=>onProvenance?.(scopeKey,question.id,{validation:'CONFIRMED_BY_USER'})} onUseCandidate={candidate=>onResolveConflict?.(conflict.id,candidate)} onOpenSource={item=>onOpenProof?.(item)}/></div>})}</div>}</section>
    })}</div>
   </>}
+  {peek&&createPortal((()=>{const work=state.works.find(item=>item.id===peek);return work&&<WorkPeekDrawer key={`peek-${peek}`} projectId={projectId} work={work} name={workName(work)} project={state.project} origin={state.templateOrigin?.[peek]} texts={state.workTexts?.[peek]||{}} onTexts={change=>onWorkTexts(peek,change)} questions={questionsById} onClose={()=>setPeek(null)}
+    isAgency={isAgency} isAsked={id=>isQuestionVisible(id,manifest.applicability,allAnswersFor(work))} onGo={id=>goToQuestion(work,id)} onSaveModel={isAgency?async()=>{await onFlush?.();setTemplateWork(work)}:null}/>})(),document.body)}
+  {templateWork&&createPortal(<SaveWorkTemplateModal projectId={projectId} work={templateWork} origin={state.templateOrigin?.[templateWork.id]} texts={state.workTexts?.[templateWork.id]||{}} onClose={()=>setTemplateWork(null)}/>,document.body)}
   <footer>{isLastStep&&!canGenerate
    ?<div className="pl-blocked" role="alert"><span><Info size={15}/> <b>Génération impossible pour l’instant.</b> {blockReason}</span><div><button className="secondary" onClick={()=>emptyWork?goDescribe(emptyWork):goCreate()}>{emptyWork?`Décrire « ${workName(emptyWork)} »`:'Créer mon premier ouvrage'} <ArrowRight size={13}/></button></div></div>
-   :<span><Info size={15}/> {completed}/{total} renseignées · remplissez le plus possible, et passez les questions dont vous ne connaissez pas encore la réponse.</span>}
+   :<span><Info size={15}/> {counts.todo>0?`${counts.todo} point${counts.todo>1?'s':''} à traiter avant de générer. Les questions facultatives peuvent rester vides.`:'Rien à traiter. Les questions facultatives peuvent rester vides.'}</span>}
    <div className="pl-footer-actions">
     {!isLastStep&&canGenerate&&<button type="button" className="ghost" onClick={onGenerate} disabled={generating} title={`Générer ${docMode==='notice'?'la notice':'le CCTP'} avec les réponses actuelles, sans renseigner les étapes suivantes`}>Générer maintenant</button>}
     {isLastStep

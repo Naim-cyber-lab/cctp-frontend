@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Check, X } from "lucide-react";
-import { getWorkTemplate, saveWorkAsTemplate, updateWorkTemplate } from "../api/client";
+import { getWorkTemplate, saveWorkAsTemplate, setWorkTemplateText, updateWorkTemplate } from "../api/client";
 import "../consultations.css";
 
 const FAMILY_LABELS = { cloison: "Cloison distributive", doublage: "Doublage", plafond: "Faux plafond", gaine: "Gaine / coffre", habillage: "Habillage", protection_feu: "Protection feu", acoustique: "Traitement acoustique", combles: "Combles / rampants", enduit: "Enduit / reprise", installation_provisoire: "Installation provisoire", demolition_depose: "Démolition / dépose" };
@@ -8,7 +8,7 @@ const show = (value) => (Array.isArray(value) ? value.join(", ") : typeof value 
 
 /** « Enregistrer comme modèle d'ouvrage » depuis un ouvrage d'un CCTP : le modèle est construit à partir de l'état du questionnaire de l'ouvrage (pas du texte final) ;
  *  les informations propres au projet (repère, quantité, hauteur, zone…) sont exclues par défaut et listées dans « Voir le détail ». */
-export function SaveWorkTemplateModal({ projectId, work, origin = null, onClose }) {
+export function SaveWorkTemplateModal({ projectId, work, origin = null, texts = {}, onClose }) {
   const [form, setForm] = useState({ name: work.answers?.["Q-W01"] || work.label || "", workFamily: FAMILY_LABELS[work.family] || "", description: "" });
   const [preview, setPreview] = useState(null);
   const [detail, setDetail] = useState(false);
@@ -35,6 +35,7 @@ export function SaveWorkTemplateModal({ projectId, work, origin = null, onClose 
     if (target === "update") {
       try {
         const template = await updateWorkTemplate(source.id, { answers: preview.reusable.filter((row) => keep?.has(row.questionId)).map((row) => ({ questionId: row.questionId, value: row.value })), changeNote: "Mis à jour depuis un CCTP" });
+        for (const [block, own] of Object.entries(texts)) template.versionNumber = (await setWorkTemplateText(source.id, block, own)).versionNumber;
         setSaved({ template, reusableCount: template.answers.length });
       } catch (reason) { setError(reason.message); } finally { setBusy(false); }
       return;

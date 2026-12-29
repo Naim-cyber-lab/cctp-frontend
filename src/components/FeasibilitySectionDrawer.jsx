@@ -1,6 +1,7 @@
-import { Children, cloneElement, useEffect, useState } from "react";
+import { Children, cloneElement, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { X } from "lucide-react";
+import { usePanelGuard } from "../hooks/usePanelGuard";
 import { apiFetch } from "../api/client";
 import { InlinePersonalizationTrigger } from "./InlinePersonalization";
 
@@ -21,7 +22,7 @@ export function useSectionLayouts(projectId) {
 }
 
 // FEAS-SECTIONS-DND-001 : glisser-déposer des champs principaux. Poignée « ⋮⋮ » : déposer sur un autre champ de la même section = réordonner ; déposer sur une autre section = déplacer le champ.
-export const NATIVE_SECTION = { project_nature: "project", occupied_site: "project", building_type: "project", target_date: "project", programme_summary: "project", levels: "existing", existing_lift: "existing", soil_knowledge: "existing", structural_knowledge: "existing", asbestos_status: "existing" };
+export const NATIVE_SECTION = { project_nature: "project", occupied_site: "project", building_type: "project", target_date: "schedule", programme_summary: "project", levels: "existing", existing_lift: "existing", soil_knowledge: "existing", structural_knowledge: "existing", asbestos_status: "existing" };
 const DRAG_TYPE = "text/calepin-field";
 const hasField = (event) => Array.from(event.dataTransfer?.types || []).includes(DRAG_TYPE);
 export const reloadSectionLayouts = reload;
@@ -70,6 +71,7 @@ function FieldDndSlot({ fieldKey, sectionId, nativeOrder, layout, dnd, children 
 // FEAS-SECTIONS-MOVE-001 : un champ affiché dans une autre section est rendu par son composant d'origine (état, saisie, règles inchangés) mais placé, par un portail React,
 // dans l'emplacement « champs déplacés » de la section cible. Les emplacements s'enregistrent ici dès qu'ils sont montés.
 const movedSlots = {};
+export const slotOf = (name) => movedSlots[name] || null;
 export function MovedFieldsSlot({ sectionId }) {
   return <div className="canon-row" data-moved-fields={sectionId} ref={(element) => { if (element) movedSlots[sectionId] = element; else delete movedSlots[sectionId]; window.dispatchEvent(new CustomEvent("calepin:moved-slots")); }} />;
 }
@@ -114,19 +116,21 @@ function SectionDrawer({ sectionId, projectId, onClose }) {
   useEffect(() => { document.body.classList.add("inline-drawer-open"); return () => document.body.classList.remove("inline-drawer-open"); }, []);
   const section = data?.catalog?.[sectionId], query = scope === "project" && projectId ? `?cctp_id=${projectId}` : "", origin = data?.scopes?.[sectionId] || null;
   const base = scope === "agency" ? data?.agencyLayouts?.[sectionId] : data?.layouts?.[sectionId];
+  const node = useRef(null), saveRef = useRef(null), { requestClose, dialog } = usePanelGuard({ node, dirty: Boolean(draft), onClose, onSave: () => saveRef.current() });
   if (!section) return null;
   const keys = section.fields.map((f) => f.key), label = (key) => section.fields.find((f) => f.key === key).label;
   const hidden = draft?.hidden ?? (base?.hidden || []), required = draft?.required ?? (base?.required || []);
   const known = (draft?.order ?? (base?.order || [])).filter((k) => keys.includes(k)), order = [...known, ...keys.filter((k) => !known.includes(k))];
   const patch = (part) => setDraft({ hidden, required, order, ...(draft || {}), ...part });
   const move = (key, delta) => { const next = [...order], at = next.indexOf(key); [next[at], next[at + delta]] = [next[at + delta], next[at]]; patch({ order: next }); };
-  const run = async (action) => { setBusy(true); setError(""); setNote(""); try { await action(); await reload(projectId); setDraft(null); } catch (reason) { setError(reason?.detail?.message || reason?.message || "Action impossible."); } finally { setBusy(false); } };
+  const run = async (action) => { setBusy(true); setError(""); setNote(""); try { await action(); await reload(projectId); setDraft(null); return true; } catch (reason) { setError(reason?.detail?.message || reason?.message || "Action impossible."); return false; } finally { setBusy(false); } };
   const save = () => run(async () => { const result = await apiFetch(`/feasibility-fields/sections/${sectionId}${query}`, { method: "PUT", body: JSON.stringify({ hidden, order, required }) }); setNote(result.note); });
+  saveRef.current = save;
   const restore = () => run(async () => { await apiFetch(`/feasibility-fields/sections/${sectionId}${query}`, { method: "DELETE" }); setNote("Présentation Standard rétablie."); });
   const switchScope = (next) => { setScope(next); setDraft(null); setNote(""); };
-  return <aside className="inline-drawer" role="dialog" aria-label="Personnaliser la section" data-feas-section-drawer={sectionId} style={{ position: "fixed", top: 0, right: 0, bottom: 0, width: "min(460px, 100vw)", background: "var(--paper, #fff)", boxShadow: "-4px 0 24px rgba(0,0,0,.18)", padding: 16, zIndex: 60, display: "grid", gap: 10, gridTemplateRows: "auto auto 1fr auto", alignContent: "start" }}>
+  return <aside ref={node} className="inline-drawer" role="dialog" aria-label="Personnaliser la section" data-feas-section-drawer={sectionId} style={{ position: "fixed", top: 0, right: 0, bottom: 0, width: "min(460px, 100vw)", background: "var(--paper, #fff)", boxShadow: "-4px 0 24px rgba(0,0,0,.18)", padding: 16, zIndex: 60, display: "grid", gap: 10, gridTemplateRows: "auto auto 1fr auto", alignContent: "start" }}>
     <header style={{ display: "flex", justifyContent: "space-between", alignItems: "start", gap: 8 }}><div><small className="eyebrow">Personnaliser cette section</small><h3 style={{ margin: "2px 0" }}>{section.title}</h3></div>
-      <button type="button" className="secondary" aria-label="Fermer" data-feas-section-close onClick={onClose}><X size={14} /></button></header>
+      <button type="button" className="secondary" aria-label="Fermer" data-feas-section-close onClick={requestClose}><X size={14} /></button></header>{dialog}
     <div style={{ display: "grid", gap: 6 }}>
       <span className="canon-badge" style={{ fontSize: 11, justifySelf: "start" }} data-feas-section-origin>{origin === "project" ? "Personnalisé pour ce projet" : origin === "agency" ? "Personnalisé par votre agence" : "Standard Calepin"}</span>
       {projectId && <fieldset data-feas-section-scope style={{ border: 0, borderBottom: "1px solid #eef0ec", margin: 0, padding: "0 0 6px", display: "flex", gap: 14, flexWrap: "wrap", alignItems: "center" }}><legend style={{ fontSize: 12, float: "left", padding: 0, marginRight: 8 }}>Appliquer la modification à :</legend>
@@ -144,7 +148,7 @@ function SectionDrawer({ sectionId, projectId, onClose }) {
       {note && <small data-feas-section-note style={{ marginRight: "auto" }}>{note}</small>}
       {origin === scope && <button type="button" className="secondary" data-feas-section-restore disabled={busy} onClick={restore}>Revenir au Standard</button>}
       {draft && <button type="button" className="primary" data-feas-section-save disabled={busy} onClick={save}>{scope === "project" ? "Enregistrer pour ce projet" : "Enregistrer pour l’agence"}</button>}
-      <button type="button" className="link-button" data-feas-section-cancel onClick={onClose}>Fermer</button></footer>
+      <button type="button" className="link-button" data-feas-section-cancel onClick={requestClose}>Fermer</button></footer>
   </aside>;
 }
 

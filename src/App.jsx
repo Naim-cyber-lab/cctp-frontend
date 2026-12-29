@@ -625,7 +625,7 @@ function AuthenticatedApp({ user, onLogout }) {
         onOpenLibrary={() => openAgencyLibrary(project ? { projectId: project.id, chapterId: view === "assistant" ? activeChapterId : null } : null)}
         notifications={{ items: notifications.items, unread: notifications.unread, onOpen: openNotification, onMarkAllRead: () => notifications.markRead(null) }}
       />
-      <InlinePersonalizationHost projectId={project?.id || activeProjectId} />
+      <InlinePersonalizationHost projectId={project?.id || activeProjectId} screen={`${view}:${activeChapterId || ""}`} />
       {projectReady && (["project-overview", "project-feasibility", "project-planning", "project-documents", "draft", "assistant", "preview"].includes(view) || (projectScope && ["quotes", "consult"].includes(view))) && <ProjectNav project={project} onOpenLibrary={() => openAgencyLibrary({ projectId: project.id, chapterId: view === "assistant" ? activeChapterId : null })} planningEnabled={planningEnabled} active={activeSection} pack={pack} tabState={packTabs} onTab={(section, tab) => setPackTabs((current) => ({ ...current, [section]: tab }))} onNavigate={navigateProject} onBack={() => changeWorkspaceTab("projects")}/>}
       <TasksPanel
         open={tasksOpen}
@@ -767,6 +767,7 @@ function AuthenticatedApp({ user, onLogout }) {
       )}
       {view === "draft" && projectReady && (
         <DraftPage
+          onProjectChanged={() => loadProject(project.id)}
           project={project}
           projects={projects}
           progress={getProgress(project)}

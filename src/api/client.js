@@ -139,10 +139,11 @@ export async function getQuestionnaireCatalog(){return apiFetch('/catalog/questi
 export async function getDpgfStructure(q=''){return apiFetch(`/economics/dpgf-structure?q=${encodeURIComponent(q)}`)}
 export async function setPlanningDurationReference(payload){return apiFetch('/planning-v1/duration-references',{method:'PUT',body:JSON.stringify(payload)})}
 export async function deletePlanningDurationReference(canonicalId){return apiFetch(`/planning-v1/duration-references/${encodeURIComponent(canonicalId)}`,{method:'DELETE'})}
-export async function getWritingBlocks({q='',section='',origin='',activation='',document=''}={}){const query=[document&&document!=='cctp'?`document=${encodeURIComponent(document)}`:'',q?`q=${encodeURIComponent(q)}`:'',section?`section=${encodeURIComponent(section)}`:'',origin?`origin=${encodeURIComponent(origin)}`:'',activation?`activation=${encodeURIComponent(activation)}`:''].filter(Boolean).join('&');return apiFetch(`/writing-blocks${query?`?${query}`:''}`)}
+export async function getWritingBlocks({q='',section='',origin='',activation='',document='',projectId=''}={}){const query=[projectId?`project_id=${encodeURIComponent(projectId)}`:'',document&&document!=='cctp'?`document=${encodeURIComponent(document)}`:'',q?`q=${encodeURIComponent(q)}`:'',section?`section=${encodeURIComponent(section)}`:'',origin?`origin=${encodeURIComponent(origin)}`:'',activation?`activation=${encodeURIComponent(activation)}`:''].filter(Boolean).join('&');return apiFetch(`/writing-blocks${query?`?${query}`:''}`)}
 export async function saveWritingBlockOverride(id,text,mode='REPLACE',condition=null,scope=null){return apiFetch(`/writing-blocks/${encodeURIComponent(id)}/override`,{method:'PUT',body:JSON.stringify({text,mode,condition,scope})})}
 export async function publishWritingBlockOverride(id){return apiFetch(`/writing-blocks/${encodeURIComponent(id)}/override/publish`,{method:'POST',body:JSON.stringify({})})}
-export async function setProjectWritingBlock(projectId,id,mode,text=''){return apiFetch(`/cctps/${encodeURIComponent(projectId)}/writing-blocks/${encodeURIComponent(id)}/override`,{method:'PUT',body:JSON.stringify({mode,text})})}
+export async function setProjectWritingBlock(projectId,id,mode,text='',rule={}){return apiFetch(`/cctps/${encodeURIComponent(projectId)}/writing-blocks/${encodeURIComponent(id)}/override`,{method:'PUT',body:JSON.stringify({mode,text,...rule})})}
+export async function clearProjectWritingBlock(projectId,id){return apiFetch(`/cctps/${encodeURIComponent(projectId)}/writing-blocks/${encodeURIComponent(id)}/override`,{method:'DELETE'})}
 export async function restoreWritingBlock(id){return apiFetch(`/writing-blocks/${encodeURIComponent(id)}/override`,{method:'DELETE'})}
 export async function setDpgfRuleOverride(cctpId,ruleKey,skip){return apiFetch(`/cctps/${cctpId}/dpgf/devis/rule-overrides`,{method:'POST',body:JSON.stringify({rule_key:ruleKey,skip})})}
 export async function getDpgfCatalog(){return apiFetch('/dpgf-catalog')}
@@ -292,6 +293,8 @@ export async function createPriceReference(body){return apiFetch('/price-referen
 export async function updatePriceReference(id,body){return apiFetch(`/price-references/${id}`,{method:'PATCH',body:JSON.stringify(body)})}
 export async function previewPriceImport(file){const form=new FormData();form.append('file',file);const response=await fetch(`${API_URL}/price-references/import/preview`,{method:'POST',credentials:'include',headers:authHeaders(),body:form});const body=await response.json().catch(()=>({}));if(!response.ok)throw new Error(body.detail||"Lecture du devis impossible");return body}
 export async function stagePriceImport(file){const form=new FormData();form.append('file',file);const response=await fetch(`${API_URL}/price-references/import/stage`,{method:'POST',credentials:'include',headers:authHeaders(),body:form});const body=await response.json().catch(()=>({}));if(!response.ok)throw new Error(typeof body.detail==='string'?body.detail:"Lecture des prix impossible");return body}
+export const getEconomicRatios=()=>apiFetch('/economics/ratios')
+export const validateEconomicRatio=(key,body)=>apiFetch(`/economics/ratios/${encodeURIComponent(key)}/validate`,{method:'POST',body:JSON.stringify(body)})
 export const getAgencyPrices=()=>apiFetch('/economics/prices')
 export const createAgencyPrice=(body)=>apiFetch('/economics/prices',{method:'POST',body:JSON.stringify(body)})
 export const changeAgencyPrice=(id,body)=>apiFetch(`/economics/prices/${encodeURIComponent(id)}`,{method:'PATCH',body:JSON.stringify(body)})
@@ -359,6 +362,9 @@ export const savePlanningTaskTemplate = (body) => apiFetch('/planning-v1/task-te
 export const restorePlanningTaskTemplate = (overrideId) => apiFetch(`/planning-v1/task-templates/${encodeURIComponent(overrideId)}`, { method: 'DELETE' });
 export const getProjectConsistency = (id) => apiFetch(`/cctps/${id}/consistency`);
 export const getCctpConsistencyAudit = (id, includeResolved = false) => apiFetch(`/cctps/${id}/consistency-audit?include_resolved=${includeResolved}`);
+export const getConsistencyFix = (id, issueId) => apiFetch(`/cctps/${id}/consistency-audit/${issueId}/fix`);
+export const fixConsistencyIssue = (id, issueId, body) => apiFetch(`/cctps/${id}/consistency-audit/${issueId}/fix`, { method: 'POST', body: JSON.stringify(body) });
+export const getConsistencyHistory = (id) => apiFetch(`/cctps/${id}/consistency-audit/history`);
 export const runCctpConsistencyAudit = (id) => apiFetch(`/cctps/${id}/consistency-audit/run`, { method: 'POST', body: '{}' });
 export const decideCctpConsistencyIssue = (id, issueId, action, note = '') => apiFetch(`/cctps/${id}/consistency-audit/${issueId}`, { method: 'PATCH', body: JSON.stringify({ action, note }) });
 export const getPlanningTaskProposals = (id) => apiFetch(`${planningBase(id)}/task-proposals`);
@@ -378,6 +384,9 @@ export const commitPlanning = (id) => apiFetch(`${planningBase(id)}/commit`, pla
 export const patchPlanningHoldpoint = (id, holdpointId, body) => apiFetch(`${planningBase(id)}/holdpoints/${encodeURIComponent(holdpointId)}`, { method: 'PATCH', body: JSON.stringify(body) });
 export const postPlanningActual = (id, body) => apiFetch(`${planningBase(id)}/actuals`, planningBody(body));
 export const getPlanningQuantities = (id) => apiFetch(`${planningBase(id)}/quantities`);
+export const getPlanningLibrary = () => apiFetch('/planning-v1/library');
+export const attachPlanningDuration = (id, activity) => apiFetch(`/planning-v1/library/durations/${id}`, { method: 'PUT', body: JSON.stringify({ activity }) });
+export const setPlanningActivityDays = (id, days) => apiFetch(`/planning-v1/library/activities/${encodeURIComponent(id)}/duration`, { method: 'PUT', body: JSON.stringify({ days }) });
 export const getPlanningHistory = () => apiFetch('/planning-v1/history');
 export const createPlanningHistoryEntry = (body) => apiFetch('/planning-v1/history', { method: 'POST', body: JSON.stringify(body) });
 export const qualifyPlanningHistoryEntry = (id, constraintKnowledge) => apiFetch(`/planning-v1/history/${id}`, { method: 'PATCH', body: JSON.stringify({ constraint_knowledge: constraintKnowledge }) });
@@ -436,7 +445,7 @@ export const listEconomySheets = (params = {}) => apiFetch(`/economics/sheets?${
 export const associateAttachment = (cctpId, attachmentId, module, lot = null) => apiFetch(`/cctps/${cctpId}/attachments/${attachmentId}/associations`, { method: 'POST', body: JSON.stringify({ module, lot }) });
 export const deletePlanningTask = (cctpId, taskId) => apiFetch(`/cctps/${cctpId}/planning/tasks/${encodeURIComponent(taskId)}`, { method: "DELETE" });
 export const getPlanningProjection =(cctpId) => apiFetch(`/cctps/${cctpId}/planning/dpgf-projection`);
-export async function downloadCanonicalNotice(id, format, name = 'notice-de-faisabilite') { const response = await fetch(`${API_URL}/cctps/${id}/feasibility/canonical/notice.${format}`, { credentials: 'include', headers: authHeaders() }); if (!response.ok) throw new Error('Impossible de générer le document'); const blob = await response.blob(); const url = URL.createObjectURL(blob); const link = document.createElement('a'); link.href = url; link.download = `${name}.${format}`; document.body.appendChild(link); link.click(); link.remove(); URL.revokeObjectURL(url); }
+export async function downloadCanonicalNotice(id, format, name = 'notice-de-faisabilite', { final = false, annexes = false } = {}) { const response = await fetch(`${API_URL}/cctps/${id}/feasibility/canonical/notice.${format}?final=${final}&annexes=${annexes}`, { credentials: 'include', headers: authHeaders() }); if (!response.ok) throw new Error('Impossible de générer le document'); const blob = await response.blob(); const url = URL.createObjectURL(blob); const link = document.createElement('a'); link.href = url; link.download = `${name}.${format}`; document.body.appendChild(link); link.click(); link.remove(); URL.revokeObjectURL(url); }
 export const dissociateAttachment = (cctpId, attachmentId, module, lot = null) => apiFetch(`/cctps/${cctpId}/attachments/${attachmentId}/associations?module=${encodeURIComponent(module)}${lot ? `&lot=${encodeURIComponent(lot)}` : ''}`, { method: 'DELETE' });
 
 // --- Conformité réglementaire --------------------------------------------------------------------------------------------------------------------------------
@@ -465,6 +474,7 @@ export const getHistoryItems = ({ section = '', document = '' } = {}) => apiFetc
 export const decideHistoryItems = (ids, decision) => apiFetch('/workspaces/history/items/decision', { method: 'POST', body: JSON.stringify({ ids, decision }) });
 export const correctHistoryItem = (id, body) => apiFetch(`/workspaces/history/items/${id}`, { method: 'PUT', body: JSON.stringify(body) });
 export const getHistorySheet = (id) => apiFetch(`/workspaces/history/items/${id}/sheet`);
+export const setHistoryProject = (id, project) => apiFetch(`/workspaces/history/documents/${id}/project`, { method: 'PUT', body: JSON.stringify({ project }) });
 export const setHistoryType = (id, type) => apiFetch(`/workspaces/history/documents/${id}/type`, { method: 'PUT', body: JSON.stringify({ type }) });
 export const ignoreHistoryWork = (key, documents, ignored = true) => apiFetch('/workspaces/history/ignore', { method: 'POST', body: JSON.stringify({ key, documents, ignored }) });
 export const previewDraftWork = (body) => apiFetch('/workspaces/work-templates/preview', { method: 'POST', body: JSON.stringify(body) });
@@ -472,7 +482,7 @@ export const locateInReference = (id, body) => apiFetch(`/account/reference-cctp
 export const referenceFileUrl = (id) => `${API_URL}/account/reference-cctps/${id}/file`;
 export const referencePageUrl = (id, page) => `${API_URL}/account/reference-cctps/${id}/pages/${page}`;
 export const previewWorkTemplate = (id) => apiFetch(`/workspaces/work-templates/${id}/preview`, { method: 'POST', body: '{}' });
-export const getAgencyWritings = (blockId, q = '') => apiFetch(`/writing-blocks/${encodeURIComponent(blockId)}/historical?q=${encodeURIComponent(q)}`);
+export const getAgencyWritings = (blockId, q = '', all = false) => apiFetch(`/writing-blocks/${encodeURIComponent(blockId)}/historical?q=${encodeURIComponent(q)}${all ? '&all=true' : ''}`);
 export const checkWorkText = (blockId, body) => apiFetch(`/writing-blocks/${encodeURIComponent(blockId)}/check`, { method: 'POST', body: JSON.stringify(body) });
 export const setWorkTemplateText = (id, blockId, body) => apiFetch(`/workspaces/work-templates/${id}/texts/${encodeURIComponent(blockId)}`, { method: 'PUT', body: JSON.stringify(body) });
 export const previewPastWork = (cctpId, body) => apiFetch(`/cctps/${cctpId}/past-works/preview`, { method: 'POST', body: JSON.stringify(body) });

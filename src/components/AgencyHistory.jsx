@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ChevronRight, FolderOpen, RotateCw, Search, Trash2, Upload } from "lucide-react";
-import { deleteReferenceCctp, getAgencyHistory, setHistoryType } from "../api/client";
+import { deleteReferenceCctp, getAgencyHistory, setHistoryProject, setHistoryType } from "../api/client";
 import { droppedFiles, useReferenceImport } from "../hooks/useReferenceImport";
 import { HistoryDocumentCheck, KINDS } from "./HistoryCheck";
 import { ImportProgress } from "./ImportProgress";
@@ -13,6 +13,13 @@ const STATUS = { ready: ["Analysé", "is-ok"], processing: ["En cours", "is-new"
 /** Ce que Calepin a trouvé dans un document, en une phrase. */
 const summary = (item) => [item.works > 0 && plural(item.works, "ouvrage"), ...Object.keys(KINDS).filter((kind) => kind !== "CONTEXT" && item.items?.[kind]).map((kind) => { const state = item.items[kind], n = state.toCheck + state.valid + state.rejected; return n > 0 && `${n} ${KINDS[kind][n > 1 ? 2 : 1]}`; })].filter(Boolean).join(", ");
 const PAGE = 20;
+
+/** Ancien projet, facultatif : un repère pour retrouver d'où vient un élément. */
+function OldProject({ item, onSaved, onError }) {
+  const [name, setName] = useState(item.oldProject || "");
+  const save = () => { if (name.trim() !== (item.oldProject || "")) setHistoryProject(item.id, name).then(onSaved, (reason) => onError(reason.message || "Le nom du projet n’a pas été enregistré.")); };
+  return <label className="history-project">Ancien projet <input type="text" data-history-project maxLength={160} placeholder="Facultatif" value={name} onChange={(event) => setName(event.target.value)} onBlur={save} onKeyDown={(event) => event.key === "Enter" && event.currentTarget.blur()} /></label>;
+}
 
 /** LIB-UX-01 et 15 : on importe ici et on suit l'analyse ; chaque élément trouvé se vérifie dans son module. */
 export function AgencyHistory({ onOpenWorks, onOpenPrices, onOpenSection }) {
@@ -27,7 +34,7 @@ export function AgencyHistory({ onOpenWorks, onOpenPrices, onOpenSection }) {
   const { rows, busy: importing, add, retry } = useReferenceImport({ onReady: load, onSettled: load });
   const send = async (selected) => { if (!selected.length) return; setError(""); const message = await add(selected); if (message && alive.current) setError(message); };
   const remove = async (item) => {
-    if (!window.confirm(`Supprimer définitivement « ${item.name} » ?\nLes ouvrages déjà validés restent dans votre bibliothèque, mais le document ne pourra plus être rouvert.`)) return;
+    if (!window.confirm(`Supprimer définitivement « ${item.name} » ?\nCe que vous avez validé (ouvrages, prix, textes, durées) reste dans votre bibliothèque, mais sa source ne pourra plus être rouverte. Les éléments encore à vérifier de ce document disparaissent.`)) return;
     setBusy(true); setError(""); setReport("");
     try { await deleteReferenceCctp(item.id); await load(); if (alive.current) setReport(`« ${item.name} » est supprimé.`); } catch (reason) { if (alive.current) setError(reason.message || "L’action n’a pas abouti."); } finally { if (alive.current) setBusy(false); }
   };
@@ -56,7 +63,7 @@ export function AgencyHistory({ onOpenWorks, onOpenPrices, onOpenSection }) {
       <ul className="lib-list history-docs" data-history-documents>{documents.slice(0, limit).map((item) => { const [label, tone] = STATUS[item.status] || [item.status, ""], files = item.kind === "PRICES", still = item.status === "processing", items = item.itemsToCheck || 0, some = Object.keys(item.items || {}).length > 0; return <li key={item.id} data-history-document={item.kind} data-type={item.type} data-status={item.status}><div><b>{item.name}</b>
           <p>{files ? ["Prix", item.prices > 0 && `${item.prices} enregistré${item.prices > 1 ? "s" : ""}`, item.toCheck > 0 && `${item.toCheck} à vérifier`, item.rejected > 0 && `${item.rejected} rejeté${item.rejected > 1 ? "s" : ""}`].filter(Boolean).join(", ") : still ? "Analyse en cours" : item.error || summary(item) || "Rien à reprendre pour l’instant"}, importé le {day(item.importedAt)}</p>
           {item.missing?.length > 0 && <p data-history-missing>Rien trouvé pour : {item.missing.join(", ")}.</p>}{item.status === "unsupported" && <p>{item.type === "OTHER" ? "Choisissez le type du document pour l’analyser." : "Calepin ne sait pas encore lire les plans."}</p>}
-          {!files && item.mine && !still && !(item.status === "failed" && !item.type) && <span className="lib-type"><label>Type <select data-history-type value={item.type} disabled={busy} onChange={(event) => analyse(item, event.target.value)}>{data.types.map((one) => <option key={one.key} value={one.key}>{one.label}</option>)}</select></label>{!item.typeSure && <small>À confirmer</small>}<button type="button" className="lib-icon" data-history-again aria-label={`Relancer l’analyse de ${item.name}`} title="Relancer l’analyse" disabled={busy} onClick={() => analyse(item, item.type)}><RotateCw size={15} /></button></span>}</div>
+          {!files && item.mine && !still && !(item.status === "failed" && !item.type) && <span className="lib-type"><label>Type <select data-history-type value={item.type} disabled={busy} onChange={(event) => analyse(item, event.target.value)}>{data.types.map((one) => <option key={one.key} value={one.key}>{one.label}</option>)}</select></label>{!item.typeSure && <small>À confirmer</small>}{item.status !== "failed" && <OldProject item={item} onSaved={load} onError={setError} />}<button type="button" className="lib-icon" data-history-again aria-label={`Relancer l’analyse de ${item.name}`} title="Relancer l’analyse" disabled={busy} onClick={() => analyse(item, item.type)}><RotateCw size={15} /></button></span>}</div>
         <span className="history-state"><span className={`lib-status ${tone}`}>{label}</span></span>
         <span className="history-main">{files ? <>{item.toCheck > 0 && <button type="button" data-history-prices-check onClick={() => setCheck(item)}>Vérifier ({item.toCheck})</button>}{item.prices > 0 && <button type="button" onClick={() => onOpenPrices(item.name)}>Voir les prix</button>}</> : <>
           {some && <button type="button" data-history-check onClick={() => setCheck(item)}>{items > 0 ? `Vérifier (${items})` : "Voir le détail"}</button>}

@@ -1506,6 +1506,8 @@ export function AssistantPage({
     if (comparisonBlank.current && !previewRef.current?.innerText.trim()) setManualWriting(false);
     comparisonBlank.current = false;
   };
+  // Personnalisation d'un texte : aperçu et mise à jour du document ouvert, avec les réponses à l'écran
+  const liveDocument = { state: qState, root: () => (loading ? null : previewRef.current), onApplied: () => recordEdit(previewRef.current.innerHTML, previewRef.current.innerText.trim()) };
   const recordEdit = (html, content) => {
     const history = editHistory.current;
     if (html === history.current) return;
@@ -1799,6 +1801,7 @@ export function AssistantPage({
           onOpenProof={(candidate) =>
             openAttachmentProof(projectId, candidate.documentId, candidate.page).catch((reason) => setError(reason.message))
           }
+          lotName={chapter.title}
           docMode={docMode}
           onChangeDocMode={setDocMode}
           onProvenance={changeProvenance}
@@ -1829,6 +1832,7 @@ export function AssistantPage({
             setQState((current) => ({ ...current, workTexts: { ...(current.workTexts || {}), [workId]: change(current.workTexts?.[workId] || {}) } }));
             setDocumentDirty(true);
           }}
+          onFlush={() => onSave(sectionPayload(generated, editedHtml), { stay: true })}
           onOrigin={(workId, patch) => {
             setQState((current) => ({ ...current, templateOrigin: { ...(current.templateOrigin || {}), [workId]: { ...(current.templateOrigin?.[workId] || {}), ...patch } } }));
             setDocumentDirty(true);
@@ -1928,7 +1932,7 @@ export function AssistantPage({
             onOpenQuestion={(questionId) => { setFocusQuestion({ questionId, at: Date.now() }); openQuestionnaire(); }}
             onAsk={(text) => { setRetouchInstruction(text); requestAnimationFrame(() => document.querySelector(".retouch-composer textarea")?.focus()); }}
             onAttach={() => picker.current?.click()} />}
-          {inlinePassage !== null && typeof inlineBlock === "string" && <WritingBlockDrawer blockId={inlineBlock} projectId={projectId} onClose={() => setInlinePassage(null)} />}
+          {inlinePassage !== null && typeof inlineBlock === "string" && <WritingBlockDrawer blockId={inlineBlock} projectId={projectId} live={liveDocument} onClose={() => setInlinePassage(null)} />}
           {inlinePassage !== null && inlineBlock === false && <InlinePersonalizationDrawer target={{ entityType: "cctp_passage", entityId: inlinePassage.length < 25 ? "Placez le curseur dans un paragraphe du CCTP avant de cliquer sur le crayon." : inlinePassage.slice(0, 3000), projectId }} onClose={() => setInlinePassage(null)} />}
           {clauseNode && <ClauseProvenance node={clauseNode} root={previewRef.current} onOpenLibrary={() => openLibraryFlushed("clauses")} onClose={() => setClauseNode(null)} />}
           </>, document.body)}
@@ -2405,7 +2409,7 @@ export function AssistantPage({
                 }
               />
               {selectionPencil && <span data-cctp-selection-pencil style={{ position: "fixed", top: selectionPencil.top, left: selectionPencil.left, zIndex: 40 }} onMouseDown={(event) => event.preventDefault()}><InlinePersonalizationTrigger label="Modifier ce passage" onOpen={personalizeSelection} /></span>}
-              {!loading && <WritingBlockPencils rootRef={previewRef} projectId={projectId} onEditSource={(questionId) => { setFocusQuestion({ questionId, at: Date.now() }); openQuestionnaire(); }}signature={`${chapter?.id}:${contentMode}`} document={contentMode === "notice" ? "notice" : "cctp"} />}
+              {!loading && <WritingBlockPencils rootRef={previewRef} projectId={projectId} onEditSource={(questionId) => { setFocusQuestion({ questionId, at: Date.now() }); openQuestionnaire(); }} live={liveDocument} signature={`${chapter?.id}:${contentMode}`} document={contentMode === "notice" ? "notice" : "cctp"} />}
               </>
             ) : emptyStart ? (
               <div className="chapter-start">

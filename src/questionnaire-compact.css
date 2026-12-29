@@ -1,0 +1,47 @@
+/* CCTP-UX : questionnaire allégé. Styles limités à cet écran. */
+.pl-questionnaire{overflow:clip}
+.pl-questionnaire>header{padding:14px 24px;gap:16px}
+.pl-questionnaire>header>div>div{min-width:0}
+.pl-questionnaire>header [data-lot-name]{font-size:17px}
+.pl-questionnaire .pl-context{font-size:12.5px;color:#5b6862}
+.pl-questionnaire .pl-context .link-button{font-size:12.5px;margin-left:4px}
+.pl-questionnaire>header>.pl-doc-modes{flex:0 0 auto;gap:0;border:1px solid var(--line);border-radius:9px;padding:2px;background:#f4f6f2}
+.pl-questionnaire .pl-doc-modes button{border:0;background:transparent;border-radius:7px;padding:7px 12px}
+.pl-questionnaire .pl-doc-modes button b{font-size:12.5px;font-weight:600}
+.pl-questionnaire .pl-doc-modes button.on{background:#fff;color:var(--ink);box-shadow:0 1px 2px rgba(20,40,30,.14)}
+.pl-summary{display:flex;align-items:center;flex-wrap:wrap;gap:8px 16px;padding:10px 24px;border-bottom:1px solid var(--line);font-size:13px}
+.pl-summary>.pl-progress{flex:1 1 120px;min-width:80px;max-width:260px;height:6px;border-radius:6px;overflow:hidden;background:#e7ebe5}
+.pl-summary-actions{display:flex;flex-wrap:wrap;gap:8px;margin-left:auto}
+.pl-summary-actions button,.pl-view button,.pl-todo-tabs button{border:1px solid var(--line);background:#fff;color:var(--ink);border-radius:8px;padding:7px 12px;font-size:12.5px;font-weight:600;cursor:pointer}
+.pl-summary-actions button.todo{background:#fcf1dc;border-color:#edd3a0;color:#7d4f08}
+.pl-questionnaire>.pl-steps{position:sticky;top:0;z-index:5}
+.pl-questionnaire>.pl-steps button{font-size:12px}
+.pl-works-head{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:0 0 12px}
+.pl-works-head h3{margin:0;font-size:16px}
+.pl-works-tools{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 12px}
+.pl-works-tools input{flex:1 1 200px;min-width:0}
+.pl-works-tools input,.pl-works-tools select{border:1px solid var(--line);border-radius:8px;padding:8px 10px;font-size:13px;background:#fff}
+.pl-questionnaire .pl-work-list b{font-size:14px}
+.pl-questionnaire .pl-work-family{font-size:12.5px;color:#5b6862}
+.pl-questionnaire .pl-work-list .pl-badge{font-size:11.5px}
+.pl-questionnaire .pl-work-meta:empty{display:none}
+.pl-work-more{position:relative}
+.pl-work-more>summary{list-style:none;width:28px;height:28px;border-radius:8px;display:grid;place-items:center;background:#f0f2ee;color:var(--muted);cursor:pointer}
+.pl-work-more>summary::-webkit-details-marker{display:none}
+.pl-work-more>div{position:absolute;right:0;top:32px;z-index:6;display:grid;min-width:140px;padding:4px;background:#fff;border:1px solid var(--line);border-radius:9px;box-shadow:0 8px 22px rgba(20,40,30,.16)}
+.pl-work-actions .pl-work-more>div button{width:100%;height:auto;display:flex;align-items:center;justify-content:flex-start;gap:8px;padding:8px 10px;background:transparent;color:var(--ink);font-size:13px}
+.pl-view{display:flex;flex-wrap:wrap;gap:6px;padding:12px 18px 0}
+.pl-view button[aria-pressed=true],.pl-todo-tabs button[aria-pressed=true]{background:var(--ink);border-color:var(--ink);color:#fff}
+.pl-view-empty{padding:16px 18px;margin:0;font-size:13.5px}
+.pl-todo{display:grid;gap:14px;align-content:start}
+.pl-todo-tabs{display:flex;flex-wrap:wrap;gap:6px}
+.pl-todo-group h3{margin:0 0 6px;font-size:14.5px}
+.pl-todo-row{padding:12px 0;border-top:1px solid var(--line)}
+.pl-todo-row .link-button{font-size:13px;margin:6px 12px 0 0}
+.pl-todo .pl-proposals{margin:0}
+@media(max-width:750px){.pl-questionnaire>header{padding:12px 14px;gap:10px}.pl-summary{padding:10px 14px}.pl-summary-actions{margin-left:0}
+ .pl-questionnaire>.pl-steps{flex-wrap:nowrap;overflow-x:auto}.pl-questionnaire .pl-work-list>article{flex-wrap:wrap}}
+.pl-questionnaire .pl-works-head .pl-add-work{font-size:13px;font-weight:600;padding:8px 12px}
+.pl-questionnaire .pl-work-actions [data-inline-personalize]{opacity:1;color:#245c40;background:#e8f2ea}
+.pl-todo-row [data-todo-reject],.pl-todo-row [data-todo-go]{display:inline-block;width:auto;min-height:0;padding:4px 0;border:0;background:transparent}
+.pl-todo-row [data-todo-reject]{color:#a23a2a}

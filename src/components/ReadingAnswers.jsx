@@ -8,14 +8,14 @@ import { SourceViewer } from "./SourceViewer";
 const many = (n, one, more) => `${n} ${n > 1 ? more : one}`;
 const keyOf = (work, q, answer) => `${work}|${q}|${answer}`;
 
-function Row({ row, workId, chosen, toggle, names, open }) {
+function Row({ row, workId, workLabel, chosen, toggle, names, open }) {
   const options = [row, ...(row.others || [])];
   return <li data-ready-answer={row.questionId} data-ready-state={row.state}>
     <span>{row.label}</span>
     {options.map((o, i) => { const key = keyOf(workId, row.questionId, o.answer), doc = o.documentId || row.documentId; return <div key={key + i} className="ra-option">
       <label><input type="checkbox" checked={chosen.has(key)} onChange={() => toggle(workId, row.questionId, o.answer)} /> <b>{o.answer}</b></label>
       <q>{o.passage}</q>
-      <button type="button" className="ra-source" data-ready-source onClick={() => open({ attachmentId: doc, page: o.page, quote: o.passage, filename: names[doc] })}><FileSearch size={14} aria-hidden="true" /> {[names[doc] || "Document", o.page && `page ${o.page}`, o.where || o.article].filter(Boolean).join(", ")}</button>
+      <button type="button" className="ra-source" data-ready-source onClick={() => open({ attachmentId: doc, page: o.page, quote: o.passage, filename: names[doc], info: { label: row.label, value: o.answer, reading: row.state === "found" ? "Lue dans le document" : "À confirmer", reason: row.why, article: o.article, destination: ["CCTP", workLabel, row.label].filter(Boolean).join(" → ") } })}><FileSearch size={14} aria-hidden="true" /> {[names[doc] || "Document", o.page && `page ${o.page}`, o.where || o.article].filter(Boolean).join(", ")}</button>
     </div>; })}
     {row.why && <small>{row.why}</small>}
     {row.state === "conflict" && <small className="lr-note">Les documents se contredisent : choisissez la bonne valeur.</small>}
@@ -58,13 +58,13 @@ export function ReadingAnswers({ base, stamp, onApplied }) {
     {note && <p role={note.error ? "alert" : "status"} className={note.error ? "lr-note" : "ra-done"} data-ready-note>{note.text}</p>}
     {parts.map((p) => <Fold key={p.workId} id={`ready-${p.workId}`} title={p.label} count={[p.sure.length && many(p.sure.length, "sûre", "sûres"), p.confirm.length && `${p.confirm.length} à confirmer`].filter(Boolean).join(", ") || "à regarder"}>
       <div className="lr-find">
-        {p.sure.length > 0 && <section data-ready="sure"><h5>Écrites dans vos documents</h5><ul>{p.sure.map((r) => <Row key={r.questionId} row={r} workId={p.workId} chosen={chosen} toggle={toggle} names={names} open={setSource} />)}</ul></section>}
-        {p.confirm.length > 0 && <section data-ready="confirm"><h5>À confirmer</h5><ul>{p.confirm.map((r) => <Row key={r.questionId} row={r} workId={p.workId} chosen={chosen} toggle={toggle} names={names} open={setSource} />)}</ul></section>}
+        {p.sure.length > 0 && <section data-ready="sure"><h5>Écrites dans vos documents</h5><ul>{p.sure.map((r) => <Row key={r.questionId} row={r} workId={p.workId} workLabel={p.workId === "project" ? "" : p.label} chosen={chosen} toggle={toggle} names={names} open={setSource} />)}</ul></section>}
+        {p.confirm.length > 0 && <section data-ready="confirm"><h5>À confirmer</h5><ul>{p.confirm.map((r) => <Row key={r.questionId} row={r} workId={p.workId} workLabel={p.workId === "project" ? "" : p.label} chosen={chosen} toggle={toggle} names={names} open={setSource} />)}</ul></section>}
         {p.different.length > 0 && <section data-ready="different"><h5>Vos documents disent autre chose que votre réponse</h5><ul>{p.different.map((r) => <li key={r.questionId}><span>{r.label}</span> <b>{r.current}</b> <small>Document : {r.answer}. Votre réponse est gardée.</small><q>{r.passage}</q>{r.why && <small>{r.why}</small>}</li>)}</ul></section>}
         {p.doubts.length > 0 && <section data-ready="doubts"><h5>Calepin hésite entre plusieurs ouvrages</h5><ul>{p.doubts.map((d) => <li key={d}>{d}</li>)}</ul></section>}
         {p.absent.length > 0 && <details data-ready="absent"><summary>{many(p.absent.length, "question absente de vos documents", "questions absentes de vos documents")}</summary><ul>{p.absent.map((r) => <li key={r.questionId}>{r.label}</li>)}</ul></details>}
       </div></Fold>)}
     {data.citedMissing.length > 0 && <p data-cited-missing>Vos documents renvoient à : {data.citedMissing.join(", ")}. Ajoutez {data.citedMissing.length > 1 ? "ces documents" : "ce document"} pour compléter les réponses.</p>}
-    {source && <SourceViewer cctpId={cctpId} source={source} onClose={() => setSource(null)} />}
+    {source && <SourceViewer cctpId={cctpId} source={source} info={source.info} onClose={() => setSource(null)} />}
   </section>;
 }

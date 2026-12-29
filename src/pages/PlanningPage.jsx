@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { PlanningTaskChoice } from "../components/PlanningTaskChoice";
 import { UseDocuments } from "../components/UseDocuments";
 import { CompletionFilter } from "../components/CompletionFilter";
 import { FeasibilityAttention } from "../components/FeasibilityAttention";
@@ -7,7 +8,7 @@ import { InlinePersonalizationDrawer, InlinePersonalizationTrigger } from "../co
 import { CalendarRange, Download, Plus, RefreshCw, Undo2 } from "lucide-react";
 import { commitPlanning, createPlanningHistoryEntry, deletePlanningDurationReference, deletePlanningHistoryEntry, setPlanningDurationReference, downloadPlanning, generatePlanning, syncPlanning, savePlanningTaskAsTemplate, getPlanningTemplateUpdates, decidePlanningTemplateUpdate, getMicrosoftProjectPreflight, getPlanning, getPlanningHistory, listPlanningEvents, patchPlanningHoldpoint,
   postPlanningActual, postPlanningEvent, qualifyPlanningHistoryEntry, revertPlanningEvent, selectPlanningScenario, setPlanningScheduleConstraint,
-  searchPlanningTaskTemplates, getPlanningTaskProposals, createPlanningTask, getPlanningProjection } from "../api/client";
+  getPlanningLibrary, searchPlanningTaskTemplates, getPlanningTaskProposals, createPlanningTask, getPlanningProjection } from "../api/client";
 import { ThreadButton, useThreadSummary } from "../components/ProjectThreads";
 import "../planning.css";
 
@@ -178,7 +179,7 @@ export function PlanningPage({ project, onNavigate }) {
   const openTaskPanel = async (kind) => {
     setTaskPanel(kind); setTaskItems([]); setTaskDraft({ label: "", duration_working_days: "" }); setError("");
     try {
-      if (kind === "library") setTaskItems((await searchPlanningTaskTemplates({ lot: "Plâtrerie" })).templates || []);
+      if (kind === "library") setTaskItems((await getPlanningLibrary()).activities || []);
       if (kind === "dpgf") setTaskItems((await getPlanningTaskProposals(project.id)).proposals || []);
     } catch (e) { setError(errorText(e)); }
   };
@@ -339,7 +340,7 @@ export function PlanningPage({ project, onNavigate }) {
     {taskPanel && <section className="pln-card" data-planning-task-panel={taskPanel}>
       <div className="pln-head"><div><b>{taskPanel === "library" ? "Bibliothèque d’activités" : "Créer une activité libre"}</b></div><button type="button" className="secondary" onClick={() => setTaskPanel(null)}>Fermer</button></div>
       {taskPanel === "manual" && <div className="pln-inline"><input aria-label="Libellé de l’activité" placeholder="Ex. Réception des supports" value={taskDraft.label} onChange={(e) => setTaskDraft({ ...taskDraft, label: e.target.value })} /><input aria-label="Durée en jours ouvrés" type="number" min="1" placeholder="Durée (facultative)" value={taskDraft.duration_working_days} onChange={(e) => setTaskDraft({ ...taskDraft, duration_working_days: e.target.value })} /><button type="button" className="primary" disabled={!taskDraft.label.trim() || busy} onClick={() => addTask({ label: taskDraft.label.trim(), duration_working_days: taskDraft.duration_working_days ? Number(taskDraft.duration_working_days) : null, source: "MANUAL" })}>Ajouter</button></div>}
-      {taskPanel === "library" && <div className="pln-task-choices">{taskItems.map((item) => <button type="button" className="secondary" key={item.template_id} onClick={() => addTask({ label: item.label, template_id: item.template_id, unit: item.default_unit, duration_working_days: item.default_duration_working_days, source: "TASK_LIBRARY" })}><b>{item.label}</b><small>{item.family} · {item.default_unit || "sans unité"} · Durée à renseigner</small></button>)}</div>}
+      {taskPanel === "library" && <PlanningTaskChoice items={taskItems} busy={busy} onAdd={addTask} />}
       {taskPanel === "dpgf" && <div className="pln-task-choices">{!taskItems.length && <p>Aucune ligne DPGF à proposer.</p>}{taskItems.map((item) => <button type="button" className="secondary" key={item.proposal_id} onClick={() => addTask({ label: item.template?.label || item.designation || "Activité DPGF", template_id: item.template?.template_id, quantity: item.quantity, unit: item.unit, linked_dpgf_line_ids: [item.dpgf_line_id], source: "DPGF_PROPOSAL" })}><b>{item.template?.label || item.designation}</b><small>{item.quantity ?? "—"} {item.unit || ""} · {item.mapping_status === "EXACT" ? "correspondance exacte" : "à rapprocher"} · Durée à renseigner</small></button>)}</div>}
     </section>}
     {error && <div className="err" role="alert" data-planning-error>{error}</div>}
