@@ -1,12 +1,9 @@
-﻿import { useEffect, useState } from "react";
-import { Check, Circle, ClipboardList } from "lucide-react";
+import { useCallback, useEffect, useState } from "react";
+import { ClipboardList, Pencil, TriangleAlert } from "lucide-react";
 import { apiFetch } from "../api/client";
-import { NumberInput } from "./NumberInput";
+import { FIELD, FIELDS, NATURE, OCCUPIED, USAGE, originOf, statusOf, textOf } from "../utils/generalInfo";
+import { GeneralInfoPanel, useDocumentFacts } from "./GeneralInfoPanel";
 import "../general-info.css";
-
-const NATURE = { NEW_BUILD: "Construction neuve", RENOVATION: "Rénovation", EXTENSION: "Extension", RESTRUCTURING: "Restructuration", MIXED: "Opération mixte" };
-const USAGE = { HOUSING_INDIVIDUAL: "Maison individuelle", HOUSING_COLLECTIVE: "Logement collectif", OFFICE: "Bureaux", EDUCATION: "Enseignement", HEALTHCARE: "Santé", CULTURAL: "Culture", SPORTS: "Sport", OTHER: "Autre" };
-const OCCUPIED = { TRUE: "Site occupé", FALSE: "Site non occupé" };
 
 /** PROJECT-01 (première étape) : encart « Informations générales du projet » au-dessus des lots.
  *  La source de vérité est le cadrage de la Faisabilité : aucune copie, aucune ressaisie. Une absence de réponse n'est jamais présentée comme « Non ». */
@@ -22,18 +19,19 @@ function useProjectFacts(projectId) {
   return project;
 }
 
-/** PROJECT-01 §10 : contexte général du projet en tête d'un lot — lecture seule (jamais de copie locale du formulaire) ; « Voir les informations générales » ramène à la fiche projet. */
+/** PROJECT-01 §10 : contexte général du projet en tête d'un lot — lecture seule ; « Modifier » ouvre le panneau commun sans quitter le lot. */
 export function ProjectContextSummary({ projectId, compact = false }) {
-  const project = useProjectFacts(projectId);
+  const project = useProjectFacts(projectId), [editing, setEditing] = useState(false);
   if (!project) return null;
   const drivers = project.cadrage_drivers || {};
   const values = [project.location?.city ? `Commune : ${project.location.city}` : null, NATURE[project.project_nature], USAGE[drivers.building_type], OCCUPIED[project.occupied_site]].filter(Boolean);   // 1030 : commune venue des documents
   if (project.__phasing === "TRUE") values.push("Phasage particulier");
-  if (compact) return <small className="pl-context" data-project-context>{values.length ? <span data-project-context-values>{values.join(" · ")}</span> : <span data-project-context-empty>Informations générales du projet non renseignées</span>} <button type="button" className="link-button" data-project-context-open onClick={() => window.dispatchEvent(new CustomEvent("calepin:open-general-info"))}>Modifier</button></small>;
+  const panel = editing && <GeneralInfoPanel projectId={projectId} onClose={() => setEditing(false)} />;
+  if (compact) return <small className="pl-context" data-project-context>{values.length ? <span data-project-context-values>{values.join(" · ")}</span> : <span data-project-context-empty>Informations générales du projet non renseignées</span>} <button type="button" className="link-button" data-project-context-open onClick={() => setEditing(true)}>Modifier</button>{panel}</small>;
   return <section data-project-context style={{ border: "1px solid var(--line, #dde3df)", borderRadius: 10, padding: "8px 12px", margin: "8px 0", display: "grid", gap: 4 }}>
     <b>Contexte général du projet</b>
     {values.length ? <span data-project-context-values>{values.join(" · ")}</span> : <small data-project-context-empty>Les informations générales du projet ne sont pas encore renseignées. Elles sont communes à tous les lots.</small>}
-    <div><button type="button" className="link-button" data-project-context-open onClick={() => window.dispatchEvent(new CustomEvent("calepin:open-general-info"))}>Modifier les informations générales</button></div>
+    <div><button type="button" className="link-button" data-project-context-open onClick={() => setEditing(true)}>Modifier les informations générales</button></div>{panel}
   </section>;
 }
 
@@ -76,42 +74,50 @@ function ContextMigration({ projectId }) {
   </div>;
 }
 
-export function ProjectGeneralInfo({ projectId, onOpen }) {
-  const [project, setProject] = useState(null), [editing, setEditing] = useState(false);
+const CARD = ["nature", "usage", "occupied", "phasing", "surface", "levels"];
+const SHARED_BY_LOTS = ["nature", "usage", "occupied", "phases", "constraints"];   // reprises dans le questionnaire et la rédaction de chaque lot
+const names = (keys) => keys.map((key) => FIELD[key].label.toLowerCase()).join(", ");
+
+/** PROJ-UX-01 : fiche compacte des données communes du projet, au-dessus des lots. Elle lit le cadrage de faisabilité ; « Modifier » ouvre le panneau latéral. */
+export function ProjectGeneralInfo({ projectId, onOpen, readOnly = false, writtenLots = [], onOpenLot }) {
+  const [data, setData] = useState(null), [editing, setEditing] = useState(null), [saved, setSaved] = useState(null);
+  const { facts, documents } = useDocumentFacts(projectId);
   useEffect(() => {
     let live = true;
-    const load = () => apiFetch(`/cctps/${projectId}/feasibility/canonical`).then((data) => { if (live) setProject(data?.state?.project || {}); }).catch(() => { if (live) setProject({}); });
+    const load = () => apiFetch(`/cctps/${projectId}/feasibility/canonical`).then((found) => { if (live) setData({ state: found?.state || {}, conflicts: (found?.generalConflicts || []).map((one) => ({ ...one, text: one.text.replace("le résumé du programme", "la description de l’opération") })) }); }).catch(() => { if (live) setData({ state: {}, conflicts: [] }); });
     load();
     window.addEventListener("calepin:feasibility-changed", load);
     return () => { live = false; window.removeEventListener("calepin:feasibility-changed", load); };
   }, [projectId]);
-  if (!project) return null;
-  const drivers = project.cadrage_drivers || {};
-  const items = [
-    { key: "nature", label: "Nature de l’opération", value: NATURE[project.project_nature] },
-    { key: "usage", label: "Destination du bâtiment", value: USAGE[drivers.building_type] },
-    { key: "occupied", label: "Occupation pendant les travaux", value: OCCUPIED[project.occupied_site] },
-    { key: "description", label: "Description de l’opération", value: String(project.programme_summary || "").trim() ? "Renseignée" : "" },
-  ];
-  const done = items.filter((item) => item.value).length;
-  const missing = items.length - done;
-  return <section className="project-general-info gi-card" data-project-general-info data-general-info-done={done}>
+  useEffect(() => { const open = (event) => setEditing({ field: event.detail?.field || null }); window.addEventListener("calepin:edit-general-info", open); return () => window.removeEventListener("calepin:edit-general-info", open); }, []);
+  const close = useCallback(() => setEditing(null), []);
+  if (!data) return null;
+  const { state, conflicts } = data, status = statusOf(state, conflicts), done = FIELDS.filter((field) => field.essential && field.read(state) != null).length;
+  const values = Object.fromEntries(FIELDS.map((field) => [field.key, field.read(state)])), blank = done === 0 && !values.description;
+  const origin = (key) => originOf(FIELD[key], values[key], facts, documents);
+  const cell = (key) => {
+    const field = FIELD[key], text = textOf(field, values[key]), from = origin(key);
+    return <div key={key} data-gi-value={key}><dt>{field.label}</dt><dd className={text ? "" : field.essential ? "is-todo" : "is-none"}>{text || (from?.kind === "PENDING" ? "À confirmer" : field.essential ? "À confirmer" : field.none || "Non renseigné")}{["DOCUMENT", "PENDING"].includes(from?.kind) && <small>{from.kind === "PENDING" ? `« ${from.fact.value_label} » lu dans un document` : "Issu d’un document"}</small>}</dd></div>;
+  };
+  const extras = [values.city && `Commune : ${values.city}`, values.phasing === "TRUE" && values.phases.length && `${values.phases.length} phase${values.phases.length > 1 ? "s" : ""}`, values.constraints.length && `${values.constraints.length} contrainte${values.constraints.length > 1 ? "s" : ""}`].filter(Boolean);
+  const touched = saved ? saved.filter((key) => SHARED_BY_LOTS.includes(key)) : [];
+  return <section className="project-general-info gi-card" data-project-general-info data-general-info-done={done} data-general-info-status={status.code}>
     <header className="gi-head">
       <span className="gi-icon" aria-hidden="true"><ClipboardList size={20} /></span>
-      <div>
-        <h3>Informations générales du projet</h3>
-        <p>Ces informations sont communes à tous les lots et ne seront demandées qu’une seule fois.</p>
-      </div>
+      <div><h3>Informations générales du projet</h3><p>Communes à tous les lots</p></div>
+      <span className={`gi-badge is-${status.code.toLowerCase()}`} data-general-info-count>{status.text}</span>
     </header>
-    <div className="gi-progress">
-      <span className={`gi-badge ${missing === 0 ? "is-complete" : ""}`} data-general-info-count>{missing === 0 ? <Check size={13} /> : <Circle size={11} />}{done} / {items.length} renseignée{done > 1 ? "s" : ""}</span>
-      <span className="gi-bar" aria-hidden="true"><i style={{ width: `${(done / items.length) * 100}%` }} /></span>
-      {missing > 0 && <span>{missing} information{missing > 1 ? "s" : ""} à compléter</span>}
-    </div>
     <ContextMigration projectId={projectId} />
-    {!editing && done === 0 && <span data-general-info-empty hidden />}
-    {!editing && done > 0 && <p className="gi-summary" data-general-info-summary>{items.filter((item) => item.value).map((item) => item.key === "description" ? "Description renseignée" : item.value).join(" · ")}</p>}
-    {editing ? <GeneralInfoEditor projectId={projectId} onClose={() => setEditing(false)} /> : <div className="gi-actions" style={{ borderTop: 0, paddingTop: 0, marginTop: 0 }}><button type="button" className="gi-btn secondary" data-general-info-edit onClick={() => setEditing(true)}>{done === 0 ? "Renseigner les généralités" : "Modifier"}</button><button type="button" className="gi-btn link" data-general-info-open onClick={onOpen}>Ouvrir dans la Faisabilité</button></div>}
+    {blank ? <p className="gi-empty" data-general-info-empty>Renseignez-les une seule fois : tous les lots les reprennent. Vous pouvez aussi rédiger sans attendre.</p>
+      : <><dl className="gi-values" data-general-info-summary>{CARD.map(cell)}</dl>
+        {values.description && <div className="gi-text" data-gi-value="description"><b>Description de l’opération</b><p>{values.description}</p></div>}
+        {extras.length > 0 && <p className="gi-extras" data-general-info-extras>{extras.join(" · ")}</p>}</>}
+    {conflicts.length > 0 && <div className="gi-warn" data-general-info-conflict role="status"><TriangleAlert size={18} aria-hidden="true" /><p><b>Incohérence possible.</b> {conflicts[0].text} Rien n’a été changé.</p>{!readOnly && <button type="button" data-general-info-conflict-check onClick={() => setEditing({ field: "nature" })}>Vérifier</button>}</div>}
+    {saved && <div className="gi-saved" data-general-info-saved role="status"><p><b>Modification enregistrée.</b> {touched.length ? `Les lots et la faisabilité utilisent maintenant la nouvelle valeur (${names(touched)}).` : "La faisabilité utilise maintenant la nouvelle valeur."} {touched.length > 0 && writtenLots.length > 0 ? "Les textes déjà rédigés n’ont pas été modifiés. À relire :" : ""}</p>
+      {touched.length > 0 && writtenLots.length > 0 && <ul>{writtenLots.map((lot) => <li key={lot.id}><button type="button" data-general-info-lot={lot.id} onClick={() => onOpenLot?.(lot.id)}>{lot.title}</button></li>)}</ul>}
+      <button type="button" className="gi-saved-close" data-general-info-saved-close onClick={() => setSaved(null)}>Compris</button></div>}
+    <div className="gi-actions">{(!readOnly || !blank) && <button type="button" className="gi-btn secondary" data-general-info-edit onClick={() => setEditing({ field: null })}>{readOnly ? "Consulter" : <><Pencil size={16} aria-hidden="true" /> {blank ? "Renseigner" : "Modifier"}</>}</button>}<button type="button" className="gi-btn link" data-general-info-open onClick={() => onOpen?.((status.missing[0] || FIELD.nature).fieldKey)}>Ouvrir dans le cadrage de faisabilité</button></div>
+    {editing && <GeneralInfoPanel key={editing.field || "all"} projectId={projectId} focus={editing.field} readOnly={readOnly} conflicts={conflicts} onClose={close} onSaved={setSaved} />}
   </section>;
 }
 
@@ -145,45 +151,4 @@ export function useInheritedProjectAnswers(projectId) {
     return () => { live = false; window.removeEventListener("calepin:feasibility-changed", load); };
   }, [projectId]);
   return answers;
-}
-
-const TRI = { TRUE: "Oui", FALSE: "Non", UNKNOWN: "À confirmer" };
-
-/** PROJECT-01 : édition directe des généralités dans l'encart. Une seule donnée métier (celle du cadrage de Faisabilité) : on relit l'état canonique, on modifie le champ, on enregistre ; UNKNOWN reste « À confirmer », jamais « Non ». */
-function GeneralInfoEditor({ projectId, onClose }) {
-  const [state, setState] = useState(null), [error, setError] = useState(""), [busy, setBusy] = useState(false);
-  useEffect(() => {
-    let alive = true;
-    const url = `/cctps/${projectId}/feasibility/canonical`;
-    // Projet sans étude de faisabilité (404) : on crée l'étude vide, puis on relit — l'utilisateur n'a rien à faire (ticket 988).
-    apiFetch(url).catch(async () => { await apiFetch(`/cctps/${projectId}/feasibility`, { method: "POST" }); return apiFetch(url); })
-      .then((data) => { if (alive) setState(data?.state || null); })
-      .catch(() => { if (alive) setError("Impossible de charger les informations générales."); });
-    return () => { alive = false; };
-  }, [projectId]);
-  if (!state) return error ? <p className="gi-error" role="alert">{error}</p> : <p className="gi-summary">Chargement…</p>;
-  const project = state.project || {}, drivers = project.cadrage_drivers || {}, scenario = (state.scenarios || [])[0];
-  const edit = (mutate) => setState((current) => { const next = structuredClone(current); mutate(next); return next; });
-  const save = async () => {
-    setBusy(true); setError("");
-    try { await apiFetch(`/cctps/${projectId}/feasibility/canonical`, { method: "PUT", body: JSON.stringify({ state }) }); window.dispatchEvent(new CustomEvent("calepin:feasibility-changed")); onClose(); }
-    catch (e) { setError(String(e?.message || "Enregistrement impossible.")); } finally { setBusy(false); }
-  };
-  const constraints = ((state.site_and_regulatory || {}).operational_constraints || []).join("\n");
-  const cls = (v) => (!v || v === "UNKNOWN" ? "is-unknown" : "");
-  return <form data-general-info-editor onSubmit={(event) => { event.preventDefault(); save(); }} style={{ display: "grid", gap: 18 }}>
-    <div className="gi-grid">
-    <label className="gi-field"><span>Nature de l’opération</span><select className={cls(project.project_nature)} data-gi-field="nature" value={project.project_nature || "UNKNOWN"} onChange={(e) => edit((s2) => { s2.project.project_nature = e.target.value; })}>{Object.entries({ ...NATURE, UNKNOWN: "À confirmer" }).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></label>
-    <label className="gi-field"><span>Destination du bâtiment</span><select className={cls(drivers.building_type)} data-gi-field="usage" value={drivers.building_type || "UNKNOWN"} onChange={(e) => edit((s2) => { s2.project.cadrage_drivers = { ...(s2.project.cadrage_drivers || {}), building_type: e.target.value }; })}>{Object.entries({ ...USAGE, UNKNOWN: "À confirmer" }).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></label>
-    <label className="gi-field"><span>Site occupé pendant les travaux</span><select className={cls(project.occupied_site)} data-gi-field="occupied" value={project.occupied_site || "UNKNOWN"} onChange={(e) => edit((s2) => { s2.project.occupied_site = e.target.value; })}>{Object.entries(TRI).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></label>
-    {scenario && <label className="gi-field"><span>Phasage particulier requis</span><select className={cls(scenario.phasing?.required)} data-gi-field="phasing" value={scenario.phasing?.required || "UNKNOWN"} onChange={(e) => edit((s2) => { s2.scenarios[0].phasing = { ...(s2.scenarios[0].phasing || {}), required: e.target.value }; })}>{Object.entries(TRI).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></label>}
-    <label className="gi-field"><span>Surface du projet</span><NumberInput data-gi-field="surface" suffix="m²" placeholder="Ex. 800" value={drivers.areas?.affected_floor_area_m2 ?? null} error={drivers.areas?.affected_floor_area_m2 === 0 ? "La surface doit être supérieure à 0." : ""} onChange={(n) => edit((s2) => { const d = s2.project.cadrage_drivers || {}; s2.project.cadrage_drivers = { ...d, areas: { ...(d.areas || {}), affected_floor_area_m2: n } }; })} /></label>
-    <label className="gi-field"><span>Nombre de niveaux</span><NumberInput data-gi-field="levels" integer placeholder="Ex. 3" value={drivers.levels ?? null} onChange={(n) => edit((s2) => { s2.project.cadrage_drivers = { ...(s2.project.cadrage_drivers || {}), levels: n }; })} /></label>
-    {scenario && <label className="gi-field full"><span>Phases principales du projet<small>Une phase par ligne — communes à tous les lots</small></span><textarea data-gi-field="phases" rows={3} value={(scenario.phasing?.phases || []).join("\n")} onChange={(e) => edit((s2) => { s2.scenarios[0].phasing = { ...(s2.scenarios[0].phasing || {}), phases: e.target.value.split("\n").map((l) => l.trim()).filter(Boolean) }; })} /></label>}
-    <label className="gi-field full"><span>Description de l’opération</span><textarea data-gi-field="description" rows={4} value={project.programme_summary || ""} onChange={(e) => edit((s2) => { s2.project.programme_summary = e.target.value || null; })} /></label>
-    <label className="gi-field full"><span>Contraintes et conditions d’intervention<small>Une contrainte par ligne</small></span><textarea data-gi-field="constraints" rows={4} value={constraints} onChange={(e) => edit((s2) => { s2.site_and_regulatory = { ...(s2.site_and_regulatory || {}), operational_constraints: e.target.value.split("\n").map((l) => l.trim()).filter(Boolean) }; })} /></label>
-    </div>
-    {error && <p className="gi-error" role="alert">{error}</p>}
-    <div className="gi-actions"><button type="submit" className="gi-btn primary" disabled={busy} data-gi-save>{busy ? "Enregistrement…" : "Enregistrer"}</button><button type="button" className="gi-btn secondary" data-gi-cancel onClick={onClose}>Annuler</button></div>
-  </form>;
 }

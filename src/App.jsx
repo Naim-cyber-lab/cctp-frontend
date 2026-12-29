@@ -29,6 +29,7 @@ import { useCctpPresence } from "./hooks/useCctpPresence";
 import { CctpAccessPanel } from "./components/CctpAccessPanel";
 import { ProjectNav } from "./components/ProjectNav";
 import { ExactNavigation } from "./components/ExactNavigation";
+import { openTarget } from "./utils/openDeliverable";
 import "./components/question-differences.css";
 import { PackEngineNote, PackShellPanel } from "./components/PackShell";
 import { activeTab, productPack } from "./productPacks";
@@ -177,7 +178,7 @@ function AuthenticatedApp({ user, onLogout }) {
   }, [tasksOpen, discussionOpen]);
   const navigateProjectRef = useRef(null), [keptDocs, setKeptDocs] = useState(null);
   useEffect(() => { navigateProjectRef.current = navigateProject; });
-  useEffect(() => { const open = () => navigateProjectRef.current?.("feasibility"); window.addEventListener("calepin:open-general-info", open); return () => window.removeEventListener("calepin:open-general-info", open); }, []);
+  useEffect(() => { const open = (event) => openTarget(event.detail?.module ? event.detail : { module: "general", field: event.detail?.field }); window.addEventListener("calepin:open-general-info", open); return () => window.removeEventListener("calepin:open-general-info", open); }, []);
   // 1035 §10 : « Voir l'information dans Documents » depuis une réponse de questionnaire (traçabilité réponse → fait)
   useEffect(() => {
     const open = (e) => {
@@ -787,7 +788,7 @@ function AuthenticatedApp({ user, onLogout }) {
           getProgress={getProgress}
           onEdit={(id) => editChapter(id)}
           onOpenDocuments={(conflict) => (conflict === true ? openDocumentConflict() : navigateProject("documents"))}
-          onOpenGeneralInfo={() => navigateProject("feasibility")}
+          onOpenGeneralInfo={(fieldKey) => openTarget({ module: "field", fieldKey: fieldKey || "project_nature" })}
           onOpenDocuments={(conflict) => (conflict === true ? openDocumentConflict() : navigateProject("documents"))}
           onImportCctp={importAndOpen}
           onArchive={(id, archived) => { archiveProject(id, archived).then(() => changeWorkspaceTab("projects")); }}

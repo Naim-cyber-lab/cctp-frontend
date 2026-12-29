@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { apiFetch } from "../api/client";
+import { openTarget } from "../utils/openDeliverable";
 
 /** FEAS-IMPACT-MODULES-001 / FEAS-MODULES-USE-001 : points et informations de la faisabilité que l'agence a choisi d'adresser à ce module (CCTP, DPGF ou Planning).
  *  La carte ne modifie jamais la faisabilité. Dans le Planning et la DPGF, un bouton explicite reprend un point (activité du planning, ligne libre de la DPGF) : rien n'est créé sans clic. */
@@ -28,6 +29,7 @@ export function FeasibilityAttention({ projectId, active, onOpenFeasibility, onA
     <summary><b>Points de la faisabilité à prendre en compte</b> <small className="muted">· {items.length} élément{items.length > 1 ? "s" : ""}{open ? ` dont ${open} à traiter` : ""}</small></summary>
     <ul style={{ margin: "6px 0 0", paddingLeft: 18, display: "grid", gap: 6 }}>{items.map((item) => <li key={item.id} data-feasibility-attention-item={item.id}>
       <b>{item.label}</b> <small className="muted">· {item.info ? "Information retenue" : STATUS_TEXT[item.status] || item.status}</small>
+      {!item.info && onOpenFeasibility !== false && <button type="button" className="link-button" data-feasibility-attention-goto={item.id} onClick={() => openTarget({ module: "issues", id: item.id })} style={{ marginLeft: 6 }}>Voir le point</button>}
       {item.summary && <div style={{ fontSize: 13 }}>{item.summary}</div>}
       {onAdd && (addInfo || !item.info) && (item.done || added[item.id]
         ? <small data-feasibility-attention-done className="muted" style={{ display: "block" }}>✓ Déjà repris dans ce module</small>

@@ -71,7 +71,7 @@ export function ProjectAnswerReview({ projectId, fields: native, editable, settl
   };
   const answer = async (field, value) => { setError(""); setNote(""); try { await field.save(value); if (alive.current) { setEditing(""); setNote(`${field.label} : réponse enregistrée.`); } return true; } catch (reason) { if (alive.current) setError(errorText(reason)); return false; } };
   const goTo = (field) => {
-    if (!field.selector) { window.dispatchEvent(new CustomEvent("calepin:open-general-info")); return; }
+    if (!field.selector) { window.dispatchEvent(new CustomEvent("calepin:open-general-info", { detail: { field: "city" } })); return; }
     const node = document.querySelector(field.selector); if (!node) return;
     revealField(node);
     setTimeout(() => {

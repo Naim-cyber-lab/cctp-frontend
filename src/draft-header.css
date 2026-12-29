@@ -6,3 +6,6 @@
 .draft-head-actions{flex:0 1 auto!important;flex-wrap:wrap!important;justify-content:flex-end;min-width:0;max-width:100%}
 .draft-content{min-width:0;box-sizing:border-box}
 .document-card{min-width:0}
+
+/* téléphone : l’en-tête est en colonne, la base de 640 px y devenait une hauteur vide au-dessus de la fiche du projet */
+@media(max-width:760px){.draft-heading>div:first-child{flex-basis:auto}}

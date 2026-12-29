@@ -19,6 +19,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { isQuestionVisible, widgetFits, widgetScope } from '../utils/questionnaireLogic';
 import { ProjectContextSummary, useInheritedProjectAnswers, PROJECT_GLOBAL_QUESTION_IDS } from './ProjectGeneralInfo';
+import { openTarget } from '../utils/openDeliverable';
 
 const parseOptions=value=>(value||'').split(';').map(item=>item.trim()).filter(Boolean);
 // Ces codes doivent rester alignés avec ceux attendus par les moteurs de rendu CCTP et
@@ -456,7 +457,7 @@ export function PlatrerieQuestionnaire({focus,manifest,state,candidates,onOpenPr
      <div><b>{i.question.label}</b><div>{asText(i.value)||'À compléter'}</div><small>{[groupBy==='step'?(i.work?workName(i.work):'Projet'):i.group,i.origin!=='À compléter'&&(i.origin==='Manuelles'?'Manuelle':i.origin),i.p?.validation==='CONFIRMED_BY_USER'&&'Validée'].filter(Boolean).join(' · ')}</small>
      {i.p?.documentId&&onOpenProof?<button type="button" className="link-button" onClick={()=>onOpenProof(i.p)}>Voir la source</button>:i.p?.sourceUrl&&<a href={i.p.sourceUrl} target="_blank" rel="noreferrer">Voir la source</a>}
      </div>{i.inherited
-      ? <button type="button" title="Voir dans les informations générales" aria-label="Voir dans les informations générales" onClick={() => window.dispatchEvent(new CustomEvent("calepin:open-general-info"))}><ArrowRight size={17}/></button>
+      ? <button type="button" title="Voir dans les informations générales" aria-label="Voir dans les informations générales" onClick={() => openTarget({ module: "question", questionId: i.id })}><ArrowRight size={17}/></button>
       : <button type="button" title="Voir la question" aria-label="Voir la question" onClick={() => goToFinalItem(i)}><ArrowRight size={17}/></button>}
     </div>)}</details>)}
    </details>

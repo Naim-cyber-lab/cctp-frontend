@@ -11,6 +11,7 @@ import { commitPlanning, createPlanningHistoryEntry, deletePlanningDurationRefer
   getPlanningLibrary, searchPlanningTaskTemplates, getPlanningTaskProposals, createPlanningTask, getPlanningProjection } from "../api/client";
 import { ThreadButton, useThreadSummary } from "../components/ProjectThreads";
 import "../planning.css";
+import { openTarget } from "../utils/openDeliverable";
 
 const COLS_KEY = "calepin.planning.columns", VIS_KEY = "calepin.planning.visibleColumns";
 const readStored = (key) => { try { return window.localStorage.getItem(key); } catch { return null; } };
@@ -444,7 +445,7 @@ export function PlanningPage({ project, onNavigate }) {
           onAddLink={(predecessor, successor) => sendEvent({ event_type: "DEPENDENCY_ADD", payload: { predecessor, successor } }, "Relation ajoutée pour ce projet.")}
           onActual={(body) => run(() => postPlanningActual(project.id, { task_id: selectedTask.task_id, ...body }), { success: "Réalisé enregistré — séparé du prévu." })}
           onMoveTask={(where) => moveTask(selectedTask.task_id, where)} onSaveTemplate={() => openTemplateDraft(selectedTask)}
-          onOpenSource={() => onNavigate?.(selectedTask.source_type === "DPGF" ? "estimate" : "documents")} onPersonalize={() => setInlineTask(selectedTask.task_id)}
+          onOpenSource={() => (selectedTask.source_dpgf_line_id ? openTarget({ module: "dpgf", lotId: selectedTask.lot_id || "06", key: selectedTask.source_dpgf_line_id }) : selectedTask.source_cctp_work_id ? openTarget({ module: "work", lotId: selectedTask.lot_id || "06", workId: selectedTask.source_cctp_work_id }) : onNavigate?.(selectedTask.source_type === "DPGF" ? "estimate" : "documents"))} onPersonalize={() => setInlineTask(selectedTask.task_id)}
           onAcceptBaseline={() => sendEvent({ event_type: "ACCEPT_BASELINE", target_id: selectedTask.task_id, payload: {} }, "Durée de l’historique retenue.")}
           onMode={(mode, reason) => sendEvent({ event_type: "DURATION_MODE_CHANGE", target_id: selectedTask.task_id, payload: { mode, reason } }, mode === "DEADLINE_CONSTRAINED" ? "Durée marquée comme contrainte par une échéance." : "Mode de durée mis à jour.")} />
           : null}

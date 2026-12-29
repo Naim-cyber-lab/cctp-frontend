@@ -11,14 +11,14 @@ const WHERE = {
   issues: { section: "feasibility", view: "points", find: (t) => [t.id && `[data-point-id="${q(t.id)}"]`, t.ruleId && `[data-point-rule="${q(t.ruleId)}"]`] },
   estimate: { section: "feasibility", view: "estimation", find: (t) => [t.id && `[data-canon-component="${q(t.id)}"]`, t.catalogId && `[data-feas-component="${q(t.catalogId)}"]`] },
   notice: { section: "feasibility", view: "notice", find: (t) => [`[data-canon-notice-section="${q(t.id)}"]`] },
-  dpgf: { section: "estimate", find: (t) => [`[data-devis-line="${q(t.key)}"]`, String(t.key).endsWith("::") && `[data-devis-line^="${q(t.key)}"]`] },
+  dpgf: { section: "estimate", find: (t) => [`[data-devis-line="${q(t.key)}"]`, `[data-devis-line-id="${q(t.key)}"]`, String(t.key).endsWith("::") && `[data-devis-line^="${q(t.key)}"]`] },
   general: { section: "cctp", find: () => ["[data-project-general-info]"] },
   planning: { section: "planning", find: (t) => [`[data-planning-row="${q(t.key)}"]`, `[data-planning-row^="${q(t.key)}::"]`, `[data-planning-row^="${q(t.key)}@"]`] },
   control: { section: "planning", find: (t) => [t.holdpointId && HP(t.holdpointId), t.taskId && `[data-planning-row="${q(t.taskId)}"]`] },
 };
 const MISSING = { general: "Les informations générales de ce projet ne sont pas affichées.", field: "Ce champ n’est pas affiché dans le cadrage de ce projet (section masquée ou question non posée).", issues: "Ce point à traiter n’existe plus dans le projet.", estimate: "Ce poste n’est pas dans l’estimation du projet.", notice: "Ce passage n’est pas dans la notice du projet.",
   dpgf: "Ce poste n’est pas dans la DPGF affichée : il a pu être masqué ou retiré.", planning: "Cette activité n’est pas dans le planning affiché : mettez le planning à jour pour l’y retrouver.", control: "Ce prérequis n’est pas dans le planning affiché : mettez le planning à jour pour l’y retrouver.",
-  question: "Cette question n’est pas affichée : elle n’est pas posée pour cet ouvrage avec les réponses actuelles.", cctp: "Ce lot ne s’est pas ouvert." };
+  work: "Cet ouvrage n’est plus dans le lot.", question: "Cette question n’est pas affichée : elle n’est pas posée pour cet ouvrage avec les réponses actuelles.", cctp: "Ce lot ne s’est pas ouvert." };
 const KEY = "calepin.docReturn";
 const stored = () => { try { return JSON.parse(sessionStorage.getItem(KEY) || "null"); } catch { return null; } };
 
@@ -27,6 +27,12 @@ function highlight(el) {
   const box = el.matches("[data-feas-field-key-anchor]") ? el.closest("label, .canon-field, [data-canon-field]") || el.parentElement : el;
   revealField(box); setTimeout(() => box.scrollIntoView({ block: "center", behavior: "instant" }), 60);   // le temps d'ouvrir la catégorie
   box.setAttribute("data-goto-hit", ""); setTimeout(() => box.removeAttribute("data-goto-hit"), 4500);
+}
+
+/** PROJ-NAV-01 : le champ visé reçoit le curseur, prêt à être modifié (sans déplacer la page). */
+function focusField(anchor) {
+  const box = anchor.closest("label, .canon-field, [data-canon-field]") || anchor.parentElement;
+  setTimeout(() => box?.querySelector("select:not(:disabled), textarea:not(:disabled), input:not(:disabled)")?.focus({ preventScroll: true }), 760);
 }
 
 export function ExactNavigation({ projectId, view, navigate, openLot, onKeep }) {
@@ -43,6 +49,7 @@ export function ExactNavigation({ projectId, view, navigate, openLot, onKeep }) 
       }
       let found;
       if (t.module === "question") { now.openLot(t.lotId, { workId: t.workId, questionId: t.questionId, at: Date.now() }); found = await until(() => document.querySelector(`[data-to-confirm-row="${q(t.questionId)}"]`) || document.querySelector(`[data-question-id="${q(t.questionId)}"]`)); if (found?.dataset?.toConfirmRow) highlight(found); }
+      else if (t.module === "work") { now.openLot(t.lotId, { workId: t.workId, sheet: "facts", at: Date.now() }); found = await until(() => document.querySelector(".pl-questionnaire, .editable-chapter-preview")); }
       else if (t.module === "cctp") {
         now.openLot(t.lotId, null); let empty = 0;
         found = await until(() => document.querySelector(".pl-questionnaire, .editable-chapter-preview") || (document.querySelector(".chapter-start") && ++empty > 8 ? "none" : null));
@@ -61,7 +68,7 @@ export function ExactNavigation({ projectId, view, navigate, openLot, onKeep }) 
         });
         if (found === "noplan") return setMissing("Le planning de ce projet n’est pas encore généré : cet élément y apparaîtra après sa génération.");
         if (found === "none") return setMissing("L’étude de faisabilité de ce projet n’est pas encore créée : cet élément y apparaîtra après sa création ou après la validation de l’information.");
-        if (found && found !== "stop") { highlight(found); setTimeout(() => found.isConnected && highlight(found), 700); }   // la page peut encore se compléter au-dessus
+        if (found && found !== "stop") { highlight(found); setTimeout(() => found.isConnected && highlight(found), 700); if (t.module === "general" && t.field) window.dispatchEvent(new CustomEvent("calepin:edit-general-info", { detail: { field: t.field } })); if (t.module === "field") focusField(found); }   // la page peut encore se compléter au-dessus
       }
       if (!found) setMissing(MISSING[t.module]);
     };
