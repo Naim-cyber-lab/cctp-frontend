@@ -46,7 +46,7 @@ export function AgencyHistory({ onOpenWorks, onOpenPrices, onOpenSection }) {
   const results = [
     ["cctp", "CCTP", toCheck, plural(toCheck, "ouvrage"), models > 0 ? `${plural(models, "ouvrage validé", "ouvrages validés")} dans Mes ouvrages` : "Mes ouvrages", () => onOpenWorks({ tab: toCheck ? "check" : "all" })],
     ["dpgf", "DPGF", pricesToCheck, `${pricesToCheck} prix`, prices > 0 ? `${prices} prix ${prices > 1 ? "enregistrés" : "enregistré"} dans Prix et références` : "Prix et références", () => onOpenSection("prices", pricesToCheck ? true : undefined)],
-    ["faisabilite", "Faisabilité", feas, plural(feas, "élément"), feas ? [["feasprices", "Estimation"], ["feaspoints", "Points de vigilance"], ["feasnotice", "Notice"], ["feasframing", "Cadrage"], ["feasrules", "Règles métier"]].filter(([key]) => feasibility[key]).map(([key, label]) => `${label} (${feasibility[key]})`).join(", ") : "Estimation, points de vigilance, textes et méthodes", () => onOpenSection(firstFeas, feas ? true : undefined)],
+    ["faisabilite", "Faisabilité", feas, plural(feas, "élément"), feas ? [["feasprices", "Ratios d’estimation"], ["feaspoints", "Points de vigilance"], ["feasnotice", "Notice"], ["feasframing", "Cadrage"], ["feasrules", "Règles métier"]].filter(([key]) => feasibility[key]).map(([key, label]) => `${label} (${feasibility[key]})`).join(", ") : "Estimation, points de vigilance, textes et méthodes", () => onOpenSection(firstFeas, feas ? true : undefined)],
     ["planning", "Planning", durationsToCheck, plural(durationsToCheck, "durée"), "Activités et durées", () => onOpenSection("tasks", durationsToCheck ? true : undefined)],
   ];
   return <section className={`lib ${dragging ? "is-dragging" : ""}`} data-agency-history {...drop}>

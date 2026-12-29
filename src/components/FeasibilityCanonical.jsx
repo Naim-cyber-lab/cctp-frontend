@@ -6,10 +6,10 @@ import { CategorySection, CategoryTools, revealField } from "./CategorySection";
 import { COMPLEMENT_SECTION, STATUS, cadrageStatus } from "../utils/cadrageStatus";
 import "../cadrage-sections.css";
 import { apiFetch } from "../api/client";
+import { FeasibilityEstimation } from "./FeasibilityEstimation";
 import { NoticeScreen } from "./NoticeWorkspace";
 import { PointsToTreat } from "./FeasibilityPoints";
 import { ProjectAnswerReview } from "./ProjectAnswerReview";
-import { InlinePersonalizationTrigger } from "./InlinePersonalization";
 import { FeasSectionHost, MovedFieldsSlot, SectionPencil, canDropField, dragFieldKey, moveFieldToSection, placeFields, slotOf, NATIVE_SECTION, useMovedSlots, useSectionLayouts } from "./FeasibilitySectionDrawer";
 import { AdoptionNotice, CustomQuestions } from "./FeasibilityCustomQuestions";
 import { SectionMenu, SectionNote, SectionsToolbar, getSectionScope, useSectionConfig } from "./FeasibilitySections";
@@ -131,7 +131,7 @@ export function FeasibilityCanonical({ id, editable, view, goTab, legacy, extraE
     {error && <div className="err" role="alert" data-canon-error>{error}</div>}
     <Issues issues={issues} step={view} goTab={goTab} labels={labels} />
     {view === "cadrage" && <><FeasFieldHost /><FeasSectionHost /><RequiredBanner state={state} id={id} /><AdoptionNotice projectId={id} editable={editable} /><CadrageSections projectId={id} editable={editable} fragments={fragments} state={state} facts={legacy?.facts} saving={saving} investigations={data.summary?.investigations_to_obtain || 0} goTab={goTab} standard={{ project: [cadrageSummary.project, <CanonProject {...common} />], existing: [cadrageSummary.existing, <CanonDrivers {...common} />], sites: [cadrageSummary.sites, <CanonSites {...common} />], regulatory: [cadrageSummary.regulatory, <CanonRegulatory {...common} />], framework: [cadrageSummary.framework, <CanonFramework {...common} />], schedule: [cadrageSummary.schedule, <CanonSchedule {...common} />] }} />{legacy?.renderExtras?.({ nature: state.project.project_nature, occupied: state.project.occupied_site, asbestos: state.project.cadrage_drivers?.asbestos_status, complements: state.project.cadrage_drivers?.complements || {} })}</>}
-    {view === "estimation" && <CanonEstimation {...common} extra={<details className="canon-card" data-canon-scenarios-details><summary>Scénarios et options</summary><CanonScenarios {...common} /></details>} />}
+    {view === "estimation" && <FeasibilityEstimation {...common} extra={<details className="fe-more" data-canon-scenarios-more><summary>Détailler les scénarios pour la notice</summary><CanonScenarios {...common} /></details>} />}
     {view === "points" && legacy && <PointsToTreat legacy={legacy} questions={data.pointQuestions} meta={data.pointMeta} state={state} update={update} settle={settle} refresh={refresh} />}
     {view === "notice" && <NoticeScreen {...common} legacy={legacy} goTab={goTab} />}
   </div>;
@@ -362,235 +362,7 @@ Object.assign(TRIGGER_NAMES, { "project.project_nature": "la nature du projet", 
 /** Déclencheur lisible : jamais une clé technique (`interventions.ROOF`) à l'écran. */
 const triggerText = (ref) => TRIGGER_NAMES[ref] || (String(ref).startsWith("project.cadrage_drivers.areas.") ? "les surfaces renseignées" : "le cadrage");
 const whyText = (refs) => { const names = [...new Set((refs || []).map(triggerText))]; return names.length ? `Ajouté depuis le cadrage : vous avez indiqué ${names.join(", ")}.` : "Ajouté depuis le cadrage."; };
-const APPLICABILITY_LABEL = { AUTO_INCLUDED: "Inclus automatiquement", SUGGESTED: "Suggéré", USER_ADDED: "Ajouté par le MOE", USER_EXCLUDED: "Exclu par le MOE", TO_RECONSIDER: "À reconsidérer" };
-const PROVENANCE_CLASS = { NONE: "none", USER: "user", CLIENT_HISTORY: "history", AGENCY_CURATED: "agency", STANDARD_REGIONAL: "standard", REFERENCE_EXTERNAL: "external" };
 const eur = (v) => (v === null || v === undefined ? null : `${Math.round(v).toLocaleString("fr-FR")} €`);
-const range = (c) => (c.amount_eur !== null && c.amount_eur !== undefined ? eur(c.amount_eur) : c.min_eur !== null && c.max_eur !== null && c.min_eur !== undefined ? `${eur(c.min_eur)} – ${eur(c.max_eur)}` : "à chiffrer");
-const unitEur = (v) => (v === null || v === undefined ? null : Number.isInteger(v) ? eur(v) : `${v.toLocaleString("fr-FR", { maximumFractionDigits: 2 })} €`);
-const UNIT_LABEL = { "m²_affecté": "m²", "m²_emprise": "m² d’emprise", "m²_façade": "m² de façade", "m²_SDP": "m² SDP", "m²_baie": "m² de baies", "m²_toiture": "m² de toiture", "m²_ext": "m² extérieur", "m²_habitable": "m² habitables" };
-/** Les unités internes ne sont jamais montrées au MOE (« m²_affecté » → « m² »). */
-const unitLabel = (unit) => UNIT_LABEL[unit] || String(unit || "u").replace(/_.+$/, "");
-const unitRange = (p) => (p.unit_price_eur === null || p.unit_price_eur === undefined ? "—" : p.min_unit_price_eur !== null && p.max_unit_price_eur !== null && p.min_unit_price_eur !== undefined ? `${eur(p.min_unit_price_eur)} – ${eur(p.max_unit_price_eur)} (central ${eur(p.unit_price_eur)})` : eur(p.unit_price_eur));
-
-/** Estimation V2.4 : UNE seule liste de postes (automatiques et manuels ensemble). Un poste généré du cadrage n'a pas de section à part : sa provenance est une phrase (« Pourquoi ce poste ? »).
- *  Un poste existe même sans prix ; le prix standard Normandie n'est appliqué que sur demande, dans son périmètre, et reste « indicatif ». */
-const emptyPricing = () => ({ source_type: "NONE", unit_price_eur: null, min_unit_price_eur: null, max_unit_price_eur: null, standard_price_id: null, region: null, department: null, economic_base_month: null, confidence: "NONE", provenance_label: "À chiffrer", source_refs: [], disclaimer: null });
-function recompute(c) {
-  const q = c.quantity, pu = c.pricing?.unit_price_eur;
-  if (q !== null && q !== undefined && pu !== null && pu !== undefined) {
-    c.amount_eur = Math.round(q * pu * 100) / 100;
-    if (c.pricing.source_type === "USER") { c.min_eur = null; c.max_eur = null; } else { c.min_eur = c.pricing.min_unit_price_eur != null ? Math.round(q * c.pricing.min_unit_price_eur * 100) / 100 : null; c.max_eur = c.pricing.max_unit_price_eur != null ? Math.round(q * c.pricing.max_unit_price_eur * 100) / 100 : null; }
-    c.origin = "DERIVED"; c.formula = `montant = quantité (${q}) × prix unitaire (${pu})`;
-  }
-}
-
-/** FEAS-01 : prix proposé par la bibliothèque (référence conservée sur le poste : une mise à jour future de la bibliothèque ne modifie jamais l'estimation existante). Le prix reste modifiable : il devient alors « prix projet ». */
-const libPricing = (lib) => ({ ...emptyPricing(), source_type: "STANDARD_REGIONAL", unit_price_eur: lib.unit_price_eur, standard_price_id: lib.price_reference_id, region: "Normandie", economic_base_month: "2026-01", confidence: "MEDIUM", provenance_label: "Prix standard Normandie — référence 2026", disclaimer: "Prix budgétaire destiné aux études de faisabilité. À confirmer lors de la consultation des entreprises." });
-function ServiceLibraryModal({ id, onPick, onFree, onClose }) {
-  const [q, setQ] = useState(""), [family, setFamily] = useState(""), [data, setData] = useState({ families: [], items: [] });
-  useEffect(() => {
-    let live = true;
-    const t = setTimeout(() => apiFetch(`/cctps/${id}/feasibility/canonical/service-library?q=${encodeURIComponent(q)}${family ? `&family=${family}` : ""}`).then((r) => live && setData(r)).catch(() => {}), 150);
-    return () => { live = false; clearTimeout(t); };
-  }, [id, q, family]);
-  return (
-    <div style={{ position: "fixed", inset: 0, zIndex: 140, background: "rgba(13,30,24,.52)", display: "grid", placeItems: "center", padding: 18 }} data-service-library role="dialog" aria-label="Ajouter un poste" onClick={(e) => e.target === e.currentTarget && onClose()}>
-      <div style={{ background: "var(--surface, #fff)", color: "inherit", borderRadius: 12, padding: 18, maxWidth: 640, width: "92vw", maxHeight: "85vh", overflow: "auto" }}>
-        <h3>Rechercher une prestation</h3>
-        <input autoFocus data-service-search value={q} onChange={(e) => setQ(e.target.value)} placeholder="Porte sectionnelle, flocage, résine…" style={{ width: "100%" }} />
-        <div style={{ display: "flex", flexWrap: "wrap", gap: 6, margin: "8px 0" }}>
-          <button type="button" className={!family ? "" : "secondary"} data-service-family="" onClick={() => setFamily("")}>Tous</button>
-          {data.families.map((f) => <button key={f.id} type="button" className={family === f.id ? "" : "secondary"} data-service-family={f.id} onClick={() => setFamily(f.id)}>{f.label}</button>)}
-        </div>
-        <ul style={{ listStyle: "none", padding: 0, margin: 0 }}>
-          {data.items.map((it) => { const ref = it.price_references[0]; return (
-            <li key={it.variant_id}>
-              <button type="button" className="secondary" data-service-item={it.variant_id} style={{ width: "100%", textAlign: "left", marginBottom: 6 }} onClick={() => onPick({ ...it, price_reference_id: ref.price_reference_id, unit_price_eur: ref.unit_price_eur })}>
-                <strong>{it.label}</strong><br /><small>{it.family_label} · {eur(ref.unit_price_eur)} HT / {it.unit} · Référence Normandie {ref.reference_year}</small>
-              </button>
-            </li>); })}
-          {!data.items.length && <li><small>Aucune prestation ne correspond. Vous pouvez créer un poste libre.</small></li>}
-        </ul>
-        <div style={{ display: "flex", justifyContent: "space-between", marginTop: 10 }}>
-          <button type="button" className="secondary" data-service-free onClick={onFree}>+ Créer un poste libre</button>
-          <button type="button" className="secondary" data-service-close onClick={onClose}>Fermer</button>
-        </div>
-      </div>
-    </div>);
-}
-
-/** 1104 : saisie d'un prix dans la cellule, avec sa portée. Quitter la saisie enregistre pour ce projet seulement ; l'agence n'est jamais modifiée sans choix explicite. */
-function PriceEditor({ component, unitText, start, canSave, onSave, onCancel }) {
-  const [text, setText] = useState(asInput(start)), [agency, setAgency] = useState(false), done = useRef(false);
-  const value = toNum(text), valid = text === "" || value > 0;
-  const finish = (save, forAgency = agency) => { if (done.current) return; done.current = true; if (save && valid) onSave(text === "" ? null : value, forAgency && value !== null); else onCancel(); };
-  return <div className="est-price-editor" tabIndex={-1} data-feas-price-editor onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) finish(true); }}
-    onKeyDown={(event) => { if (event.key === "Escape") finish(false); else if (event.key === "Enter" && event.target.tagName === "INPUT") { event.preventDefault(); finish(true); } }}>
-    <label><input type="number" min="0" step="any" autoFocus aria-label="Prix unitaire" data-feas-unit-price value={text} placeholder="Renseigner un prix" onFocus={(event) => event.target.select()} onChange={(event) => setText(event.target.value)} /> €/{unitText}</label>
-    {component.quantity != null && value > 0 && <small data-feas-price-preview>Total : {eur(Math.round(component.quantity * value * 100) / 100)}</small>}
-    {canSave && component.catalog_component_id && <span role="radiogroup" aria-label="Portée du prix">
-      <label><input type="radio" name={`scope-${component.id}`} data-feas-scope="project" checked={!agency} onChange={() => setAgency(false)} /> Uniquement pour ce projet</label>
-      <label><input type="radio" name={`scope-${component.id}`} data-feas-scope="agency" checked={agency} onChange={() => setAgency(true)} /> Aussi dans ma bibliothèque agence</label></span>}
-    {!valid && <small className="warn" role="alert">Le prix doit être supérieur à 0.</small>}
-    <span><button type="button" className="est-save" data-feas-price-save disabled={!valid} onClick={() => finish(true)}>Enregistrer</button> <button type="button" className="link-button" onClick={() => finish(false)}>Annuler</button></span>
-  </div>;
-}
-
-function EstimateTable({ id, state, scenario, index, update, editable, replace, settle, enums, labels }) {
-  const [drawer, setDrawer] = useState(null), [refs, setRefs] = useState([]), [department, setDepartment] = useState(""), [pick, setPick] = useState({ id: "", value: "CENTRAL" }), [msg, setMsg] = useState(""), [fail, setFail] = useState(""), [openRow, setOpenRow] = useState("");
-  const comps = scenario.cost_components || [];
-  const [suggest, setSuggest] = useState(null), [canSaveAgency, setCanSaveAgency] = useState(false), [editPrice, setEditPrice] = useState(""), [editQty, setEditQty] = useState(""), [selRow, setSelRow] = useState("");
-  // meilleur prix compatible de chaque poste : demandé au serveur dès l'ouverture (agence > historique > standard publié > benchmark), jamais appliqué sans acceptation
-  const suggestKey = comps.map((c) => `${c.id}:${c.unit}:${c.pricing?.unit_price_eur ?? ""}:${c.applicability_status}`).join("|");
-  useEffect(() => {
-    let live = true;
-    apiFetch(`/cctps/${id}/feasibility/canonical/price-suggestions${department ? `?department=${department}` : ""}`).then((result) => { if (!live) return; setSuggest(result.suggestions || {}); setCanSaveAgency(Boolean(result.canSaveAgency)); if (!department && result.department) setDepartment(result.department); }).catch(() => { if (live) setSuggest({}); });
-    return () => { live = false; };
-  }, [id, department, suggestKey]); // eslint-disable-line react-hooks/exhaustive-deps
-  const active = comps.filter((c) => c.applicability_status !== "USER_EXCLUDED");
-  const priced = active.filter((c) => c.amount_eur !== null && c.amount_eur !== undefined || (c.min_eur != null && c.max_eur != null));
-  const macro = active.filter((c) => c.category === "ALLOWANCE" && c.amount_eur != null), detail = active.filter((c) => c.category !== "ALLOWANCE" && c.amount_eur != null);
-  const total = !macro.length || !detail.length ? active.reduce((sum, c) => sum + (c.amount_eur || 0), 0) : null;
-  const complete = active.length > 0 && priced.length === active.length && active.every((c) => c.amount_eur != null);
-  const act = async (fn) => { setFail(""); setMsg(""); try { await settle(); await fn(); } catch (e) { setFail(errorText(e)); } };
-  const setStatus = (c, status, reason = null) => act(async () => { await api231(id, "components/applicability", "POST", { scenario_id: scenario.id, cost_component_id: c.id, status, reason }); replace(await getCanonicalState(id)); });
-  const openPrice = (c) => act(async () => {
-    setDrawer(c.id); setPick({ id: "", value: "CENTRAL" });
-    const q = new URLSearchParams({ component_id: c.catalog_component_id, ...(department ? { department } : {}), unit: c.unit || "" });
-    setRefs((await apiFetch(`/cctps/${id}/feasibility/canonical/price-references?${q}`)).references);
-  });
-  const applyPrice = (c) => act(async () => { await api231(id, "price-references/apply", "POST", { scenario_id: scenario.id, cost_component_id: c.id, standard_price_id: pick.id, selected_value: pick.value, department: department || null }); replace(await getCanonicalState(id)); setDrawer(null); setMsg("Prix appliqué : fourchette de faisabilité indicative, à confirmer par un chiffrage."); });
-  const useSuggestion = (c, level) => act(async () => { await api231(id, "price-suggestions/accept", "POST", { scenario_id: scenario.id, cost_component_id: c.id, department: department || null, ...(level ? { level } : {}) }); replace(await getCanonicalState(id)); setMsg("Prix retenu : fourchette de faisabilité indicative, à confirmer par un chiffrage."); });
-  // un seul prix agence par poste : s'il existe déjà, il est mis à jour et son historique est conservé
-  const saveForAgency = (c, price = c.pricing?.unit_price_eur) => act(async () => {
-    const same = price === c.pricing?.unit_price_eur ? c.pricing : {};
-    const body = { unit_price_eur: price, min_unit_price_eur: same.min_unit_price_eur ?? null, max_unit_price_eur: same.max_unit_price_eur ?? null, economic_date: new Date().toISOString().slice(0, 7), note: `Enregistré depuis la faisabilité « ${scenario.label} »` };
-    const found = (await apiFetch(`/economics/agency-references?${new URLSearchParams({ granularity: "FEASIBILITY", item_key: c.catalog_component_id })}`)).references.find((ref) => ref.source_type === "CURATED" && !ref.scope_signature);
-    if (found) await apiFetch(`/economics/agency-references/${found.agency_price_reference_id}`, { method: "PATCH", body: JSON.stringify(body) });
-    else await apiFetch("/economics/agency-references", { method: "POST", body: JSON.stringify({ item_key: c.catalog_component_id, granularity: "FEASIBILITY", unit: c.unit, ...body }) });
-    setMsg(`Prix enregistré dans votre bibliothèque agence${found ? ` (il remplace ${unitEur(found.unit_price_eur)}, conservé dans l’historique)` : ""}. Il sera proposé en premier sur vos prochains projets.`);
-  });
-  const edit = (j, mutate) => update((s) => { const c = s.scenarios[index].cost_components[j]; mutate(c); });
-  const setQty = (j, v) => edit(j, (c) => { c.cadrage_basis = ""; c.quantity = toNum(v); c.quantity_origin = c.quantity === null ? "UNKNOWN" : "USER"; c.quantity_formula = null; c.quantity_inputs = {}; recompute(c); });
-  // d'où l'on est parti quand le prix est personnalisé : le prix retenu ou proposé juste avant
-  const initialOf = (c) => { const p = c.pricing || {}, s = suggest?.[c.id]; return p.initial || (p.unit_price_eur != null && p.source_type !== "USER" ? { label: SOURCE_TEXT[p.source_type] || p.provenance_label, unit_price_eur: p.unit_price_eur } : p.unit_price_eur == null && s ? { label: SUGGEST_TEXT[s.level], unit_price_eur: s.unit_price_eur } : null); };
-  const savePrice = (c, j, value, forAgency) => { setEditPrice(""); if (value !== (c.pricing?.unit_price_eur ?? null)) setPU(j, value); if (forAgency) saveForAgency(c, value); else if (value !== null && value !== c.pricing?.unit_price_eur) setMsg("Prix enregistré pour ce projet uniquement. Les totaux sont à jour."); };
-  const setPU = (j, v) => edit(j, (c) => { const pu = toNum(v); c.pricing = { ...emptyPricing(), source_type: pu === null ? "NONE" : "USER", unit_price_eur: pu, provenance_label: pu === null ? "À chiffrer" : "Prix saisi", ...(pu !== null && initialOf(c) ? { initial: initialOf(c) } : {}) }; if (pu === null) { c.amount_eur = null; c.min_eur = null; c.max_eur = null; } recompute(c); });
-  const setTotal = (j, v) => edit(j, (c) => { c.amount_eur = toNum(v); if (c.amount_eur !== null) { c.origin = "USER"; c.formula = null; } });
-  const justAdded = useRef(null);   // poste qui vient d'être ajouté : son libellé prend le focus, texte sélectionné, pour saisir la prestation sans rien effacer
-  const addPost = (lib = null) => update((s) => { const postId = uid("CC"); justAdded.current = postId; s.scenarios[index].cost_components.push(newPost(postId, lib)); });
-  const [libOpen, setLibOpen] = useState(false);
-  // bordereau économique : lecture Poste → Quantité → Prix → Total → État ; provenance associée au prix, valeurs présentées comme du texte (édition au clic), actions regroupées sous ⋯
-  const SOURCE_TEXT = { USER: "Saisi par vous", AGENCY_CURATED: "Standard agence", CLIENT_HISTORY: "Historique", STANDARD_REGIONAL: "Standard Calepin", REFERENCE_EXTERNAL: "Benchmark" };
-  const SUGGEST_TEXT = { AGENCY_CURATED: "Standard agence", CLIENT_HISTORY: "Historique", STANDARD_NORMANDIE: "Standard Calepin", REFERENCE_EXTERNAL: "Benchmark" };
-  const proposedCount = active.filter((c) => c.pricing?.unit_price_eur == null && suggest?.[c.id]).length;
-  const excludedCount = comps.length - active.length;
-  const toComplete = active.filter((c) => c.amount_eur == null && !(c.min_eur != null && c.max_eur != null)).length;
-  const stateOf = (c, sug) => (c.applicability_status === "USER_EXCLUDED" ? ["EXCLUDED", "Exclu"] : c.amount_eur != null || (c.min_eur != null && c.max_eur != null) ? ["PRICED", c.pricing?.source_type === "USER" ? "Prix personnalisé" : "Prix retenu"] : sug ? ["PROPOSED", sug.level === "AGENCY_CURATED" ? "Standard agence proposé" : "Prix indicatif"] : ["TO_PRICE", c.pricing?.unit_price_eur != null ? "Quantité manquante" : "À chiffrer"]);
-  const sumRetained = active.reduce((sum, c) => sum + (c.amount_eur || 0), 0), anyRetained = active.some((c) => c.amount_eur != null);
-  const lows = active.filter((c) => c.amount_eur != null), rangeLow = lows.reduce((sum, c) => sum + (c.min_eur ?? c.amount_eur), 0), rangeHigh = lows.reduce((sum, c) => sum + (c.max_eur ?? c.amount_eur), 0);
-  const k = (v) => `${Math.round(v / 1000).toLocaleString("fr-FR")} k€`;
-  return <div data-feas-generated data-canon-components data-scenario={scenario.id}>
-    <div className="est-header" data-feas-kpis><h4>Première estimation</h4>
-      <p className="canon-kpis"><span data-kpi="applicable"><b>{active.length}</b> poste{active.length > 1 ? "s" : ""}</span> · <span data-kpi="priced"><b>{priced.length}</b> chiffré{priced.length > 1 ? "s" : ""}</span> · <span data-kpi="proposed"><b>{proposedCount}</b> prix proposé{proposedCount > 1 ? "s" : ""}</span> · <span data-kpi="unpriced"><b>{toComplete}</b> à compléter</span>
-        {excludedCount > 0 && <> · <span data-kpi="excluded"><b>{excludedCount}</b> exclu{excludedCount > 1 ? "s" : ""}</span></>}{" · "}<span data-kpi="confirm"><b>{active.filter((c) => ["SUGGESTED", "TO_RECONSIDER"].includes(c.applicability_status)).length}</b> à confirmer</span></p>
-      {anyRetained && <p className="est-current" data-feas-current>{complete && total !== null ? <b data-feas-total-central>{eur(total)} HT</b> : <><b data-feas-total-partial>{eur(sumRetained)} HT</b> <small>estimation actuelle (partielle : {toComplete} poste{toComplete > 1 ? "s" : ""} à compléter)</small></>}
-        {rangeHigh > rangeLow && <small className="est-range"> Fourchette : {k(rangeLow)}–{k(rangeHigh)} HT</small>}</p>}</div>
-    <label className="canon-dept">Département (pour les prix standard)<select data-feas-department value={department} onChange={(e) => setDepartment(e.target.value)}><option value="">—</option>{["14", "27", "50", "61", "76"].map((d) => <option key={d} value={d}>{d}</option>)}{department && !["14", "27", "50", "61", "76"].includes(department) && <option value={department}>{department} (hors Normandie)</option>}</select></label>
-    {msg && <div className="ok" role="status" data-feas-msg>{msg}</div>}{fail && <div className="err" role="alert" data-feas-fail>{fail}</div>}
-    {!comps.length ? <div className="canon-framework-note" data-feas-no-generated>Aucun poste pour l’instant : renseignez le cadrage (travaux envisagés) ou ajoutez un poste.</div>
-      : <div className="table-scroll"><table className="canon-table est-table est-clean" data-feas-generated-table><thead><tr><th>Poste</th><th>Quantité</th><th>Prix unitaire</th><th>Total HT</th><th>État</th><th aria-label="Actions" /></tr></thead>
-        <tbody>{comps.flatMap((c, j) => { const p = c.pricing || emptyPricing(); const excluded = c.applicability_status === "USER_EXCLUDED"; const auto = Boolean(c.catalog_component_id); const open = openRow === c.id; const selected = selRow === c.id;
-          const retained = p.unit_price_eur != null, sug = !retained && !excluded ? suggest?.[c.id] : null, [stateKey, stateLabel] = stateOf(c, sug);
-          const unitText = unitLabel(c.unit);
-          const proposedTotal = sug && c.quantity != null ? Math.round(c.quantity * sug.unit_price_eur) : null;
-          const row = <tr key={c.id} data-feas-component={c.catalog_component_id || "MANUAL"} data-canon-component={c.id} data-value-type={c.value_type} data-applicability={c.applicability_status} data-feas-state={stateKey} data-selected={selected ? "true" : undefined} className={`${excluded ? "excluded" : ""} ${selected ? "selected" : ""}`} onClick={() => setSelRow(selected ? "" : c.id)}>
-            <td><b>{c.label}</b>{(c.generation_rule_ids || []).length > 0 && <span onClick={(e) => e.stopPropagation()}><InlinePersonalizationTrigger onOpen={() => window.dispatchEvent(new CustomEvent("calepin:inline-personalize", { detail: { entityType: "feas_issue", entityId: String(c.generation_rule_ids[0]).split("#")[0], projectId: id } }))} /></span>}{!auto && editable && <input className="est-label-edit" aria-label="Libellé" disabled={excluded} value={c.label} placeholder="Nom de la prestation" autoFocus={justAdded.current === c.id} ref={(node) => { if (node && justAdded.current === c.id) { justAdded.current = null; node.focus(); node.select(); } }} onFocus={(e) => { if (e.target.value === "Nouveau poste") e.target.select(); }} onClick={(e) => e.stopPropagation()} onChange={(e) => edit(j, (x) => { x.label = e.target.value; })} />}
-              {!auto && <div onClick={e => e.stopPropagation()}>
-                <select aria-label="Base de quantité du cadrage" disabled={!editable || excluded || c.quantity_origin === "SOURCE"} value={c.cadrage_basis || ""} onChange={e => edit(j, x => { x.cadrage_basis = e.target.value; x.quantity_origin = "UNKNOWN"; x.quantity = null; x.quantity_inputs = {}; x.quantity_formula = null; x.amount_eur = x.min_eur = x.max_eur = null; })}>
-                  <option value="">Quantité manuelle</option>
-                  {["m²","m2"].includes(c.unit) && <><option value="existing_floor_area_m2">Surface existante</option><option value="parcel_area_m2">Surface de parcelle</option></>}
-                  {["u","pers","personne"].includes(c.unit) && <option value="capacity">Effectif cible</option>}
-                </select>
-                {state.project.cadrage_drivers?.complements?.zones && <select aria-label="Zone du poste" disabled={!editable || excluded} value={c.zone || ""} onChange={e => edit(j, x => { x.zone = e.target.value; })}><option value="">Sans zone</option>{String(state.project.cadrage_drivers.complements.zones).split(/[;,\n]/).map(z => z.trim()).filter(Boolean).map(z => <option key={z}>{z}</option>)}</select>}
-              </div>}
-              <small data-feas-why className="est-origin" title={c.trigger_refs?.length ? whyText(c.trigger_refs) : undefined}>{c.trigger_refs?.length ? "Issu du cadrage" : auto ? "" : "Ajouté manuellement"}{["SUGGESTED", "TO_RECONSIDER"].includes(c.applicability_status) && <span className="est-confirm" data-feas-to-confirm> · à confirmer</span>}</small></td>
-            <td className="est-qty" onClick={(e) => e.stopPropagation()}>{editQty === c.id ? <span className="est-edit"><input type="number" min="0" step="any" autoFocus aria-label="Quantité" data-feas-qty disabled={!editable || excluded} defaultValue={asInput(c.quantity)} onBlur={(e) => { setQty(j, e.target.value); setEditQty(""); }} onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); if (e.key === "Escape") setEditQty(""); }} /> <small>{unitText}</small></span>
-                : <button type="button" className="est-value" data-feas-qty-text disabled={!editable || excluded} onClick={() => setEditQty(c.id)} title={editable && !excluded ? "Cliquer pour modifier" : undefined}>{c.quantity != null ? <>{c.quantity.toLocaleString("fr-FR")} <small>{unitText}</small></> : <span className="est-missing">À renseigner</span>}</button>}
-              {c.quantity_origin === "DERIVED" && <small title={c.quantity_formula} className="est-derived"> calculée</small>}</td>
-            <td className="est-price" data-feas-price-cell onClick={(e) => e.stopPropagation()}>
-              {editPrice === c.id && editable && !excluded ? <PriceEditor component={c} unitText={unitText} start={p.unit_price_eur} canSave={canSaveAgency} onSave={(value, forAgency) => savePrice(c, j, value, forAgency)} onCancel={() => setEditPrice("")} />
-                : retained ? <><button type="button" className="est-value est-main" data-feas-price-text disabled={!editable || excluded} onClick={() => setEditPrice(c.id)} title={editable && !excluded ? "Cliquer pour modifier" : undefined}><b data-feas-price-value>{unitEur(p.unit_price_eur)}/{unitText}</b></button>
-                    <small className="est-sub" data-feas-provenance={p.source_type || "NONE"} title={p.disclaimer || p.provenance_label || ""}>{p.source_type === "USER" ? `Saisi par vous${p.initial ? ` · au départ ${unitEur(p.initial.unit_price_eur)}, ${p.initial.label}` : ""}` : `Retenu · ${SOURCE_TEXT[p.source_type] || p.provenance_label}`}</small>
-                    {p.min_unit_price_eur != null && p.max_unit_price_eur != null && <small className="est-sub est-range">{unitEur(p.min_unit_price_eur)}–{unitEur(p.max_unit_price_eur)} · indicatif</small>}{p.confidence === "LOW" && <small className="est-sub warn" data-feas-low>confiance faible</small>}
-                    {editable && !excluded && <button type="button" className="est-use" data-feas-price-edit onClick={() => setEditPrice(c.id)}>Modifier</button>}</>
-                : sug ? <><button type="button" className="est-value est-main" data-feas-price-text disabled={!editable} onClick={() => setEditPrice(c.id)} title="Cliquer pour saisir votre propre prix"><b data-feas-suggestion data-suggestion-level={sug.level}>{unitEur(sug.unit_price_eur)}/{unitText}</b></button> <span className={`est-tag ${sug.level === "AGENCY_CURATED" ? "agency" : ""}`} data-feas-price-tag>{sug.level === "AGENCY_CURATED" ? "Standard agence" : "Prix indicatif"}</span>
-                    <small className="est-sub" data-feas-provenance="SUGGESTED" data-feas-badge title={sug.label}>{sug.level === "AGENCY_CURATED" ? "Prix issu de votre bibliothèque agence" : sug.level === "CLIENT_HISTORY" ? sug.reason : sug.out_of_region ? "Benchmark Normandie · hors région · indicatif" : `${SUGGEST_TEXT[sug.level]} · indicatif`}</small>
-                    {sug.min_unit_price_eur != null && sug.max_unit_price_eur != null && <small className="est-sub est-range">Fourchette{sug.level === "AGENCY_CURATED" ? "" : " indicative"} : {unitEur(sug.min_unit_price_eur)}–{unitEur(sug.max_unit_price_eur)}/{unitText}</small>}
-                    {["STANDARD_NORMANDIE", "REFERENCE_EXTERNAL"].includes(sug.level) && <small className="est-sub" data-feas-no-agency>Aucun prix agence pour ce poste : à vérifier et à adapter à votre opération.</small>}
-                    {sug.options?.length > 1 && editable ? <details className="est-choices" data-feas-price-options><summary>Autres prix ({sug.options.length - 1})</summary>{sug.options.slice(1).map((one) => <button key={one.level} type="button" data-feas-price-option={one.level} onClick={() => useSuggestion(c, one.level)}><b>{unitEur(one.unit_price_eur)}/{unitText}</b><small>{one.level === "CLIENT_HISTORY" ? one.reason : `${SUGGEST_TEXT[one.level]}${one.level === "AGENCY_CURATED" ? "" : ", indicatif"}`}</small></button>)}</details> : null}
-                    {sug.standard_alternative && <small className="est-sub est-range" data-feas-standard-alt>Standard Calepin : {unitEur(sug.standard_alternative.unit_price_eur)}/{unitText}</small>}
-                    {editable && <span className="est-price-actions"><button type="button" className="est-use" data-feas-use-suggestion onClick={() => useSuggestion(c)} title={`Utiliser ${unitEur(sug.unit_price_eur)}/${unitText}`}>Utiliser</button> <button type="button" className="est-use" data-feas-price-edit onClick={() => setEditPrice(c.id)}>Modifier</button></span>}</>
-                : <>{auto && suggest && !excluded && <small className="est-sub" data-feas-no-price>Aucun prix de référence disponible</small>}<button type="button" className="est-value est-tochiffrer" data-feas-provenance="NONE" data-feas-price-text disabled={!editable || excluded} onClick={() => setEditPrice(c.id)}>{editable && !excluded ? "Renseigner un prix" : "À chiffrer"}</button></>}</td>
-            <td className="est-total" data-feas-total>{c.quantity != null && retained ? range(c) : proposedTotal != null ? <span title="Calcul basé sur le prix proposé." data-feas-total-proposed>≈ {eur(proposedTotal)}</span> : c.amount_eur != null ? eur(c.amount_eur) : "—"}</td>
-            <td><span className={`est-state st-${stateKey}`} data-feas-state-badge>{stateLabel}</span>{c.user_override_reason && <small className="est-sub"> {c.user_override_reason}</small>}</td>
-            <td className="est-actions" onClick={(e) => e.stopPropagation()}>{editable && <details className="row-menu" data-feas-menu><summary aria-label="Actions du poste">⋯</summary><div className="row-menu-list" role="menu">
-              <button type="button" role="menuitem" data-feas-modify onClick={() => setOpenRow(open ? "" : c.id)}>{open ? "Fermer la modification" : "Modifier"}</button>
-              {auto && !excluded && <button type="button" role="menuitem" data-feas-price onClick={() => openPrice(c)}>Voir les références de prix</button>}
-              {c.applicability_status === "SUGGESTED" && <button type="button" role="menuitem" data-feas-accept onClick={() => setStatus(c, "USER_ADDED")}>Confirmer le poste</button>}
-              {excluded ? <button type="button" role="menuitem" data-feas-reinclude onClick={() => setStatus(c, "USER_ADDED")}>Réintégrer</button> : auto && <button type="button" role="menuitem" data-feas-exclude onClick={() => setStatus(c, "USER_EXCLUDED", "Exclu par le MOE")}>Exclure</button>}
-              {auto && retained && !excluded && canSaveAgency && <button type="button" role="menuitem" data-feas-save-agency onClick={() => saveForAgency(c)}>Enregistrer dans ma bibliothèque agence</button>}
-              {!auto && <button type="button" role="menuitem" data-canon-remove-component onClick={() => update((s) => { s.scenarios[index].cost_components.splice(j, 1); })}>Supprimer</button>}</div></details>}</td></tr>;
-          const detailRow = open ? <tr key={`${c.id}-detail`} data-feas-detail-row><td colSpan={6}><div className="canon-row">
-            <label>Montant (€ HT)<input type="number" min="0" aria-label="Montant" data-feas-amount disabled={!editable || excluded} value={asInput(c.amount_eur)} onChange={(e) => setTotal(j, e.target.value)} /></label>
-            <label>Type de valeur<select aria-label="Type de valeur" disabled={!editable} value={c.value_type} onChange={(e) => edit(j, (x) => { x.value_type = e.target.value; })}>{enums.valueType.map((v) => <option key={v} value={v}>{labels[v]}</option>)}</select></label>
-            <label>Minimum<input type="number" min="0" aria-label="Minimum" disabled={!editable} value={asInput(c.min_eur)} onChange={(e) => edit(j, (x) => { x.min_eur = toNum(e.target.value); })} /></label>
-            <label>Maximum<input type="number" min="0" aria-label="Maximum" disabled={!editable} value={asInput(c.max_eur)} onChange={(e) => edit(j, (x) => { x.max_eur = toNum(e.target.value); })} /></label>
-            <label>Origine<select aria-label="Origine" disabled={!editable} value={c.origin} onChange={(e) => edit(j, (x) => { x.origin = e.target.value; })}>{enums.origin.map((v) => <option key={v} value={v}>{v === "UNKNOWN" ? NOT_KNOWN : labels[v]}</option>)}</select></label>
-            <label>Source<input aria-label="Source" disabled={!editable} value={(c.source_refs || []).join(", ")} onChange={(e) => edit(j, (x) => { x.source_refs = e.target.value.split(",").map((y) => y.trim()).filter(Boolean); })} /></label>
-            <label>Formule<input aria-label="Formule" disabled={!editable || c.origin !== "DERIVED"} placeholder={c.origin === "DERIVED" ? "obligatoire" : "—"} value={c.formula || ""} onChange={(e) => edit(j, (x) => { x.formula = e.target.value || null; })} /></label>
-            <button type="button" className="link-button" data-canon-duplicate onClick={() => update((s) => { const copy = { ...structuredClone(s.scenarios[index].cost_components[j]), id: uid("CC"), label: `${c.label} (copie)`, catalog_component_id: null, applicability_status: "USER_ADDED", generation_origin: "USER" }; s.scenarios[index].cost_components.splice(j + 1, 0, copy); })}>Dupliquer</button>
-          </div></td></tr> : null;
-          return [row, detailRow].filter(Boolean); })}</tbody></table></div>}
-    {editable && <button type="button" className="secondary" data-canon-add-component onClick={() => setLibOpen(true)}>+ Ajouter un poste</button>}
-    {libOpen && <ServiceLibraryModal id={id} onPick={(lib) => { setLibOpen(false); addPost(lib); }} onFree={() => { setLibOpen(false); addPost(); }} onClose={() => setLibOpen(false)} />}
-    {drawer && (() => { const c = comps.find((x) => x.id === drawer); return c && <div className="canon-advanced" data-feas-price-drawer={c.catalog_component_id}><b>Références disponibles</b> pour « {c.label} » ({c.unit}) — indicatif
-      {!refs.length ? <p className="muted" data-feas-no-ref>Aucune référence compatible (composant, unité, type de bâtiment, département). Aucun prix n’est appliqué hors de son périmètre.</p>
-        : <>{refs.map((r) => <fieldset key={r.source_id} data-feas-ref={r.source_id}><label><input type="radio" name="feas-ref" checked={pick.id === r.source_id} onChange={() => setPick({ id: r.source_id, value: "CENTRAL" })} /> {r.label} — {unitRange(r)} {r.unit}</label>
-          <small>{r.display_label} · base {r.economic_date} · confiance {r.confidence}</small></fieldset>)}
-          <label>Valeur retenue<select data-feas-value value={pick.value} onChange={(e) => setPick({ ...pick, value: e.target.value })}><option value="MIN">Minimum</option><option value="CENTRAL">Central</option><option value="MAX">Maximum</option></select></label>
-          <button type="button" className="primary" data-feas-apply disabled={!pick.id} onClick={() => applyPrice(c)}>Appliquer ce prix</button></>}
-      <small className="muted">{refs[0]?.disclaimer || "Fourchette de faisabilité non contractuelle."}</small> <button type="button" className="link-button" onClick={() => setDrawer(null)}>Fermer</button></div>; })()}
-    {macro.length > 0 && detail.length > 0 && <p className="canon-derived" data-feas-double-count>Une référence macro et des postes détaillés sont chiffrés : ce sont deux vues du même périmètre, ne les additionnez pas.</p>}
-  </div>;
-}
-
-const newPost = (postId, lib) => ({ id: postId, label: lib ? lib.label : "Nouveau poste", value_type: "WORKS", amount_eur: null, min_eur: null, max_eur: null, origin: "UNKNOWN", source_refs: [], formula: null, catalog_component_id: null, applicability_status: "USER_ADDED", generation_origin: "USER", generation_rule_ids: [], trigger_refs: [], quantity: null, unit: lib ? lib.unit : "u", quantity_origin: "UNKNOWN", pricing: lib ? libPricing(lib) : emptyPricing(), assumptions: [], ...(lib ? { service_library: { prestation_id: lib.prestation_id, variant_id: lib.variant_id, price_reference_id: lib.price_reference_id, reference_price: lib.unit_price_eur } } : {}) });
-const SCENARIO_KINDS = ["NEW_BUILD", "RENOVATION", "EXTENSION", "RESTRUCTURING", "MIXED"];
-const newScenario = (s, id) => ({ id, label: `Scénario ${s.scenarios.length + 1}`, kind: SCENARIO_KINDS.includes(s.project.project_nature) ? s.project.project_nature : "OTHER", status: "DRAFT", site_id: null, scope_summary: null, cost_components: [], performance_targets: [], phasing: null, dependency_investigation_ids: [], economic_horizon: null, deconstruction_strategy: null, source_refs: [] });
-
-/** Estimation : choisir ou créer le scénario CANONIQUE (même objet que dans Analyse), puis éditer ses composants de coût. WORKS, TOTAL_OPERATION, REFERENCE_VALUE et ALLOWANCE restent distincts ; aucun total n'est calculé. */
-function CanonEstimation({ id, state, update, editable, enums, labels, replace, settle, extra }) {
-  const [selected, setSelected] = useState("");
-  const current = state.scenarios.find((s) => s.id === (selected || state.scenarios[0]?.id));
-  const [libOpen, setLibOpen] = useState(false), asked = useRef(false);
-  const createShell = () => { const sid = uid("SC"); update((s) => { s.scenarios.push(newScenario(s, sid)); }); setSelected(sid); };
-  // 1084 : le serveur crée « Scénario 1 » dès qu'un poste existe ; un ancien projet sans scénario le reçoit à l'ouverture. Identifiant fixe : jamais deux premiers scénarios.
-  useEffect(() => { if (asked.current || !editable || state.scenarios.length || !state.project?.cadrage_drivers) return; asked.current = true; update(() => {}); }, [editable, state, update]);
-  const firstPost = (lib) => { setLibOpen(false); update((s) => { if (!s.scenarios.length) s.scenarios.push(newScenario(s, "SC-REF")); s.scenarios[0].cost_components.push(newPost(uid("CC"), lib)); }); };
-  const index = current ? state.scenarios.findIndex((s) => s.id === current.id) : -1;
-  return <section className="canon-card" data-canon-estimation><h3>Les postes de travaux identifiés et leur première estimation</h3>
-    <div className="canon-framework-note" data-canon-ceiling-note>{state.financial_framework.budget_ceiling_source_refs?.length > 0 && <div>Source du budget · {state.financial_framework.budget_ceiling_source_refs.join(", ")}</div>}{state.financial_framework.budget_ceiling_eur !== null ? <>Budget plafond (cadre financier, distinct de l’estimation) : <b>{state.financial_framework.budget_ceiling_eur.toLocaleString("fr-FR")} €</b></> : "Aucun budget plafond renseigné."}</div>
-    {!state.scenarios.length ? <div data-canon-no-scenario><p className="muted">Aucun poste identifié pour le moment : renseignez les travaux dans le cadrage, ou ajoutez un poste. Le premier scénario se crée tout seul.</p>{editable && <button type="button" className="secondary" data-canon-add-component onClick={() => setLibOpen(true)}>+ Ajouter un poste</button>}
-      {libOpen && <ServiceLibraryModal id={id} onPick={firstPost} onFree={() => firstPost(null)} onClose={() => setLibOpen(false)} />}</div>
-      : <>
-        <div className="canon-row"><select aria-label="Scénario" data-canon-scenario-select value={current.id} onChange={(e) => setSelected(e.target.value)}>{state.scenarios.map((s) => <option key={s.id} value={s.id}>{s.label}</option>)}</select>{editable && <button type="button" className="secondary" data-canon-create-shell onClick={createShell}>Nouveau scénario</button>}</div>
-        <EstimateTable id={id} state={state} scenario={current} index={index} update={update} editable={editable} replace={replace} settle={settle} enums={enums} labels={labels} />
-        {extra}
-        <p className="muted">Une fourchette reste une fourchette (jamais moyennée) ; un montant absent reste « à confirmer » ; aucun total d’opération n’est calculé sans règle explicite.</p>
-      </>}
-  </section>;
-}
 
 function CanonScenarios({ state, update, editable, enums, labels }) {
   return <section className="canon-card" data-canon-scenarios><h3>Scénarios</h3>

@@ -486,3 +486,7 @@ export const getAgencyWritings = (blockId, q = '', all = false) => apiFetch(`/wr
 export const checkWorkText = (blockId, body) => apiFetch(`/writing-blocks/${encodeURIComponent(blockId)}/check`, { method: 'POST', body: JSON.stringify(body) });
 export const setWorkTemplateText = (id, blockId, body) => apiFetch(`/workspaces/work-templates/${id}/texts/${encodeURIComponent(blockId)}`, { method: 'PUT', body: JSON.stringify(body) });
 export const previewPastWork = (cctpId, body) => apiFetch(`/cctps/${cctpId}/past-works/preview`, { method: 'POST', body: JSON.stringify(body) });
+
+// ECO-REF : prestations communes à l'estimation, à la DPGF et à la bibliothèque
+export const listPrestations = (params = {}) => apiFetch(`/economics/prestations?${new URLSearchParams(params)}`);
+export const keepPrestation = (body) => apiFetch('/economics/prestations/keep', { method: 'POST', body: JSON.stringify(body) });

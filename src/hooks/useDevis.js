@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { getDevis, getPriceReferences, getPriceSuggestions, saveDevis, setDpgfRuleOverride, validateDevisPrices } from "../api/client";
 
 const toNumber = (value) => (value === "" || value === null || value === undefined ? null : Number(String(value).replace(",", ".")));
+const quantityOf = (row) => (row.quantity && typeof row.quantity === "object" ? row.quantity.value ?? null : row.quantity ?? null);   // quantité vide : rien, jamais « NaN »
 const amountOf = (quantity, price) => (quantity === null || quantity === undefined || price === null || price === undefined ? null : Math.round(quantity * price * 100) / 100);
 
 /** État du Devis d'un CCTP : lignes générées par le moteur (lot Plâtrerie), lignes libres de chaque lot, politique agence. Les saisies sont
@@ -124,18 +125,18 @@ export function useDevis(cctpId) {
     setData((current) => ({
       ...current,
       manualLines: list.map((row) => {
-        const quantity = toNumber(row.quantity?.value ?? row.quantity);
+        const quantity = toNumber(quantityOf(row));
         const price = toNumber(row.unitPrice);
-        return { ...row, quantity: { value: row.quantity?.value ?? row.quantity ?? null }, amount: amountOf(quantity, price), status: "MANUEL" };
+        return { ...row, quantity: { value: quantityOf(row) }, amount: amountOf(quantity, price), status: "MANUEL" };
       }),
     }));
-    pending.current.manual = list.map((row) => ({ id: row.id, lotId: row.lotId || "LIBRE", designation: row.designation, description: row.shortDescription || row.description || "", unit: row.unit, quantity: { value: toNumber(row.quantity?.value ?? row.quantity), unit: row.unit, source: "MANUAL" }, unitPrice: toNumber(row.unitPrice), policyId: row.policyId || "", itemKey: row.itemKey || "", origin: row.sourceDocumentId ? "DOCUMENT" : (row.origin === "LIBRARY" || row.sourceOrigin === "LIBRARY" || row.itemKey ? "LIBRARY" : "MANUAL"), sourceDocumentId: row.sourceDocumentId || "", sourceRow: row.sourceRow, sourceSheet: row.sourceSheet || "", sourceCell: row.sourceCell || "", externalCode: row.externalCode || "" })); // provenance documentaire conservée : une édition ne casse ni la traçabilité ni l'idempotence
+    pending.current.manual = list.map((row) => ({ id: row.id, lotId: row.lotId || "LIBRE", designation: row.designation, description: row.shortDescription || row.description || "", unit: row.unit, quantity: { value: toNumber(quantityOf(row)), unit: row.unit, source: "MANUAL" }, unitPrice: toNumber(row.unitPrice), policyId: row.policyId || "", itemKey: row.itemKey || "", origin: row.sourceDocumentId ? "DOCUMENT" : (row.origin === "LIBRARY" || row.sourceOrigin === "LIBRARY" || row.itemKey ? "LIBRARY" : "MANUAL"), sourceDocumentId: row.sourceDocumentId || "", sourceRow: row.sourceRow, sourceSheet: row.sourceSheet || "", sourceCell: row.sourceCell || "", externalCode: row.externalCode || "", priceProvenance: row.priceProvenance || null })); // provenance documentaire conservée : une édition ne casse ni la traçabilité ni l'idempotence
     schedule();
   }, [schedule]);
   const addManual = useCallback((lotId) => writeManual([...(data?.manualLines || []), { id: crypto.randomUUID(), lotId, designation: "", shortDescription: "", unit: "u", quantity: { value: null }, unitPrice: null }]), [data, writeManual]);
   // FEAS-MODULES-USE-001 : reprend un point de la faisabilité comme ligne libre à chiffrer (sans quantité ni prix : le MOE les renseigne)
   const addFeasibilityLine = useCallback((item) => writeManual([...(data?.manualLines || []), { id: crypto.randomUUID(), lotId: data?.commercialLot?.id || "06", designation: item.label, shortDescription: item.summary || "Point de la faisabilité à chiffrer", unit: "u", quantity: { value: null }, unitPrice: null }]), [data, writeManual]);
-  const updateManual = useCallback((id, change) => writeManual((data?.manualLines || []).map((row) => (row.id === id ? { ...row, ...change } : row))), [data, writeManual]);
+  const updateManual = useCallback((id, change) => writeManual((data?.manualLines || []).map((row) => (row.id === id ? { ...row, ...change, ...("unitPrice" in change && !("priceProvenance" in change) ? { priceProvenance: null } : {}) } : row))), [data, writeManual]);   // prix corrigé à la main : il n'est plus celui de la référence
   // ligne générée par le CCTP : « retirer du DPGF » = exclusion manuelle explicite (jamais confondue avec un retrait automatique), restaurable
   const setExcluded = useCallback((key, excluded) => { (pending.current.lines[key] ||= {}).exclude = excluded; clearTimeout(timer.current); flush(); }, [flush]);
   const removeManual =useCallback((id) => writeManual((data?.manualLines || []).filter((row) => row.id !== id)), [data, writeManual]);
@@ -145,6 +146,14 @@ export function useDevis(cctpId) {
     quantity: { value: null }, unitPrice: reference ? reference.unit_price_eur : null, itemKey: item.itemKey || "", origin: "LIBRARY" }]);
     // une vraie ligne DPGF canonique : écrite tout de suite côté serveur (pas d'attente de la saisie différée), qui synchronise aussi le Planning
     clearTimeout(timer.current); flush();
+  }, [data, writeManual, flush]);
+
+  // ECO-ADD : une ou plusieurs prestations choisies dans la fenêtre commune, écrites tout de suite
+  const addPrestations = useCallback((lotId, rows) => {
+    const added = rows.map((row) => ({ id: crypto.randomUUID(), lotId, designation: row.label, shortDescription: "", unit: row.unit || "u", quantity: { value: row.quantity }, unitPrice: row.price, itemKey: (row.itemKey || "").slice(0, 60), origin: row.itemKey ? "LIBRARY" : "MANUAL", priceProvenance: row.provenance }));
+    writeManual([...(data?.manualLines || []), ...added]);
+    clearTimeout(timer.current); flush();
+    return added.map((row) => row.id);
   }, [data, writeManual, flush]);
 
   // éléments que l'agence veut chiffrer à part : « ajouter » crée aussi l'élément libre correspondant dans le lot ; « compris » ou « retirer » le retire
@@ -162,5 +171,5 @@ export function useDevis(cctpId) {
     try { await flush(); const next = await saveDevis(cctpId, { syncAgencyPolicy: true }); setData(next); } catch (reason) { setError(reason.message || "Mise à jour impossible."); }
   }, [flush, cctpId]);
 
-  return { cctpId, data, error, saving, suggestions, summaries, refreshSuggestions, syncAgencyRules, setRuleOverride, references, reload: load, settle, patchLine, acceptPrice, declinePrice, acceptStandard, acceptAgency, addFromLibrary, validatePrices, acknowledge, setPolicy, addManual, addFeasibilityLine, updateManual, removeManual, setExcluded, saveCustomItems };
+  return { cctpId, data, error, saving, suggestions, summaries, refreshSuggestions, syncAgencyRules, setRuleOverride, references, reload: load, settle, patchLine, acceptPrice, declinePrice, acceptStandard, acceptAgency, addFromLibrary, addPrestations, validatePrices, acknowledge, setPolicy, addManual, addFeasibilityLine, updateManual, removeManual, setExcluded, saveCustomItems };
 }

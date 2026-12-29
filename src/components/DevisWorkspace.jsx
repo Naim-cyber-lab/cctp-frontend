@@ -109,8 +109,8 @@ export function DevisByLot({ devis, lots: cctpLots, editable, onOpenWork, active
           <h3>{lot?.designation}</h3>
           <p>{engineLot
             ? "Éléments du DPGF générés depuis le CCTP. Complétez les quantités et, si souhaité, les prix unitaires (aucun prix n'est inventé)."
-            : freeMode ? figures.manual ? `${figures.manual} poste${figures.manual > 1 ? "s ont" : " a"} été importé${figures.manual > 1 ? "s" : ""} depuis vos documents. Complétez les quantités et les prix, puis créez vos lots CCTP lorsque vous serez prêt.` : "Ce projet n'a pas encore de lot de CCTP : ajoutez vos éléments librement, ou depuis la bibliothèque de l'agence. Ils rejoindront le DPGF au fil de la rédaction du CCTP."
-              : "Ce lot n'a pas encore de moteur de chiffrage automatique : saisissez vos éléments (désignation, unité, quantité, prix)."}</p>
+            : freeMode ? figures.manual ? `${figures.manual} poste${figures.manual > 1 ? "s ont" : " a"} été importé${figures.manual > 1 ? "s" : ""} depuis vos documents. Complétez les quantités et les prix, puis créez vos lots CCTP lorsque vous serez prêt.` : "Ce projet n'a pas encore de lot de CCTP : ajoutez vos prestations depuis le catalogue, ou créez-les. Ils rejoindront le DPGF au fil de la rédaction du CCTP."
+              : "Ce lot n'a pas encore de moteur de chiffrage automatique : ajoutez vos prestations depuis le catalogue, ou créez-les."}</p>
         </div>
         <div className="devis-lot-total"><small>Total HT du lot</small><b data-devis-lot-total>{money.format(figures.total)}</b></div>
       </header>
@@ -162,7 +162,7 @@ export function DevisByLot({ devis, lots: cctpLots, editable, onOpenWork, active
           <span><b>{line.designation}</b><br /><small className="muted">Retirée manuellement{line.at ? ` le ${new Date(line.at).toLocaleDateString("fr-FR", { day: "numeric", month: "long", year: "numeric" })}` : ""}</small></span>
           {editable && <button type="button" data-devis-restore={line.stableKey} onClick={() => devis.setExcluded(line.stableKey, false)}>Restaurer dans le DPGF</button>}</div>)}</details>}
       {filter === "todo" && figures.todo === 0 && <p className="pln-todo-empty" role="status" data-dpgf-todo-empty>Aucun élément à compléter. <button type="button" className="link-button" data-dpgf-todo-all onClick={() => setFilter("all")}>Voir toutes les lignes</button></p>}
-      <LotTable devis={devis} lotId={lotId} engine={engineLot && figures.engine > 0} editable={editable} onOpenWork={onOpenWork} filter={filter} />
+      <LotTable devis={devis} lotId={lotId} lotLabel={lot?.designation} lots={freeMode ? [] : cctpLots} engine={engineLot && figures.engine > 0} editable={editable} onOpenWork={onOpenWork} filter={filter} />
     </section>
   </div>;
 }
