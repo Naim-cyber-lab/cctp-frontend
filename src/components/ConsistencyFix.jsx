@@ -37,7 +37,7 @@ function Sources({ context, onLeave, onOpenDocuments, onOpenLot }) {
         <span className="cf-links">
           {target.type === "QUESTION" && <button type="button" data-quality-open="QUESTION" onClick={() => go(openDeliverable("question", target))}>Voir la question</button>}
           {row.origin === "TEXT" && <button type="button" data-quality-open="TEXT" onClick={() => go(openDeliverable("cctp", { lotId: row.lotId, text: String(row.excerpt || "").replace(/^…|…$/g, "").trim() }))}>Voir le passage du CCTP</button>}
-          {(target.type === "DOCUMENT_CONFLICT" || row.source?.code === "DOCUMENT") && <button type="button" data-quality-open="DOCUMENT_CONFLICT" onClick={() => { onLeave(); onOpenDocuments?.(); }}>Voir les documents</button>}
+          {(target.type === "DOCUMENT_CONFLICT" || row.source?.code === "DOCUMENT") && <button type="button" data-quality-open="DOCUMENT_CONFLICT" onClick={() => { onLeave(); onOpenDocuments?.(target.type === "DOCUMENT_CONFLICT"); }}>Voir les documents</button>}
           {target.workId && <button type="button" onClick={() => go(openDeliverable("dpgf", { lotId: target.lotId, key: `${target.workId}::` }))}>Voir le poste DPGF</button>}
           {target.type === "LOT" && <button type="button" onClick={() => { onLeave(); onOpenLot?.(row.lotId); }}>Ouvrir le lot</button>}
         </span>

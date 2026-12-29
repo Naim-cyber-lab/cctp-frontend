@@ -183,10 +183,15 @@ function AuthenticatedApp({ user, onLogout }) {
     const open = (e) => {
       const id = e.detail?.factId; navigateProjectRef.current?.("documents");
       if (!id) return; let tries = 0;
-      const t = setInterval(() => { const el = document.querySelector(`[data-fact="${id}"]`); if (el) { clearInterval(t); el.scrollIntoView({ block: "center" }); el.classList.add("ef-flash"); setTimeout(() => el.classList.remove("ef-flash"), 2500); } else if (++tries > 40) clearInterval(t); }, 250);
+      const t = setInterval(() => { const el = document.querySelector(`[data-fact="${id}"]`); if (el) { clearInterval(t); window.dispatchEvent(new CustomEvent("calepin:reveal-fact", { detail: { factId: id } })); el.scrollIntoView({ block: "center" }); el.classList.add("ef-flash"); setTimeout(() => el.classList.remove("ef-flash"), 2500); } else if (++tries > 40) clearInterval(t); }, 250);
     };
     window.addEventListener("calepin:open-fact", open); return () => window.removeEventListener("calepin:open-fact", open);
   }, []);
+  // ING-UX-07 : depuis un contrôle qui signale une contradiction, on arrive sur le conflit, section ouverte
+  const openDocumentConflict = () => {
+    navigateProjectRef.current?.("documents"); let tries = 0;
+    const t = setInterval(() => { if (document.querySelector('[data-category="conflicts"]') || (tries > 28 && document.querySelector("[data-category]"))) { clearInterval(t); setTimeout(() => window.dispatchEvent(new CustomEvent("calepin:reveal-fact", { detail: { conflict: true } })), 300); } else if (++tries > 40) clearInterval(t); }, 250);
+  };
   useEffect(() => { const open = () => setDiscussionOpen(true); window.addEventListener("cctp:open-discussion", open); return () => window.removeEventListener("cctp:open-discussion", open); }, []);
   const [cctpSection, setCctpSection] = useState("documents"); // CCTP : « Documents » | « Bibliothèque agence »
   const [settingsSection, setSettingsSection] = useState({ id: "account", nonce: 0 });
@@ -781,9 +786,9 @@ function AuthenticatedApp({ user, onLogout }) {
           progress={getProgress(project)}
           getProgress={getProgress}
           onEdit={(id) => editChapter(id)}
-          onOpenDocuments={() => navigateProject("documents")}
+          onOpenDocuments={(conflict) => (conflict === true ? openDocumentConflict() : navigateProject("documents"))}
           onOpenGeneralInfo={() => navigateProject("feasibility")}
-          onOpenDocuments={() => navigateProject("documents")}
+          onOpenDocuments={(conflict) => (conflict === true ? openDocumentConflict() : navigateProject("documents"))}
           onImportCctp={importAndOpen}
           onArchive={(id, archived) => { archiveProject(id, archived).then(() => changeWorkspaceTab("projects")); }}
           onConsult={() => {

@@ -253,7 +253,7 @@ export function ExtractedFacts({ project, documents = [], onOpenCctpQuestionnair
   const [revision, setRevision] = useState(0);
   const [docId, setDocId] = useState(""), [docType, setDocType] = useState("CCTP");
   const [busy, setBusy] = useState(false), [error, setError] = useState(""), [report, setReport] = useState(null), [sending, setSending] = useState(false), [autoRun, setAutoRun] = useState(null);   // 1074 : analyse automatique en cours (état réel de la tâche)
-  const memory = `calepin:ingestion:${project.id}`;   // vue, filtres et catégories gardés pendant la navigation
+  const memory = `calepin:ingestion2:${project.id}`;   // vue, filtres et catégories gardés pendant la navigation
   const [seen] = useState(() => { try { return JSON.parse(sessionStorage.getItem(memory)) || {}; } catch { return {}; } });
   const [view, setView] = useState(seen.view || "todo"), [query, setQuery] = useState(seen.query || ""), [cats, setCats] = useState(seen.cats || {});
   const [filter, setFilter] = useState({ ...NO_FILTER, ...seen.filter }), [moreFilters, setMoreFilters] = useState(false);
@@ -327,8 +327,6 @@ export function ExtractedFacts({ project, documents = [], onOpenCctpQuestionnair
         open: r.workId ? { lotId: r.lotId, workId: r.workId, questionId: r.later?.find((l) => l.questionId)?.questionId || r.firstMissing?.id || "Q-W01" } : null });
 
   const facts = useMemo(() => (data?.facts || []).filter((f) => f.review && f.knowledge_status === "KNOWN"), [data]);
-  const [autoOpen, setAutoOpen] = useState(false);   // ouvert d'office tant que c'est la seule matière à vérifier ; ne se referme jamais tout seul
-  useEffect(() => { if (data && !facts.length && auto.total > 0) setAutoOpen(true); }, [data, facts.length, auto.total]);
   const inProposal = useMemo(() => new Set((proposals?.proposals || []).flatMap((p) => p.factIds)), [proposals]);
   // Une seule répartition : catégories, vues et compteurs en découlent tous.
   const sourceDoc = (f) => String(docSource(f)?.document_id || "");
@@ -344,11 +342,20 @@ export function ExtractedFacts({ project, documents = [], onOpenCctpQuestionnair
   const sum = (ids) => ids.reduce((n, id) => n + size[id], 0);
   const total = { todo: sum(GROUP.todo), done: sum(GROUP.done), all: sum([...GROUP.todo, ...GROUP.done, ...GROUP.free]) };
   const inView = (id) => size[id] > 0 && (view === "all" || GROUP[view].includes(id));
-  const first = ORDER.find((id) => inView(id) && (view !== "all" || GROUP.todo.includes(id))), anyOpen = ORDER.some((id) => inView(id) && cats[id]);
-  useEffect(() => { if (revision > 0 && !rereading && first && !anyOpen && cats[first] === undefined) setCats((c) => ({ ...c, [first]: true })); }, [first, anyOpen, cats, revision, rereading]);   // seule la première catégorie à traiter s'ouvre d'elle-même
+  // ING-UX-07 : tout est fermé à l'arrivée, et rien ne s'ouvre tout seul après une décision
   const section = (id, count) => ({ id, count, open: Boolean(cats[id]), hidden: !inView(id), onToggle: (key) => setCats((c) => ({ ...c, [key]: !c[key] })) });
-  const setAllCats = (value) => setCats((c) => ({ ...c, ...Object.fromEntries(ORDER.filter(inView).map((id) => [id, value])) }));
+  const setAllCats = (value) => setCats((c) => ({ ...c, ...Object.fromEntries([...ORDER.filter(inView), "auto"].map((id) => [id, value])) }));
   const goTo = (id) => { setView(GROUP.done.includes(id) ? "done" : "todo"); setCats((c) => ({ ...c, [id]: true })); setTimeout(() => root.current?.querySelector(`[data-category="${id}"]`)?.scrollIntoView({ block: "start", behavior: "smooth" }), 60); };
+  // seule exception : un lien qui mène à une information ou à un conflit précis ouvre sa section
+  useEffect(() => {
+    const reveal = (e) => {
+      const id = e.detail?.factId, node = id && root.current?.querySelector(`[data-fact="${id}"]`), cat = node ? node.closest("[data-category]")?.dataset.category : e.detail?.conflict ? (conflicts.length ? "conflicts" : "auto") : null;
+      if (!cat) return;
+      setQuery(""); setFilter(NO_FILTER); if (cat !== "auto" && !GROUP[view]?.includes(cat) && view !== "all") setView("all"); setCats((c) => ({ ...c, [cat]: true }));
+      setTimeout(() => (node?.isConnected ? node : root.current?.querySelector(cat === "conflicts" ? "[data-conflict]" : `[data-category="${cat}"]`))?.scrollIntoView({ block: "center" }), 80);
+    };
+    window.addEventListener("calepin:reveal-fact", reveal); return () => window.removeEventListener("calepin:reveal-fact", reveal);
+  });
   const eligible = todo.filter((f) => !f.review.isWork && f.review.reliability.code !== "CHECK" && matches(f));
   const chosen = selection.filter((id) => eligible.some((f) => f.fact_id === id));
   const validateSelection = () => run(async () => {
@@ -412,9 +419,9 @@ export function ExtractedFacts({ project, documents = [], onOpenCctpQuestionnair
     {pick("reference").length > 0 && <CategorySection {...section("reference", size.reference)} title="Informations sans champ dans Calepin" hint="Calepin les a lues, mais aucun champ ne les reçoit : les valider ne modifie rien." data-reference-group><ul className="di-list">{pick("reference").map((f) => <FactCard key={f.fact_id} fact={f} ctx={ctx} hidden={!matches(f)} />)}</ul></CategorySection>}
     {pick("closed").length > 0 && <CategorySection {...section("closed", size.closed)} title="Informations rejetées ou remplacées" data-closed-group><ul className="di-rows">{pick("closed").map((f) => <DoneRow key={f.fact_id} fact={f} ctx={ctx} hidden={!matches(f)} />)}</ul></CategorySection>}
     {data && !facts.length && !extracting && <p className="di-muted" data-facts-empty>Aucune information extraite pour le moment. Choisissez un document puis lancez l’extraction.</p>}
-    <details className="di-more" data-auto-review open={autoOpen} onToggle={(e) => setAutoOpen(e.currentTarget.open)}><summary>Réponses trouvées par l’analyse automatique{auto.total ? ` (${auto.total})` : ""}</summary>
+    <CategorySection id="auto" count={auto.total} open={Boolean(cats.auto)} onToggle={() => setCats((c) => ({ ...c, auto: !c.auto }))} title="Réponses trouvées par l’analyse automatique" tone="ref" data-auto-review>
       {auto.count > 0 && <button type="button" className="di-btn" data-ef-confirm-all data-dr-validate-high disabled={busy} onClick={() => run(() => new Promise((resolve) => { window.dispatchEvent(new CustomEvent("calepin:confirm-high-candidates", { detail: { done: resolve } })); setTimeout(resolve, 15000); }))}>Confirmer les {plural(auto.count, "information", "informations")} à confiance élevée</button>}
-      <DocumentReview embedded onProgress={setAutoRun} project={project} documents={documents} onOpenCctpQuestionnaire={onOpenCctpQuestionnaire} /></details>
+      <DocumentReview embedded onProgress={setAutoRun} project={project} documents={documents} onOpenCctpQuestionnaire={onOpenCctpQuestionnaire} /></CategorySection>
     {viewed && src && <SourceViewer cctpId={project.id} source={{ attachmentId: src.document_id, page: src.page || null, quote: src.excerpt || "", filename: names[String(src.document_id)] }} position={at >= 0 ? `Information ${at + 1} sur ${reviewable.length}` : ""}
       onClose={() => { const { id, from, opener, top } = viewing; setViewing(null); setTimeout(() => {   // retour exactement là où on était ; après « Suivant », sur la fiche consultée
         if (id === from && opener?.isConnected) { opener.focus({ preventScroll: true }); return window.scrollBy({ top: opener.getBoundingClientRect().top - top, behavior: "instant" }); }   // le contenu au-dessus a pu grandir pendant la lecture

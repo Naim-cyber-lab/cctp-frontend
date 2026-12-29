@@ -52,7 +52,7 @@ export function CctpConsistencyAudit({ project, lotTitles = {}, onOpenLot, onOpe
   const openFix = async (issue, start) => { if (beforeFix && (await beforeFix()) === false) return; setFixing({ issue, start }); };
   const act = (issue, action) => {
     const row = issue.evidence?.[0] || {};
-    if (action === "documents") onOpenDocuments?.();
+    if (action === "documents") onOpenDocuments?.(row.target?.type === "DOCUMENT_CONFLICT");
     else if (action === "lot") onOpenLot?.(row.lotId);
     else if (action === "framing") openDeliverable("field", { fieldKey: { site_occupation: "occupied_site", operation_nature: "project_nature" }[issue.checkType] })?.go();
     else if (action === "text") { const passage = (issue.evidence || []).find((one) => one.origin === "TEXT") || row, link = openDeliverable("cctp", { lotId: passage.lotId, text: String(passage.excerpt || "").replace(/^…|…$/g, "").trim() }); if (link) link.go(); else onOpenLot?.(passage.lotId); }

@@ -7,6 +7,7 @@ import { QuestionForm, reloadCustomQuestions, useCustomQuestions } from "./Feasi
 import { FeasibilityFieldDrawer, reloadOverrides } from "./FeasibilityFieldDrawer";
 import { reloadSectionLayouts, useSectionLayouts } from "./FeasibilitySectionDrawer";
 import { reloadSectionConfig, useSectionConfig } from "./FeasibilitySections";
+import { DeletedSections, SectionRemoval } from "./FeasibilitySectionRemoval";
 import "../library.css";
 import "../framing-library.css";
 
@@ -19,7 +20,7 @@ const TYPE = { select: "Choix unique", number: "Nombre", text: "Texte libre", da
 const fold = (value) => String(value || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
 const plural = (n, word) => `${n} ${word}${n > 1 ? "s" : ""}`;
 
-function SectionSheet({ section, canEdit, onClose, onDone }) {
+function SectionSheet({ section, canEdit, onClose, onDone, onRemove }) {
   const [title, setTitle] = useState(section?.title || ""), [description, setDescription] = useState(section?.description || ""), [busy, setBusy] = useState(false), [error, setError] = useState("");
   const dirty = title !== (section?.title || "") || description !== (section?.description || "");
   const act = async (fn, note) => { setBusy(true); setError(""); try { await fn(); await reloadSectionConfig(null); onDone(note); } catch (reason) { setError(errorText(reason)); setBusy(false); } };
@@ -31,7 +32,8 @@ function SectionSheet({ section, canEdit, onClose, onDone }) {
       <label>Description<textarea rows={3} maxLength={400} value={description} disabled={!canEdit} onChange={(event) => setDescription(event.target.value)} /></label>
       <p className="lib-hint">Utilisée dans vos prochains projets. Ceux déjà créés ne changent pas.</p>
       {canEdit && <div className="lib-actions"><button type="submit" className="lib-main" data-framing-section-save disabled={busy || !title.trim() || !dirty}>Enregistrer</button>
-        {section && <button type="button" data-framing-section-hide disabled={busy || dirty} onClick={() => act(() => send(`${SECTIONS}/${section.key}`, "PUT", body(!section.hidden)), section.hidden ? "Section de nouveau affichée." : "Section masquée.")}>{section.hidden ? "Afficher la section" : "Masquer la section"}</button>}</div>}
+        {section && <button type="button" data-framing-section-hide disabled={busy || dirty} onClick={() => act(() => send(`${SECTIONS}/${section.key}`, "PUT", body(!section.hidden)), section.hidden ? "Section de nouveau affichée." : "Section masquée.")}>{section.hidden ? "Afficher la section" : "Masquer la section"}</button>}
+        {section?.custom && <button type="button" data-framing-section-delete disabled={busy || dirty} onClick={onRemove}>Supprimer la section</button>}</div>}
     </form></LibDrawer>;
 }
 
@@ -58,9 +60,9 @@ function Consequences({ question, canEdit, leaving, onClose, onEditRules, onOpen
 
 /** Bibliothèque › Faisabilité › Cadrage : toutes les questions posées au début d'une étude. Aucune réponse d'un ancien projet n'y est reprise. */
 export function FramingLibrary({ canEdit, check, onOpenRules }) {
-  const sections = useSectionConfig(null)?.sections, data = useCustomQuestions(null), layouts = useSectionLayouts(null);
+  const config = useSectionConfig(null), sections = config?.sections, data = useCustomQuestions(null), layouts = useSectionLayouts(null);
   const [standard, setStandard] = useState(null), [rules, setRules] = useState([]), [query, setQuery] = useState(""), [kind, setKind] = useState("all"), [open, setOpen] = useState({ project: true });
-  const [section, setSection] = useState(null), [question, setQuestion] = useState(null), [seen, setSeen] = useState(null), [field, setField] = useState(null), [note, setNote] = useState(""), [error, setError] = useState(""), [busy, setBusy] = useState(false);
+  const [section, setSection] = useState(null), [removing, setRemoving] = useState(null), [question, setQuestion] = useState(null), [seen, setSeen] = useState(null), [field, setField] = useState(null), [note, setNote] = useState(""), [error, setError] = useState(""), [busy, setBusy] = useState(false);
   const load = useCallback(() => Promise.all([apiFetch("/feasibility-framing/questions"), apiFetch("/feasibility-rules")]).then(([all, found]) => { setStandard(all.questions); setRules(found.agency.filter((rule) => rule.status !== "ARCHIVED")); setError(""); }, (reason) => setError(errorText(reason))), []);
   useEffect(() => { load(); }, [load]);
   if (!sections || !data || !standard) return <p className="lib">{error || "Chargement…"}</p>;
@@ -105,7 +107,9 @@ export function FramingLibrary({ canEdit, check, onOpenRules }) {
           <button type="button" data-framing-section-open onClick={() => setSection(one)}>{canEdit ? "Modifier la section" : "Voir la section"}</button></header>
         {unfolded && <>{one.description && <p className="lib-hint">{one.description}</p>}{!rows.length && <p className="lib-empty">Aucune question dans cette section.</p>}
           {groups.map((group) => <div key={group}>{group && <h4>{group}</h4>}<ul>{rows.filter((row) => (row.group || "") === group).map(card)}</ul></div>)}</>}</section>; })}
-    {section && <SectionSheet section={section.key ? section : null} canEdit={canEdit} onClose={() => setSection(null)} onDone={closed} />}
+    {section && <SectionSheet section={section.key ? section : null} canEdit={canEdit} onClose={() => setSection(null)} onDone={closed} onRemove={() => { setRemoving(section); setSection(null); }} />}
+    {removing && <SectionRemoval section={removing} scope="agency" onClose={() => setRemoving(null)} onDone={async (text) => { setRemoving(null); await Promise.all([reloadSectionConfig(null), reloadCustomQuestions(null)]); closed(text); }} />}
+    {canEdit && <DeletedSections rows={config.deleted?.agency} scope="agency" onDone={async (text) => { await Promise.all([reloadSectionConfig(null), reloadCustomQuestions(null)]); closed(text); }} onError={setError} />}
     {seen && <Consequences question={seen.row} leaving={seen.leaving} canEdit={canEdit} onClose={() => setSeen(null)} onOpenRules={onOpenRules} onEditRules={() => { setField({ row: seen.row, tab: "rules" }); setSeen(null); }} onRemove={() => show(seen.row, false)} />}
     {field && <FeasibilityFieldDrawer key={field.row.key} fieldKey={field.row.key} startTab={field.tab} definition={{ label: field.row.standardLabel, type: field.row.kind }} options={field.row.options.filter((option) => !option.own)} onClose={() => { setField(null); load(); }} />}
     {question && <LibDrawer title={question.id ? question.label : "Nouvelle question"} onClose={() => setQuestion(null)} dirty={canEdit && !question.id} data-framing-question-sheet>

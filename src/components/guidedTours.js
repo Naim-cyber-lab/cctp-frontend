@@ -320,7 +320,7 @@ async function writeLot(io) {
   await sleep(1500);
   const editor = document.querySelector("[data-editor-actions]")?.closest("section, main, div");
   if (editor) await highlight(editor, 1500);
-  io.say("Le texte du lot est rédigé. Relisez-le : vous pouvez le modifier directement, ou me demander une reformulation. Utilisez « Aperçu du CCTP » pour voir l’ensemble.");
+  io.say("Le texte du lot est rédigé. Relisez-le : vous pouvez le modifier directement, ou me demander une reformulation. Utilisez « Document final » pour voir l’ensemble.");
 }
 
 // --- Lancer une consultation : assistant en 6 étapes de la page Consultation --------------------------

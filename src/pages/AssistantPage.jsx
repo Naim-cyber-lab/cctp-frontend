@@ -69,7 +69,7 @@ import { ChapterReusePanel } from "../components/ChapterReusePanel";
 import { ChapterSuggestions } from "../components/ChapterSuggestions";
 import { useWorkspaces } from "../hooks/useWorkspaces";
 import { PastWorksDialog } from "../components/PastWorks";
-import { AnswersMenu, ArticleTools, CctpViews, LotOutline, showArticle } from "../components/CctpViews";
+import { AnswersMenu, ArticleTools, CctpViews, articlesIn, LotOutline, showArticle } from "../components/CctpViews";
 import { InsertedWorkSheet, WorkSheet } from "../components/ProjectWorkSheet";
 import { CctpConsistencyAudit } from "../components/CctpConsistencyAudit";
 import { DocumentComments } from "../components/DocumentComments";
@@ -1328,6 +1328,15 @@ export function AssistantPage({
     await deleteAttachment(projectId, file.id);
     await refreshDocuments();
   };
+  // CCTP-UX-09 : ouvrages lus dans les documents, créés sans quitter le questionnaire. La saisie en cours part d'abord, puis l'état enregistré (avec sources et points à confirmer) est repris tel quel.
+  const createDetectedWorks = async (works) => {
+    await onSave(sectionPayload(generated, editedHtml), { stay: true });
+    const result = await apiFetch(`/cctps/${projectId}/facts/work-candidates/create-many`, { method: "POST", body: JSON.stringify({ works: works.map((work) => ({ ...work, lot_id: chapter.id })) }) });
+    const fresh = await apiFetch(`/cctps/${projectId}`), next = fresh.sections?.[chapter.id]?.questionnaire?.state;
+    if (next?.works) setQState(next);
+    window.dispatchEvent(new CustomEvent("calepin:project-changed", { detail: { projectId } }));
+    return result;
+  };
   const sectionPayload = (content, html = editedHtml, overrides = {}) => {
     const mode = overrides.contentMode || contentMode;
     const target = overrides.docMode || docMode;
@@ -1811,10 +1820,17 @@ export function AssistantPage({
     await onSave({ ...payload, questionnaire: { ...payload.questionnaire, state: next } }, { stay: true });
     await openWork(id);
   };
+  const changeTexts = (workId, change) => { setQState((current) => ({ ...current, workTexts: { ...(current.workTexts || {}), [workId]: change(current.workTexts?.[workId] || {}) } })); setDocumentDirty(true); };
+  // CCTP-UX-10 : ce que la rédaction du lot contient aujourd'hui pour cet ouvrage (null : rien n'est encore rédigé)
+  const writtenOf = (workId) => {
+    const html = editedHtml || (generated ? textToHtml(generated) : ""); if (!html) return null;
+    const page = document.createElement("div"); page.innerHTML = html; const found = articlesIn(page, qState.works).find((row) => row.workId === workId);
+    return found ? found.end().flatMap((node) => (node.matches("ul, ol") ? [...node.children] : [node])).map((node) => node.textContent.replace(/\s+/g, " ").replace(/^[-•–]\s*/, "").trim()).filter(Boolean) : null;
+  };
   const sheetWork = sheet?.workId && qState.works.some((work) => work.id === sheet.workId);
   const goToAnswer = (workId, questionId) => { setFocusQuestion({ workId, questionId, at: Date.now() }); setReviewing(true); };
   const workSheet = <>{sheetWork && manifest && createPortal(<WorkSheet key={sheet.workId} projectId={projectId} lotName={chapter.title} manifest={manifest} state={qState} workId={sheet.workId} start={sheet.tab} isAgency={isAgency} written={Boolean(generated.trim())} onClose={() => setSheet(null)} onGo={goToAnswer} onSaveAnswers={saveSheet}
-      onTexts={(workId, change) => { setQState((current) => ({ ...current, workTexts: { ...(current.workTexts || {}), [workId]: change(current.workTexts?.[workId] || {}) } })); setDocumentDirty(true); }}
+      onTexts={changeTexts}
       onSaveModel={async (workId) => { const root = previewRef.current; await onSave(sectionPayload(root?.innerText?.trim() || generated, root?.innerHTML || editedHtml), { stay: true }); setTemplateWork(workId); }}
       onRewrite={async (name) => { await generateFromQuestionnaire("cctp", manifest); showArticle(() => previewRef.current, qState.works, { workId: sheet.workId, title: name }); }} />, document.body)}
     {sheet?.article && createPortal(<InsertedWorkSheet projectId={projectId} article={sheet.article} kept={qState.pastTexts?.[sheet.article.past]?.source ? qState.pastTexts[sheet.article.past] : null} lotName={chapter.title} onClose={() => setSheet(null)} onShow={(row) => showArticle(() => previewRef.current, qState.works, { title: row.title })} onFollow={followInserted} />, document.body)}
@@ -1890,7 +1906,10 @@ export function AssistantPage({
             setDocumentDirty(true);
           }}
           onOpenWork={openWork}
-          onFlush={() => onSave(sectionPayload(generated, editedHtml), { stay: true })}
+          onWorkTexts={changeTexts}
+          writtenOf={writtenOf}
+          onShowInDocument={(workId) => { setReviewing(false); showArticle(() => previewRef.current, qState.works, { workId }); }}
+          onCreateDetected={createDetectedWorks}
           onOrigin={(workId, patch) => {
             setQState((current) => ({ ...current, templateOrigin: { ...(current.templateOrigin || {}), [workId]: { ...(current.templateOrigin?.[workId] || {}), ...patch } } }));
             setDocumentDirty(true);

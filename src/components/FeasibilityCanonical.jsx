@@ -12,7 +12,7 @@ import { ProjectAnswerReview } from "./ProjectAnswerReview";
 import { InlinePersonalizationTrigger } from "./InlinePersonalization";
 import { FeasSectionHost, MovedFieldsSlot, SectionPencil, canDropField, dragFieldKey, moveFieldToSection, placeFields, slotOf, NATIVE_SECTION, useMovedSlots, useSectionLayouts } from "./FeasibilitySectionDrawer";
 import { AdoptionNotice, CustomQuestions } from "./FeasibilityCustomQuestions";
-import { SectionMenu, SectionsToolbar, getSectionScope, useSectionConfig } from "./FeasibilitySections";
+import { SectionMenu, SectionNote, SectionsToolbar, getSectionScope, useSectionConfig } from "./FeasibilitySections";
 import { FeasFieldHost, FeasFieldPencil, answerText, fieldLabel, reloadOverrides, useFeasOverrides, visibleCodes } from "./FeasibilityFieldDrawer";
 
 const getCanonical = (id) => apiFetch(`/cctps/${id}/feasibility/canonical`);
@@ -162,16 +162,17 @@ function CadrageSections({ projectId, editable, standard, fragments = {}, state,
     <span className="muted" role="status" data-canon-saving>{saving ? "Enregistrement…" : "Enregistré"}</span>
     {editable && <span className="cadrage-custom"><button type="button" data-cadrage-customize aria-expanded={custom} onClick={() => setCustom(!custom)}>Personnaliser le cadrage</button></span>}
     <CategoryTools onAll={() => keep(Object.fromEntries([...visible.map((section) => [section.key, true]), ["review", true]]))} onNone={() => keep({})} /></div>
-    <div className="cadrage-custom-panel" hidden={!custom}><SectionsToolbar projectId={projectId} editable={editable} /><small className="muted">Ouvrez une section pour la renommer, la déplacer, la masquer ou choisir ses questions.</small></div>
+    <div className="cadrage-custom-panel" hidden={!custom}><SectionsToolbar projectId={projectId} editable={editable} /><small className="muted">Le menu « … » d’une section permet de la renommer, de la déplacer, de la masquer ou de la supprimer. Ouvrez-la pour choisir ses questions.</small></div>
+    <SectionNote projectId={projectId} />
     <div className={`cadrage-list${custom ? " is-custom" : ""}`}>{visible.map((section) => {
     const index = keys.indexOf(section.key), menu = <SectionMenu section={section} index={index} total={keys.length} keys={keys} projectId={projectId} editable={editable} />;
     const [summary, body] = standard[section.key] || [section.description || "Questions ajoutées", null];
-    return <CadrageSection key={section.key} id={section.key} projectId={projectId} editable={editable} status={status[section.key]} open={Boolean(open[section.key])} onToggle={toggle} title={section.title} summary={section.description || summaryFor(section.key, summary)} menu={menu} showPencil={section.key === "project" || section.key === "existing"}>{body}</CadrageSection>;
+    return <CadrageSection key={section.key} id={section.key} projectId={projectId} editable={editable} status={status[section.key]} custom={section.custom} open={Boolean(open[section.key])} onToggle={toggle} title={section.title} summary={section.description || summaryFor(section.key, summary)} menu={menu} showPencil={section.key === "project" || section.key === "existing"}>{body}</CadrageSection>;
   })}<CategorySection id="review" title="Documents et réponses à vérifier" icon={FileSearch} summary={<small>Ce que Calepin a lu, d’où vient chaque réponse, et vos documents</small>} count={(facts || []).filter((one) => ["PROPOSED", "CONFLICT"].includes(one.status)).length || "À jour"} tone={(facts || []).some((one) => ["PROPOSED", "CONFLICT"].includes(one.status)) ? "error" : "ref"} open={Boolean(open.review)} onToggle={toggle}><MovedFieldsSlot sectionId="review" /></CategorySection></div></>;
 }
 
 /** FEAS-UX-01 : section fermée au départ ; son titre, son résumé et son état restent visibles. */
-function CadrageSection({ id, title, summary, children, projectId, editable, menu, showPencil, status, open, onToggle }) {
+function CadrageSection({ id, title, summary, children, projectId, editable, menu, showPencil, status, custom, open, onToggle }) {
   const [label, tone] = STATUS[status?.code] || ["Questions ajoutées", "ref"];
   const ov = useFeasOverrides(projectId), [dropError, setDropError] = useState("");
   // FEAS-SECTIONS-DND-001 : déposer un champ sur une section l'y affiche (la poignée « ⋮⋮ » d'un champ le fait glisser)
@@ -181,8 +182,8 @@ function CadrageSection({ id, title, summary, children, projectId, editable, men
     event.preventDefault(); setDropError("");
     try { await moveFieldToSection({ key: dragFieldKey(event), targetSection: id, projectId, overrides: ov, getScope: getSectionScope, reloadOverrides }); } catch (reason) { setDropError(reason?.detail?.message || reason?.message || "Déplacement impossible."); }
   } : undefined;
-  return <CategorySection id={id} data-cadrage-section={id} data-cadrage-status={status?.code} onDragOver={onDragOver} onDrop={onDrop} title={title} icon={SECTION_ICON[id] || ClipboardList} summary={<small data-cadrage-section-summary>{summary}</small>} count={label} tone={tone} open={open} onToggle={onToggle}>
-    <div className="cadrage-tools">{showPencil && <SectionPencil sectionId={id} projectId={projectId} />}{menu}</div>{children}<MovedFieldsSlot sectionId={id} /><MovedFieldsSlot sectionId={`info-${id}`} />{dropError && <small className="err" role="alert" data-field-drop-error>{dropError}</small>}<CustomQuestions sectionId={id} projectId={projectId} editable={editable} /></CategorySection>;
+  return <CategorySection id={id} data-cadrage-section={id} data-cadrage-status={status?.code} onDragOver={onDragOver} onDrop={onDrop} title={title} icon={SECTION_ICON[id] || ClipboardList} summary={<small data-cadrage-section-summary>{summary}</small>} count={label} tone={tone} actions={editable && menu} data-section-custom={custom || undefined} open={open} onToggle={onToggle}>
+    {showPencil && <div className="cadrage-tools"><SectionPencil sectionId={id} projectId={projectId} /></div>}{children}<MovedFieldsSlot sectionId={id} /><MovedFieldsSlot sectionId={`info-${id}`} />{dropError && <small className="err" role="alert" data-field-drop-error>{dropError}</small>}<CustomQuestions sectionId={id} projectId={projectId} editable={editable} /></CategorySection>;
 }
 /** Compléments d'une section : mêmes identifiants et mêmes réponses qu'avant, rangés avec leur sujet. */
 function SectionComplements({ section, state, update, editable, id, ov }) {

@@ -36,7 +36,7 @@ export function VersionSources({ work, version, use = "answers" }) {
 
 /** LIB-UX-14 : l'ouvrage tel qu'il sera écrit dans ce projet, avant ou après sa reprise.
  *  `texts` : textes propres à cet ouvrage dans ce projet ; `model` : modèle d'agence à mettre à jour ({ id, name, texts }). */
-export function WorkPeek({ cctpId, name, family, answers, project, texts, onTexts, model, onModelSaved, original, questions, pending = false, start = "answers", factsPanel, sourcePanel, rules = null, canAgency = false }) {
+export function WorkPeek({ cctpId, name, family, answers, project, texts, onTexts, model, onModelSaved, original, questions, pending = false, start = "answers", factsPanel, sourcePanel, rules = null, canAgency = false, only = "", after }) {
   const [tab, setTab] = useState(start), [open, setOpen] = useState("");
   const draft = (own, more = {}) => previewPastWork(cctpId, { ...more, name: name.slice(0, 300), family: family || "", answers, project: project || {}, texts: own, original: String(original || "").slice(0, 30000) });
   const preview = useWorkPreview(() => draft(texts), JSON.stringify([name, family, answers, project, texts]), tab === "writing");
@@ -54,10 +54,11 @@ export function WorkPeek({ cctpId, name, family, answers, project, texts, onText
       done: "Appliqué à ce projet et enregistré en brouillon pour votre agence. Publiez-le pour vos futurs projets.",
       save: async (mode, text) => { const scope = { families: [family], worksOnly: true }; await saveWritingBlockOverride(block, text, mode, null, scope); await setProjectWritingBlock(cctpId, block, mode, text, { scope, agency: true }); if (texts[block]) drop(block); }, test: (mode, text) => test(block, mode, text) }] : [])];
   return <div className="work-peek" data-work-peek>
-    <div className="lib"><WorkTabs label={`Détail de ${name}`} tab={tab} onTab={setTab} tabs={rules ? [["answers", "Caractéristiques"], ["writing", "Texte CCTP"], ["rules", "Règles métier"], ["source", "Origine"]] : [["answers", "Caractéristiques"], ["writing", "Aperçu CCTP"], ["source", "Sources"]]} /></div>
+    {!only && <div className="lib"><WorkTabs label={`Détail de ${name}`} tab={tab} onTab={setTab} tabs={rules ? [["answers", "Caractéristiques"], ["writing", "Texte CCTP"], ["rules", "Règles métier"], ["source", "Origine"]] : [["answers", "Caractéristiques"], ["writing", "Aperçu CCTP"], ["source", "Sources"]]} /></div>}
     {tab === "rules" && <WorkRules {...rules} onBlock={(block) => { setOpen(block); setTab("writing"); }} />}
     {tab === "answers" && factsPanel}
     {tab === "writing" && <div className="lib"><WorkWriting state={preview} questions={questions} original={original} texts={texts} targets={targets} onReset={drop} projectId={cctpId} onStandard={() => draft({}, { standard: true })} open={open} onOpened={() => setOpen("")} /></div>}
+    {after?.(preview)}
     {tab === "source" && sourcePanel}
   </div>;
 }

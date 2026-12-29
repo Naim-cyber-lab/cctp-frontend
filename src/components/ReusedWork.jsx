@@ -40,7 +40,7 @@ export function CompatibilityAlerts({ rows = [], onOpenProof, onGo }) {
 }
 
 /** BIB-07 : le même questionnaire, réduit à ce qui demande une décision. Quatre états par réponse : reprise de l'agence, lue dans les documents du projet, à vérifier, manquante. */
-export function ReusedWork({ work, origin, adapt, labels, renderField, onSaveModel, alerts = [], fromDocuments = [], doubts = [], missing = [], onGo, onOpenProof, onOrigin }) {
+export function ReusedWork({ work, origin, toAdapt = 0, adapt, labels, renderField, onSaveModel, alerts = [], fromDocuments = [], doubts = [], missing = [], onGo, onOpenProof, onOrigin }) {
   const [open, setOpen] = useState(false);
   const values = origin.values || {}, taken = Object.keys(values).filter((id) => filled(work.answers[id]));
   const changed = taken.filter((id) => show(work.answers[id]) !== show(values[id]));
@@ -64,7 +64,7 @@ export function ReusedWork({ work, origin, adapt, labels, renderField, onSaveMod
     <p>{onGo && <button type="button" onClick={() => onGo(row.questionId)}>Modifier</button>}<button type="button" data-reused-accept onClick={() => onOrigin?.(accept([row]))}>{row.status === "CONFLICT" ? "Garder quand même" : "C’est bon"}</button>{row.documentId && onOpenProof && <button type="button" onClick={() => onOpenProof({ documentId: row.documentId, page: row.page, excerpt: row.excerpt })}>Voir la source</button>}</p></li>;
   return (
     <section className="rw" data-reused-work>
-      <header><div><b>{origin.templateId ? "Modèle réutilisé" : "Ouvrage réutilisé"}</b><small>{origin.past || origin.templateName}</small></div><span data-reused-left className={validated ? "" : toCheck + left.length ? "is-open" : ""}>{validated ? "Validé" : left.length ? plural(left.length, "information à adapter", "informations à adapter") : toCheck ? plural(toCheck, "point à vérifier", "points à vérifier") : "Prêt pour ce projet"}</span></header>
+      <header><div><b>{origin.templateId ? "Modèle réutilisé" : "Ouvrage réutilisé"}</b><small>{origin.past || origin.templateName}</small></div><span data-reused-left className={validated ? "" : toCheck + left.length + toAdapt ? "is-open" : ""}>{validated ? "Validé" : Math.max(left.length, toAdapt) ? plural(Math.max(left.length, toAdapt), "information à adapter", "informations à adapter") : toCheck ? plural(toCheck, "point à vérifier", "points à vérifier") : "Prêt pour ce projet"}</span></header>
       <dl className="rw-counts" data-reused-counts><div><dd data-count-ready>{ready.length}</dd><dt>{ready.length > 1 ? "Préremplies" : "Préremplie"}</dt></div><div className={toCheck ? "is-check" : ""}><dd data-count-check>{toCheck}</dd><dt>À vérifier</dt></div><div><dd data-count-fill>{toFill}</dd><dt>À compléter</dt></div></dl>
       <div className="rw-bar" role="progressbar" aria-label="Avancement de l’ouvrage repris" aria-valuemin={0} aria-valuemax={total} aria-valuenow={ready.length}><i style={{ width: `${total ? (ready.length / total) * 100 : 0}%` }} /></div>
       {(toCheck > 0 || adapt.length > 0 || others.length > 0) && <h5>Ce qui demande votre attention</h5>}

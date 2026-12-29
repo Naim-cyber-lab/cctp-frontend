@@ -18,9 +18,10 @@ export function useCustomQuestions(projectId) {
   useEffect(() => {
     let alive = true;
     const sync = () => alive && cacheProject === (projectId || null) && setData(cache);
-    window.addEventListener("calepin:custom-questions", sync);
+    const moved = () => reload(projectId).catch(() => {});
+    window.addEventListener("calepin:custom-questions", sync); window.addEventListener("calepin:custom-questions-changed", moved);
     if (!cache || cacheProject !== (projectId || null)) reload(projectId).catch(() => {}); else setData(cache);
-    return () => { alive = false; window.removeEventListener("calepin:custom-questions", sync); };
+    return () => { alive = false; window.removeEventListener("calepin:custom-questions", sync); window.removeEventListener("calepin:custom-questions-changed", moved); };
   }, [projectId]);
   return data;
 }
