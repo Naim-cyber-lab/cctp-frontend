@@ -75,7 +75,7 @@ function WorkCard({ proposal, merged, onUnmerge, lotLabel, lotId, families, ques
     : { url: "/work-candidates/create", body: { ...body, work_id: undefined, validate_facts: true, confirm_duplicate: confirm }, kind: "create" }, state.data?.changes?.length || 0, state.data);
   return <li ref={(n) => { card.current = n; if (existing) ref.current = n; }} hidden={hidden} className="di-card di-work" data-work-candidate={proposal.id} data-work-kind="WORK" data-work-nature={proposal.nature.code} data-work-facts={factIds.join(" ")} data-work-article={proposal.article || ""}>
     <div className="di-head">{ready && <input type="checkbox" checked={selected} aria-label={`Sélectionner ${form.name}`} data-work-select onChange={onSelect} />}<div><h4 data-work-title>{form.name}</h4>
-      <p className="di-sub">{[lotLabel, family || "type à préciser", form.location].filter(Boolean).join(" · ")}</p>
+      <p className="di-sub">{[lotLabel, family || "type à préciser", proposal.phase, proposal.article && !proposal.article.includes("§") && `article ${proposal.article}`, form.location].filter(Boolean).join(" · ")}</p>
       <p className="di-sub" data-work-prefilled>{many(review.kept.length, "réponse prête", "réponses prêtes")}{wait ? `, ${wait} à confirmer` : ""}{prescriptions.length ? `, ${many(prescriptions.length, "prescription gardée", "prescriptions gardées")}` : ""}{agency ? `, ${many(agency.answers.length, "réponse de votre agence", "réponses de votre agence")}` : ""}</p><SourceLink proposal={proposal} onSource={onSource} /></div>
       <em className={`di-chip ${ready && !wait ? "is-applied" : "is-check"}`} data-card-status>{existing ? "À compléter" : !form.family ? "Type à préciser" : proposal.same.length ? "Doublon possible" : wait ? "À confirmer" : "Prêt à créer"}</em></div>
     {state.data?.conflicts > 0 && <Need data-work-conflicts action={<button type="button" className="link-button" onClick={() => details(goAnswers)}>Choisir</button>}>{many(state.data.conflicts, "réponse différente déjà saisie", "réponses différentes déjà saisies")} dans cet ouvrage : rien n’est écrasé sans votre accord.</Need>}
@@ -191,11 +191,14 @@ export function WorkCandidates({ section, extra = null, extraCount = 0, shows = 
   const all = proposals?.proposals || [];
   const { works, loose, later, kept } = splitProposals(proposals, merged, promoted), seen = (list) => list.filter(shows).length;
   const extrasOf = (id) => all.filter((p) => merged[p.id]?.to === id).map((p) => ({ proposal: p, ...merged[p.id] }));
-  const [forms, setForms] = useState({}), [selection, setSelection] = useState([]);
+  const [forms, setForms] = useState({}), [selection, setSelection] = useState([]), [group, setGroup] = useState(false);
   const onForm = (id, body) => setForms((f) => ({ ...f, [id]: body }));
   const eligible = works.filter((p) => forms[p.id] && shows(p)).map((p) => p.id), chosen = selection.filter((id) => eligible.includes(id));
   const toggle = (id) => setSelection((s) => (s.includes(id) ? s.filter((x) => x !== id) : [...s, id]));
-  const createMany = async () => { if (await act({ url: "/work-candidates/create-many", body: { works: chosen.map((id) => forms[id]) }, kind: "createMany" })) setSelection([]); };
+  // SCAN-13 : article recopié d'une phase à l'autre. Une carte corrigée à la main reste à part, comme sur le serveur.
+  const twinOf = (id) => { const { twin } = works.find((p) => p.id === id), f = forms[id]; return !twin || f.agency || Object.keys(f.decisions || {}).length ? id : JSON.stringify([twin, f.name, f.family, f.suggestions.map((s) => [s.question_id, s.answer]).sort(), [...f.prescriptions].sort(), f.complements]); };
+  const distinct = new Set(chosen.map(twinOf)).size, copies = chosen.length - distinct, total = group && copies ? distinct : chosen.length;
+  const createMany = async () => { if (await act({ url: "/work-candidates/create-many", body: { works: chosen.map((id) => forms[id]), group: group && copies > 0 }, kind: "createMany" })) setSelection([]); };
   const shared = { base, names, onSource, busy, act, revision, questions: proposals?.questions, families: proposals?.families || [] };
   // seuls les ouvrages réellement proposés peuvent recevoir une prestation
   const near = (p) => ({ ...p, targets: (p.targets || []).filter((t) => works.some((w) => w.id === t.proposalId)) });
@@ -203,8 +206,11 @@ export function WorkCandidates({ section, extra = null, extraCount = 0, shows = 
   return <>
     {works.length > 0 && <CategorySection {...section("works", seen(works))} title="Ouvrages identifiés" tone="info" hint="Rien n’est créé sans votre accord. Les réponses déduites restent à confirmer." data-work-candidates>
       {eligible.length > 1 && <div className={`di-bulk${chosen.length ? " is-active" : ""}`} data-work-bulk><label><input type="checkbox" data-work-select-all checked={chosen.length === eligible.length} onChange={() => setSelection(chosen.length === eligible.length ? [] : eligible)} /> Sélectionner les ouvrages prêts ({eligible.length})</label>
-        {chosen.length > 0 && <button type="button" className="di-btn is-primary" data-work-create-many disabled={busy} onClick={createMany}><Check size={15} />{chosen.length > 1 ? `Créer les ${chosen.length} ouvrages` : "Créer l’ouvrage sélectionné"}</button>}
-        {eligible.length < works.length && <small>Les autres attendent une précision : type d’ouvrage, conflit ou ouvrage déjà présent.</small>}</div>}
+        {chosen.length > 0 && <button type="button" className="di-btn is-primary" data-work-create-many disabled={busy} onClick={createMany}><Check size={15} />{total > 1 ? `Créer les ${total} ouvrages` : "Créer l’ouvrage sélectionné"}</button>}
+        {copies > 0 && <fieldset className="di-twins" data-work-twins><legend>{many(copies, "ouvrage est recopié à l’identique", "ouvrages sont recopiés à l’identique")} dans une autre phase ou un autre chapitre :</legend>
+          <label><input type="radio" name="work-twins" checked={!group} data-twins-apart onChange={() => setGroup(false)} /><span><b>Un ouvrage par phase</b> ({chosen.length} ouvrages) : quantités et réponses propres à chaque phase</span></label>
+          <label><input type="radio" name="work-twins" checked={group} data-twins-group onChange={() => setGroup(true)} /><span><b>Regrouper les identiques</b> ({many(distinct, "ouvrage", "ouvrages")}) : un seul questionnaire, avec les lieux de toutes les phases</span></label></fieldset>}
+        {eligible.length < works.length && <small>Les autres attendent une précision : type d’ouvrage, conflit ou ouvrage déjà présent dans le projet.</small>}</div>}
       <ul className="di-list">{works.map((p) => <WorkCard key={p.id} hidden={!shows(p)} proposal={p} matches={agencyMatches[p.id]} selected={chosen.includes(p.id)} onSelect={() => toggle(p.id)} onForm={onForm} merged={extrasOf(p.id)} onUnmerge={(id) => setMerged((m) => { const n = { ...m }; delete n[id]; return n; })} lotLabel={proposals.lotLabel} lotId={proposals.lotId} {...shared} />)}</ul></CategorySection>}
     {loose.length + extraCount > 0 && <CategorySection {...section("loose", seen(loose) + extraCount)} title="Prestations et informations à rattacher" tone="warn" hint="Ce ne sont pas des ouvrages à part entière, ou Calepin ne sait pas encore à quel ouvrage elles appartiennent." data-loose-group>
       {extra}{loose.length > 0 && <ul className="di-list">{loose.map(looseCard)}</ul>}</CategorySection>}

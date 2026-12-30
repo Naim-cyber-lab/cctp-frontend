@@ -105,7 +105,7 @@ export function DetectedWorks({ data, onCreate, onDone }) {
   return <div className="pw" data-detected-works>
     <span className="pl-works-intro">Les réponses lues sont reprises avec leur source. Celles qui sont incertaines resteront à confirmer.</span>
     <ul>{works.map((one) => <li key={one.id} className={picked.includes(one.id) ? "is-picked" : undefined} data-detected-work={one.id}><label className="pw-head"><span className="pw-check"><input type="checkbox" disabled={!one.ready || busy} checked={picked.includes(one.id)} onChange={() => setPicked(picked.includes(one.id) ? picked.filter((id) => id !== one.id) : [...picked, one.id])} /></span>
-      <span className="pw-name"><b>{one.name}</b><small>{[one.familyLabel, one.location, one.page && `page ${one.page}`, plural(one.answers, "réponse lue", "réponses lues")].filter(Boolean).join(" · ")}</small>{!one.ready && <small className="pl-detected-why">{one.why}</small>}</span></label>
+      <span className="pw-name"><b>{one.name}</b><small>{[one.familyLabel, one.phase, one.location, one.page && `page ${one.page}`, plural(one.answers, "réponse lue", "réponses lues")].filter(Boolean).join(" · ")}</small>{!one.ready && <small className="pl-detected-why">{one.why}</small>}</span></label>
       {!one.ready && <button type="button" className="link-button" onClick={() => window.dispatchEvent(new CustomEvent("calepin:open-fact", { detail: { factId: one.factId } }))}>Régler dans Documents</button>}</li>)}</ul>
     {error && <p role="alert" className="pl-detected-why">{error}</p>}
     {skipped.length > 0 && <p role="alert" className="pl-detected-why" data-detected-skipped>Non créé : {skipped.map((one) => `${one.name} (${one.reason})`).join(" ; ")}</p>}
@@ -121,7 +121,7 @@ export function useDetectedWorks(projectId, active, again) {
     let live = true;
     apiFetch(`/cctps/${projectId}/facts/work-proposals`).then((found) => live && setData({ works: (found.proposals || []).filter((one) => one.nature?.code === "AUTONOMOUS").map((one) => {
       const why = !one.family ? "Type d’ouvrage à préciser." : one.inConflict ? "Valeurs contradictoires à trancher." : one.same?.length ? `Un ouvrage au nom proche existe déjà : « ${one.same[0].label} ».` : "";
-      return { id: one.id, name: one.name, familyLabel: one.familyLabel, location: one.location, page: one.source?.page, answers: (one.items || []).filter((item) => item.questionId && !item.identity).length, factId: one.sourceFactId || one.factIds[0], ready: !why, why,
+      return { id: one.id, name: one.name, familyLabel: one.familyLabel, phase: one.phase, location: one.location, page: one.source?.page, answers: (one.items || []).filter((item) => item.questionId && !item.identity).length, factId: one.sourceFactId || one.factIds[0], ready: !why, why,
         body: { fact_ids: one.factIds, name: one.name, family: one.family, location: one.location || null, lot_id: found.lotId, validate_facts: true, decisions: {}, prescriptions: (one.prescriptions || []).map((row) => row.text) } };
     }) }), (reason) => live && setData([403, 404].includes(reason.status) ? { works: [] } : { works: [], error: true }));
     return () => { live = false; };
