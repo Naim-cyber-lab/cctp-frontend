@@ -23,18 +23,18 @@ export function textOf(element) {
 }
 
 // « 2.50 m de hauteur » : le nombre est une cote, il compte dans la comparaison ; « 1.2 Cloisons » : c'est un numéro d'article, ignoré
-const isQuantity = (value) => /^\s*\d+(?:\.\d+)+\s/.test(value) && !isNumberedTitle(value);
+const isQuantity = (value) => /^\s*\d+[A-Za-z]?(?:\.\d+)+\s/.test(value) && !isNumberedTitle(value);
 export const normalize = (value) =>
   String(value || "")
     .toLocaleLowerCase("fr")
     .normalize("NFD")
     .replace(/[\u0300-\u036f]/g, "")
     .replace(/[’‘]/g, "'")
-    .replace(/^\s*(?:\d+(?:\.\d+)+[\s.\-–—:]*|\d+[.)]\s+|[-–—•]\s+)/, (mark) => (isQuantity(value) ? mark : ""))
+    .replace(/^\s*(?:\d+[A-Za-z]?(?:\.\d+)+[\s.\-–—:]*|\d+[.)]\s+|[-–—•]\s+)/, (mark) => (isQuantity(value) ? mark : ""))
     .replace(/\s+/g, " ")
     .trim();
 
-const NUMBERED = /^(\d+(?:\.\d+)*)[.)]?[\s\-–—:]+[A-ZÀ-ÖØ-Þ]/;
+const NUMBERED = /^((?:\d+[A-Za-z]?(?:\.\d+)+|\d+))[.)]?[\s\-–—:]+[A-ZÀ-ÖØ-Þ]/;
 const isBold = (element) => {
   const strong = element.querySelector("strong,b");
   return Boolean(strong) && textOf(strong) === textOf(element);
@@ -45,7 +45,7 @@ export function headingLevel(element, text = textOf(element)) {
   if (!text || text.length > 140 || ["UL", "OL", "TABLE", "FIGURE"].includes(element.tagName)) return 0;
   const number = text.match(NUMBERED);
   // « 1167 Moe », « 4000 Hz », « 2.50 M » : pas des numéros d'article
-  const article = number && number[1].split(".").every((part) => Number(part) < 100) && (!number[1].includes(".") || isNumberedTitle(text)) && !STREET.test(text);
+  const article = number && number[1].split(".").every((part) => parseInt(part, 10) < 100) && (!number[1].includes(".") || isNumberedTitle(text)) && !STREET.test(text);
   if (article && !(number[1].includes(".") ? /[.;]$/ : /[.;:]$/).test(text)) return number[1].split(".").length;
   if (/^H[1-6]$/.test(element.tagName)) return Number(element.tagName[1]);
   if (/[.;:,]$/.test(text)) return 0;
@@ -272,7 +272,7 @@ export function digestOf(text, localNorms) {
     const line = raw.replace(/\s+/g, " ").trim(), norm = normalize(line);
     if (!norm || seen.has(norm) || localNorms.has(norm) || isTocLine(line)) continue;
     seen.add(norm);
-    if (line.length < 90 && NUMBERED.test(line) && !/[.;:]$/.test(line) && isNumberedTitle(line)) titles.push(line.replace(/^\d+(?:\.\d+)*[.)]?[\s\-–—:]+/, ""));
+    if (line.length < 90 && NUMBERED.test(line) && !/[.;:]$/.test(line) && isNumberedTitle(line)) titles.push(line.replace(/^(?:\d+[A-Za-z]?(?:\.\d+)+|\d+)[.)]?[\s\-–—:]+/, ""));
     else if (norm.length >= 25) passages += 1;
   }
   return { titles, passages };

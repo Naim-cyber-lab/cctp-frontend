@@ -284,12 +284,12 @@ export function ChapterReusePanel({ cctpId, chapterId, chapterTitle, chapterNumb
     const copy = document.importNode(element, true), { source: from, chapterNumber: number } = live.current;
     copy.setAttribute("data-reuse-from", provenance(from));
     const block = readBlocks(Object.assign(document.createElement("div"), { innerHTML: copy.outerHTML }))[0];
-    if (block?.level) setNumber(copy, (value) => value.replace(/^\d+(?=\.)/, String(Math.max(1, Number(number) || 1))));
+    if (block?.level) setNumber(copy, (value) => value.replace(/^\d+[A-Za-z]?(?=\.)/, /^\d+[a-z]$/i.test(number) ? number : String(Math.max(1, Number(number) || 1))));
     return copy;
   };
   const setNumber = (element, change) => {
     const text = document.createTreeWalker(element, NodeFilter.SHOW_TEXT).nextNode();
-    if (text) text.data = text.data.replace(/^(\s*)(\d+(?:\.\d+)*)/, (_, space, value) => space + change(value));
+    if (text) text.data = text.data.replace(/^(\s*)((?:\d+[A-Za-z]?(?:\.\d+)+|\d+))/, (_, space, value) => space + change(value));
   };
   const put = (nodes, place) => {
     const page = root();
@@ -351,7 +351,7 @@ export function ChapterReusePanel({ cctpId, chapterId, chapterTitle, chapterNumb
     const targets = alone ? replacedBlocks(index).slice(0, 1) : replacedBlocks(index);
     if (!targets.length) { insertAt(index, placeFor(index)); return; }
     const { blocks: current } = live.current, [from, to] = alone ? [index, index + 1] : sourceRange(index), start = departure(from, to), nodes = current.slice(from, to).map((block) => clone(block.element));
-    const number = current[index].level ? targets[0].text.match(/^\d+(?:\.\d+)*/)?.[0] : "";
+    const number = current[index].level ? targets[0].text.match(/^(?:\d+[A-Za-z]?(?:\.\d+)+|\d+)/)?.[0] : "";
     if (number) setNumber(nodes[0], () => number);   // l'article garde le numéro qu'il a dans mon document
     targets[0].element.before(...nodes);
     targets.forEach((block) => block.element.remove());

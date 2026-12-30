@@ -2,6 +2,7 @@ const outerNumber = value => String(Math.max(1, Number(value) || 1));
 
 // « 1.1 Objet » est un titre ; « 2.50 m », « 1.5 fois » ou « 2.50 x 3.00 » sont des quantités, à ne jamais modifier.
 const NUMBER = /^(\s|&nbsp;)*\d+(\.\d+(?:\.\d+)*)(?=\s|&nbsp;|$)/;
+const LETTERED = /^(\s|&nbsp;)*\d+[A-Za-z]?(\.\d+(?:\.\d+)*)(?=\s|&nbsp;|$)/;   // « 12a.2.3 » est un titre aussi, mais ce numéro choisi par l'utilisateur n'est jamais remplacé par celui du lot
 const UNIT = new RegExp(
   '^(?:[%‰€°×*/=<>≤≥±+|]|(?:'
   + 'mm|cm|dm|dam|hm|km|m|ml|mL|cl|dl|l|hl|mg|g|kg|t|ms|s|mn|min|h|j|u|ha|'
@@ -19,7 +20,7 @@ const isTitle = rest => {
 
 /** Vrai si la ligne est un titre numéroté (« 1.2 Cloisons »), faux pour une cote ou une quantité (« 2.50 m »). */
 export const isNumberedTitle = (line = '') => {
-  const match = NUMBER.exec(line);
+  const match = LETTERED.exec(line);
   return Boolean(match) && isTitle(line.slice(match[0].length));
 };
 

@@ -1,7 +1,7 @@
 /** 1048 — un seul mécanisme pour retrouver un passage du CCTP réellement rédigé, depuis le questionnaire, une fenêtre ou un document. */
 /** Le texte rédigé et la conséquence calculée diffèrent par des détails de typographie (« respecter: 140 » / « respecter : 140 », apostrophes, puces) : ils ne comptent pas. */
 export const flat = (text) => String(text || "").replace(/[’‘]/g, "'").replace(/\s+/g, " ").replace(/\s+([:;!?.,])/g, "$1").replace(/^\s*[-•–]\s*/, "").trim().toLowerCase();
-const unnumbered = (text) => flat(text).replace(/^\d+(?:\.\d+)*\.?\s*/, "");
+const unnumbered = (text) => flat(text).replace(/^(?:\d+[A-Za-z]?(?:\.\d+)+|\d+)\.?\s*/, "");
 export const passageKey = (text) => flat(text).slice(0, 70);
 /** « none » : lot pas encore rédigé ; « stale » : rédigé, mais sans ce passage ; « ok » : le passage y est. */
 export const passageState = (chapterText, passage) => (!flat(chapterText) ? "none" : flat(chapterText).includes(passageKey(passage)) ? "ok" : "stale");

@@ -37,7 +37,7 @@ function Suggestions({ list, chosen, setChosen }) {
 }
 const suggestionBody = (list, chosen, rows) => list.filter((s) => chosen.includes(`${s.questionId}|${s.answer}`)).map((s) => ({ question_id: s.questionId, answer: s.answer, open_with: s.with || {}, replace: Boolean(rows?.[s.questionId]) }));
 
-const complementOf = (p, apart) => ({ title: p.name, text: p.body && p.body !== p.name ? p.body.replace(/\s*([.;:,]?)\s*\n\s*(?=\p{Lu}|[•\-–])/gu, (_, end) => (end ? `${end} ` : " – ")).replace(/\s*\n\s*/g, " ").replace(/– [•–-]\s*/g, "– ").slice(0, 3900) : "", separate_price: apart });
+const complementOf = (p, apart) => ({ title: p.name, text: p.body && p.body !== p.name ? p.body.replace(/\s*([.;:,]?)\s*\n\s*(?=\p{Lu}|[•\-–])/gu, (_, end) => (end ? `${end} ` : " – ")).replace(/\s*\n\s*/g, " ").replace(/– [•–-]\s*/g, "– ").slice(0, 11900) : "", separate_price: apart });
 
 /** Ce que l'article prescrit et qu'aucune question ne reçoit : gardé tel quel dans l'ouvrage, sauf si on le décoche. */
 function Prescriptions({ list, left, setLeft }) {
@@ -109,7 +109,7 @@ function WorkCard({ proposal, merged, onUnmerge, lotLabel, lotId, families, ques
 }
 
 /** Prestation complémentaire, caractéristique, mise en œuvre, interface, prestation non couverte : à rattacher, à garder ou à rejeter. */
-function LooseCard({ proposal, works, natures, questions, families, base, names, onSource, busy, act, onMerge, onPromote, revision, hidden }) {
+function LooseCard({ proposal, works, natures, questions, families, base, names, onSource, busy, act, onMerge, onPromote, revision, hidden, picker }) {
   const card = useRef(null), review = useReview(proposal.items);
   const nature = proposal.nature, uncovered = nature.code === "UNCOVERED";
   const [mode, setMode] = useState(""), [targets, setTargets] = useState([]), [near, setNear] = useState("");
@@ -134,7 +134,8 @@ function LooseCard({ proposal, works, natures, questions, families, base, names,
   const answerCount = proposal.items.filter((i) => !i.identity).length;
   const option = (value, label) => <label><input type="radio" name={`m-${proposal.id}`} checked={mode === value} data-loose-mode={value} onChange={() => setMode(value)} /><span>{label}</span></label>;
   return <li ref={(n) => { ref.current = n; card.current = n; }} hidden={hidden} className="di-card is-loose" data-work-candidate={proposal.id} data-work-kind={proposal.kind} data-work-nature={nature.code} data-work-facts={proposal.factIds.join(" ")} data-work-article={proposal.article || ""} data-deferred={proposal.deferred || undefined}>
-    <div className="di-head"><div><h4 data-work-title>{proposal.name}</h4><p className="di-sub" data-nature-label>{[nature.label, proposal.location].filter(Boolean).join(" · ")}</p><SourceLink proposal={proposal} onSource={onSource} /></div><em className="di-chip is-check" data-card-status>{proposal.deferred ? "Gardée pour plus tard" : "À rattacher"}</em></div>
+    <div className="di-head">{picker}<div><h4 data-work-title>{proposal.name}</h4><p className="di-sub" data-nature-label>{[nature.label, proposal.phase, proposal.article && !proposal.article.includes("§") && `article ${proposal.article}`, proposal.location].filter(Boolean).join(" · ")}</p><SourceLink proposal={proposal} onSource={onSource} /></div><em className="di-chip is-check" data-card-status>{proposal.deferred ? "Gardée pour plus tard" : "À rattacher"}</em></div>
+    {proposal.concerned?.length > 0 && <p className="di-muted" data-loose-concerned>Concerne : {proposal.concerned.map((w) => w.label).join(", ")}</p>}
     <div className="di-details" hidden={!more}>
     <p className="di-muted" data-nature-reason>{nature.reason}{uncovered ? " Son contenu peut être conservé dans le projet, avec sa source." : ""}</p>
     {wait > 0 && <Need data-work-waiting action={<button type="button" className="link-button" data-work-waiting-open onClick={goAnswers}>Voir</button>}>{wait > 1 ? `${wait} réponses restent à confirmer.` : "1 réponse reste à confirmer."}</Need>}
@@ -199,10 +200,17 @@ export function WorkCandidates({ section, extra = null, extraCount = 0, shows = 
   const twinOf = (id) => { const { twin } = works.find((p) => p.id === id), f = forms[id]; return !twin || f.agency || Object.keys(f.decisions || {}).length ? id : JSON.stringify([twin, f.name, f.family, f.suggestions.map((s) => [s.question_id, s.answer]).sort(), [...f.prescriptions].sort(), f.complements]); };
   const distinct = new Set(chosen.map(twinOf)).size, copies = chosen.length - distinct, total = group && copies ? distinct : chosen.length;
   const createMany = async () => { if (await act({ url: "/work-candidates/create-many", body: { works: chosen.map((id) => forms[id]), group: group && copies > 0 }, kind: "createMany" })) setSelection([]); };
+  // SCAN-16 : prestations sans questionnaire, reprises à plusieurs. Une plus-value va aux ouvrages qu'elle nomme ; les autres gardent le texte entier de leur article.
+  const [looseIds, setLooseIds] = useState([]), [looseGroup, setLooseGroup] = useState(true);
+  const pickable = loose.filter((p) => shows(p) && (p.custom || p.concerned?.length)), picked = pickable.filter((p) => looseIds.includes(p.id));
+  const plus = picked.filter((p) => p.concerned?.length), alone = picked.filter((p) => !p.concerned?.length && p.custom);
+  const aloneCount = looseGroup ? new Set(alone.map((p) => p.customTwin || p.id)).size : alone.length, aloneCopies = alone.length - new Set(alone.map((p) => p.customTwin || p.id)).size;
+  const attachPlus = async () => { if (await act({ url: "/work-proposals/attach-many", kind: "attachMany", body: { items: plus.map((p) => ({ fact_ids: p.factIds, lot_id: p.concerned[0].lotId, work_id: p.concerned[0].workId, also: p.concerned.slice(1).map((w) => ({ lot_id: w.lotId, work_id: w.workId })), complements: [complementOf(p, true)] })) } })) setLooseIds([]); };
+  const createAlone = async () => { if (await act({ url: "/work-candidates/create-many", kind: "createMany", body: { group: looseGroup && aloneCopies > 0, works: alone.map((p) => ({ fact_ids: p.factIds, name: p.name, family: "prestation_perso", location: p.location || null, custom_text: p.body, custom_unit: "forfait", custom_source: [names?.[p.source?.documentId] || "", p.article && !p.article.includes("§") ? `article ${p.article}` : "", p.source?.page ? `p. ${p.source.page}` : ""].filter(Boolean).join(", ") || null, validate_facts: true })) } })) setLooseIds([]); };
   const shared = { base, names, onSource, busy, act, revision, questions: proposals?.questions, families: proposals?.families || [] };
   // seuls les ouvrages réellement proposés peuvent recevoir une prestation
   const near = (p) => ({ ...p, targets: (p.targets || []).filter((t) => works.some((w) => w.id === t.proposalId)) });
-  const looseCard = (p) => <LooseCard key={p.id} hidden={!shows(p)} proposal={near(p)} natures={proposals.natures} onPromote={onPromote} onMerge={(from, to, how) => { setMerged((m) => ({ ...m, [from.id]: { to, ...how } })); inScreen(document.querySelector(`[data-work-candidate="${to}"]`)); }} {...shared} />;
+  const looseCard = (p) => <LooseCard key={p.id} picker={pickable.length > 1 && pickable.includes(p) ? <input type="checkbox" checked={looseIds.includes(p.id)} aria-label={`Sélectionner ${p.name}`} data-loose-select onChange={() => setLooseIds((l) => (l.includes(p.id) ? l.filter((x) => x !== p.id) : [...l, p.id]))} /> : null} hidden={!shows(p)} proposal={near(p)} natures={proposals.natures} onPromote={onPromote} onMerge={(from, to, how) => { setMerged((m) => ({ ...m, [from.id]: { to, ...how } })); inScreen(document.querySelector(`[data-work-candidate="${to}"]`)); }} {...shared} />;
   return <>
     {works.length > 0 && <CategorySection {...section("works", seen(works))} title="Ouvrages identifiés" tone="info" hint="Rien n’est créé sans votre accord. Les réponses déduites restent à confirmer." data-work-candidates>
       {eligible.length > 1 && <div className={`di-bulk${chosen.length ? " is-active" : ""}`} data-work-bulk><label><input type="checkbox" data-work-select-all checked={chosen.length === eligible.length} onChange={() => setSelection(chosen.length === eligible.length ? [] : eligible)} /> Sélectionner les ouvrages prêts ({eligible.length})</label>
@@ -213,6 +221,12 @@ export function WorkCandidates({ section, extra = null, extraCount = 0, shows = 
         {eligible.length < works.length && <small>Les autres attendent une précision : type d’ouvrage, conflit ou ouvrage déjà présent dans le projet.</small>}</div>}
       <ul className="di-list">{works.map((p) => <WorkCard key={p.id} hidden={!shows(p)} proposal={p} matches={agencyMatches[p.id]} selected={chosen.includes(p.id)} onSelect={() => toggle(p.id)} onForm={onForm} merged={extrasOf(p.id)} onUnmerge={(id) => setMerged((m) => { const n = { ...m }; delete n[id]; return n; })} lotLabel={proposals.lotLabel} lotId={proposals.lotId} {...shared} />)}</ul></CategorySection>}
     {loose.length + extraCount > 0 && <CategorySection {...section("loose", seen(loose) + extraCount)} title="Prestations et informations à rattacher" tone="warn" hint="Ce ne sont pas des ouvrages à part entière, ou Calepin ne sait pas encore à quel ouvrage elles appartiennent." data-loose-group>
+      {pickable.length > 1 && <div className={`di-bulk${picked.length ? " is-active" : ""}`} data-loose-bulk><label><input type="checkbox" data-loose-select-all checked={picked.length === pickable.length} onChange={() => setLooseIds(picked.length === pickable.length ? [] : pickable.map((p) => p.id))} /> Tout sélectionner ({pickable.length})</label>
+        {plus.length > 0 && <button type="button" className="di-btn is-primary" data-loose-attach-many disabled={busy} onClick={attachPlus}><Check size={15} />Rattacher {many(plus.length, "plus-value", "plus-values")} aux ouvrages concernés</button>}
+        {alone.length > 0 && <button type="button" className={`di-btn${plus.length ? "" : " is-primary"}`} data-loose-create-many disabled={busy} onClick={createAlone}>Créer {many(aloneCount, "prestation personnalisée", "prestations personnalisées")}</button>}
+        {alone.length > 0 && aloneCopies > 0 && <label><input type="checkbox" checked={looseGroup} data-loose-group-twins onChange={() => setLooseGroup(!looseGroup)} /> Regrouper les textes identiques des différentes phases</label>}
+        {alone.length > 0 && <small>Une prestation personnalisée garde tout le texte de son article, sa localisation et sa source. Elle a son article CCTP et son poste DPGF, sans questionnaire.</small>}
+        {alone.some((p) => /plus[- ]?value/i.test(p.name)) && <small data-loose-plus-hint>Pour rattacher une plus-value, créez d’abord les ouvrages de son chapitre.</small>}</div>}
       {extra}{loose.length > 0 && <ul className="di-list">{loose.map(looseCard)}</ul>}</CategorySection>}
     {later.length > 0 && <CategorySection {...section("later", seen(later))} title="Gardées pour plus tard" tone="ref" data-later-group><ul className="di-list">{later.map(looseCard)}</ul></CategorySection>}
     {kept.length > 0 && <CategorySection {...section("kept", seen(kept))} title="Prestations conservées sans questionnaire" tone="ref" hint="Calepin n’a pas encore de questionnaire pour elles : elles n’apparaissent ni dans le CCTP ni dans la DPGF." data-kept-group>

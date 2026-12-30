@@ -3,7 +3,7 @@ import { isNumberedTitle } from "./chapterNumbering";
 import { isTocLine, normalize } from "./cctpCompare";
 
 const RECENT = 10, SMALL = new Set("a au aux avec d de des du en et l la le les ou par pour s sur un une".split(" "));
-const NUMBER = /^\s*(\d+(?:\.\d+)*)[.)]?[\s\-–—:]+(?=[A-ZÀ-ÖØ-Þ])/;
+const NUMBER = /^\s*((?:\d+[A-Za-z]?(?:\.\d+)+|\d+))[.)]?[\s\-–—:]+(?=[A-ZÀ-ÖØ-Þ])/;
 
 export const bareTitle = (line) => line.replace(NUMBER, "").replace(/\s+/g, " ").trim();
 /** Mots utiles d'un titre : « Cloisons des locaux humides » et « Cloison en locaux humides » sont le même article. */

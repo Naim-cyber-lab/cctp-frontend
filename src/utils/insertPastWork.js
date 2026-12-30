@@ -15,9 +15,9 @@ export function insertPastWork(page, version, { html = "", identity, chapterNumb
   const local = readBlocks(page), key = titleKey(version.title), source = html ? sourceBlocks(html) : [];
   const at = source.findIndex((block, i) => block.level && titleKey(block.text) === key && articleEnd(source, i) > i + 1);
   const body = at >= 0 ? source.slice(at + 1, articleEnd(source, at)) : sourceBlocks(textToBlocksHtml(joinLines(version.text).join("\n")));
-  const numbered = local.some((block) => block.level && /^\d+\.\d+/.test(block.text));
+  const numbered = local.some((block) => block.level && /^\d+[A-Za-z]?\.\d+/.test(block.text));
   const title = document.createElement("p"), strong = document.createElement("strong");
-  strong.textContent = `${numbered ? `${Math.max(1, Number(chapterNumber) || 1)}.1 ` : ""}${bareTitle(version.title)}`;
+  strong.textContent = `${numbered ? `${/^\d+[a-z]$/i.test(chapterNumber) ? chapterNumber : Math.max(1, Number(chapterNumber) || 1)}.1 ` : ""}${bareTitle(version.title)}`;
   title.append(strong);
   const nodes = [title, ...body.map((block) => document.importNode(block.element, true))];
   nodes.forEach((node) => node.setAttribute("data-reuse-from", `Repris de « ${version.source.title} » le ${new Date().toLocaleDateString("fr-FR")}`));

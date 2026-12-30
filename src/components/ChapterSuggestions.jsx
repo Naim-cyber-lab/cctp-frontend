@@ -70,7 +70,7 @@ export function ChapterSuggestions({ cctpId, chapterId, chapterNumber = 1, ident
         const copy = document.importNode(block.element, true);
         copy.setAttribute("data-reuse-from", `Repris de « ${source.title} » le ${new Date().toLocaleDateString("fr-FR")}`);
         const text = block.level && document.createTreeWalker(copy, NodeFilter.SHOW_TEXT).nextNode();
-        if (text) text.data = text.data.replace(/^(\s*)\d+(?=\.)/, (_, space) => space + Math.max(1, Number(live.current.chapterNumber) || 1));
+        if (text) text.data = text.data.replace(/^(\s*)\d+[A-Za-z]?(?=\.)/, (_, space) => space + Math.max(1, Number(live.current.chapterNumber) || 1));
         return copy;
       });
       const target = place && local[place.index]?.element;

@@ -139,7 +139,7 @@ const answerBody = (content) => {
     const text = line.trim();
     if (!text) return true;
     if (/^CCTP\s*[—–-]/i.test(text)) return true;
-    return text.length <= 90 && /^\d+(?:\.\d+)*\.?\s+\S/.test(text) && !/[.;:!?]$/.test(text);
+    return text.length <= 90 && /^(?:\d+[A-Za-z]?(?:\.\d+)+|\d+)\.?\s+\S/.test(text) && !/[.;:!?]$/.test(text);
   };
   let start = 0;
   while (start < lines.length && isLocation(lines[start])) start += 1;

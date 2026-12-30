@@ -2,7 +2,7 @@
 import { isNumberedTitle } from "./chapterNumbering";
 import { isChapterTitle, readBlocks } from "./cctpCompare";
 
-const NUMBER = /^(\s*)(\d+(?:\.\d+)*)(?=[.)]?[\s\u00a0\-–—:])/;
+const NUMBER = /^(\s*)((?:\d+[A-Za-z]?(?:\.\d+)+|\d+))(?=[.)]?[\s\u00a0\-–—:])/;
 const firstText = (element) => { const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT); while (walker.nextNode()) if (walker.currentNode.data.trim()) return walker.currentNode; return null; };
 const startsWith = (path, prefix) => prefix.length <= path.length && prefix.every((value, i) => value === path[i]);
 const same = (a, b) => a.length === b.length && startsWith(a, b);
@@ -11,8 +11,8 @@ const same = (a, b) => a.length === b.length && startsWith(a, b);
 const headingsOf = (page) => readBlocks(page).filter((block) => block.level).flatMap((block) => {
   const node = firstText(block.element), number = node?.data.match(NUMBER);
   if (!number || (number[2].includes(".") && !isNumberedTitle(block.text))) return [];   // « 2.50 m » : une cote
-  const path = number[2].split(".").map(Number);
-  if (path.some((part) => part > 99) || !/^[.)]?[\s\u00a0\-–—:]+\p{L}/u.test(block.text.slice(number[2].length))) return [];   // « 14 000 – Caen »
+  const path = number[2].split(".").map((part) => (/^\d+$/.test(part) ? Number(part) : part));   // « 12a » reste tel quel
+  if (path.some((part) => parseInt(part, 10) > 99) || !/^[.)]?[\s\u00a0\-–—:]+\p{L}/u.test(block.text.slice(number[2].length))) return [];   // « 14 000 – Caen »
   return [{ element: block.element, node, path, original: path }];
 });
 const setPath = (heading, path) => { heading.path = path; heading.node.data = heading.node.data.replace(NUMBER, (_, space) => space + path.join(".")); };
@@ -82,7 +82,7 @@ function followReferences(page, fresh, changes) {
   while (walker.nextNode()) {
     const node = walker.currentNode;
     if ([...fresh].some((element) => element.contains(node))) continue;
-    const next = node.data.replace(/((?:\barticles?|\bart\.|\bparagraphes?|\bchapitres?|§)[\s\u00a0]*)(\d+(?:\.\d+)+)(?![\d.]*\d)(?!\s+(?:du|de|des)\b|\s+d['’])/gi, (all, word, number) => (table.has(number) ? word + table.get(number) : all));
+    const next = node.data.replace(/((?:\barticles?|\bart\.|\bparagraphes?|\bchapitres?|§)[\s\u00a0]*)(\d+[A-Za-z]?(?:\.\d+)+)(?![\d.]*\d)(?!\s+(?:du|de|des)\b|\s+d['’])/gi, (all, word, number) => (table.has(number) ? word + table.get(number) : all));
     if (next !== node.data) node.data = next;
   }
 }
