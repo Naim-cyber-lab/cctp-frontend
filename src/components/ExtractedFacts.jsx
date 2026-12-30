@@ -209,6 +209,7 @@ function Balance({ counts }) {
   return <div className="di-tiles" data-balance>{tiles.map(([n, label]) => <div key={label} className="di-tile"><b>{n}</b><span>{label}</span></div>)}</div>;
 }
 
+const COVERAGE_SORT = { general: "Prescriptions générales", norms: "Normes et réglementation", admin: "Administratif ou titre de chapitre" };
 /** 1061 (phase D) : rapport de couverture du document choisi, calculé sans IA. Replié par défaut. */
 function CoverageReport({ base, docId, revision }) {
   const [open, setOpen] = useState(false), [data, setData] = useState(null);
@@ -217,10 +218,15 @@ function CoverageReport({ base, docId, revision }) {
     {!data ? <p className="di-muted">Calcul…</p> : data.error ? <p className="di-warn" role="alert">{String(data.error)}</p> : <div className="di-coverage">
       <ul>
         <li data-coverage-pages><b>{data.pages.read}/{data.pages.total}</b> pages lues{data.pages.unreadable.length > 0 && <> · <span className="di-warn-text">non exploitables : p. {data.pages.unreadable.join(", ")}</span></>}</li>
-        <li data-coverage-articles><b>{data.articles.exploited}/{data.articles.worth}</b> articles exploités ({data.articles.total} repérés, dont {data.works} ouvrages)</li>{data.workLines?.total > 0 && <li data-coverage-lines><b>{data.workLines.total}</b> lignes dans les articles d’ouvrage : {data.workLines.answers} lues comme réponses, {data.workLines.prescriptions} gardées telles quelles, {data.workLines.location} de localisation{data.workLines.introductions ? `, ${data.workLines.introductions} d’introduction` : ""}</li>}
-        <li data-coverage-facts><b>{data.facts.total}</b> informations extraites · {data.facts.withDestination} avec destination · <span data-coverage-unmapped>{data.facts.withoutDestination} sans destination (conservées)</span> · {data.facts.toCheck} à vérifier</li>
+        <li data-coverage-works><b>{data.works.answered}/{data.works.total}</b> ouvrages lus avec au moins une réponse</li>
+        {data.works.custom > 0 && <li data-coverage-custom><b>{data.works.custom}</b> {data.works.custom > 1 ? "prestations" : "prestation"} sans questionnaire : le texte est repris en entier dans « Ouvrages identifiés »</li>}
+        {data.general.articles > 0 && <li data-coverage-general><b>{data.general.lines}</b> {data.general.lines > 1 ? "prescriptions" : "prescription"} dans {plural(data.general.articles, "article général", "articles généraux")}{data.general.inCctp > 0 ? `, dont ${data.general.inCctp} dans le CCTP` : ""}. {data.canChoose ? "Vous pouvez choisir celles à ajouter au CCTP dans « Prescriptions générales »." : "Vous pourrez les choisir après la lecture complète du document."}</li>}
+        {data.norms + data.admin > 0 && <li data-coverage-aside>À part, sans réponse attendue : {[data.norms && plural(data.norms, "article de normes ou de réglementation", "articles de normes ou de réglementation"), data.admin && plural(data.admin, "clause administrative ou titre de chapitre", "clauses administratives ou titres de chapitre")].filter(Boolean).join(", ")}</li>}
+        <li data-coverage-facts><b>{data.facts.total}</b> informations trouvées par la première analyse · {data.facts.toCheck} à vérifier{data.facts.withoutDestination > 0 && <> · <span data-coverage-unmapped>{data.facts.withoutDestination} sans question correspondante (conservées)</span></>}</li>
       </ul>
-      {data.articles.notExploited.length > 0 && <details><summary>Articles sans information extraite ({data.articles.notExploited.length})</summary><ul className="di-coverage-list">{data.articles.notExploited.map((a, i) => <li key={i}><b>{a.number}</b> {a.title} <small className="di-muted">p. {a.page} · {a.reason}</small></li>)}</ul></details>}
+      {data.works.silent.length > 0 && <div className="di-warn" data-coverage-silent><b>{plural(data.works.silent.length, "ouvrage n’a donné aucune réponse", "ouvrages n’ont donné aucune réponse")}</b><ul className="di-coverage-list">{data.works.silent.map((w, k) => <li key={k}><b>{w.number}</b> {w.title} <small>{w.phase ? `${w.phase} · ` : ""}p. {w.page}</small></li>)}</ul></div>}
+      {!data.longReading && <p className="di-muted" data-coverage-short>La lecture complète de ce document n’est pas faite : elle peut trouver plus de réponses.</p>}
+      {data.others.length > 0 && <details data-coverage-others><summary>Voir les autres articles ({data.others.length})</summary><ul className="di-coverage-list">{data.others.map((a, k) => <li key={k}><b>{a.number}</b> {a.title} <small className="di-muted">p. {a.page} · {COVERAGE_SORT[a.sort]}</small></li>)}</ul></details>}
       <small className="di-muted">{data.note}</small></div>}
   </details>;
 }
