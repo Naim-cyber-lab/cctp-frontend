@@ -63,6 +63,7 @@ function problems(r) {
   if (doubts.length) out.push(`Valeurs à comparer avec le document, deux lectures ne donnent pas la même : ${doubts.map(([n, v]) => `p. ${n} (${v.join(", ")})`).join(" ; ")}.`);
   if (r.budget?.startsWith?.("near-")) out.push(`Attention : le plafond ${r.budget.endsWith("month") ? "du mois" : "de ce document"} pour l’IA en ligne est presque atteint.`);
   if (r.status === "done" && r.local?.state === "unavailable") out.push("Le modèle local ne répond pas : la recherche des réponses n’est pas terminée. Ce qui est déjà lu est gardé.");
+  if (r.status === "done" && r.local?.failed > 0) out.push(`${many(r.local.failed, "question n’a pas pu être cherchée", "questions n’ont pas pu être cherchées")} par le modèle local : relancez ce qui manque.`);
   if (r.status === "done" && r.ai === "budget") out.push(`Le plafond ${r.budget === "month" ? "du mois" : "de ce document"} pour l’IA en ligne est atteint : la recherche complémentaire est arrêtée et tout ce qui est lu est gardé. L’administrateur de l’agence peut changer ce plafond, puis « Relancer ce qui manque ».`);
   else if (r.status === "done" && r.ai) out.push(r.local && r.local.state !== "unavailable"
     ? "La recherche complémentaire par l’IA en ligne est indisponible pour le moment. Les réponses ci-dessous viennent de la lecture faite sur le serveur de Calepin."
@@ -104,7 +105,7 @@ export function LongReadings({ readings, names, act, onError, base, refresh, onA
           {active && button(id, "pause", "Mettre en pause")}
           {paused && button(id, "resume", "Reprendre")}
           {(active || paused) && button(id, "cancel", "Annuler")}
-          {!now && (r.status === "failed" || (r.status === "done" && (r.ai || r.local?.state === "unavailable" || r.parts?.failed || r.pages.failed.length))) && button(id, "retry", "Relancer ce qui manque")}
+          {!now && (r.status === "failed" || (r.status === "done" && (r.ai || r.local?.state === "unavailable" || r.local?.failed > 0 || r.parts?.failed || r.pages.failed.length))) && button(id, "retry", "Relancer ce qui manque")}
         </div>
         {!active && !busyPages(r) && <WeakPages r={r} base={base} id={id} onError={onError} refresh={refresh} />}
         {r.local?.works?.done > 0 && <ReadingFindings base={base} docId={id} stamp={`${r.local.works.done}-${r.local.pages.done}`} />}</li>;

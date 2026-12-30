@@ -35,11 +35,12 @@ export function ReadingFindings({ base, docId, stamp }) {
   if (error) return <p className="lr-note">Le résultat de la lecture n’a pas pu être affiché. Rechargez la page.</p>;
   if (!data || (!data.works.length && !data.project && !data.pages.length)) return null;
   const parts = [...data.works, ...(data.project ? [{ ...data.project, name: "Ensemble du projet" }] : [])];
-  const { counts = {}, tables = [] } = data;
+  const { counts = {}, tables = [], unused = [] } = data;
   return <div data-reading-findings>
     <p className="lr-sum" data-reading-summary>{[many(counts.found || 0, "réponse sûre", "réponses sûres"), `${counts.confirm || 0} à confirmer`, counts.conflict ? many(counts.conflict, "contradiction", "contradictions") : null, many(counts.absent || 0, "question sans réponse", "questions sans réponse")].filter(Boolean).join(", ")}{data.complete ? "" : " (lecture en cours)"}</p>
     <Fold id="reading-answers" title="Réponses trouvées, question par question" count={many(parts.reduce((n, p) => n + p.questions.filter((q) => q.answer).length, 0), "réponse", "réponses")}>
       {parts.map((p, i) => <Fold key={`${p.number}-${i}`} id={`reading-${p.number || "projet"}`} title={[p.number, p.name].filter(Boolean).join(" ")} count={title(p)}><Questions part={p} /></Fold>)}</Fold>
+    {data.complete && unused.length > 0 && <Fold id="reading-unused" title="Prescriptions générales qu’aucune réponse ne reprend" count={many(unused.length, "ligne", "lignes")}><div className="lr-find"><p>À relire : elles ne sont pas reprises dans le questionnaire.</p><ul>{unused.map((row, i) => <li key={i} data-unused-line><span>{row.text}</span> <small>{row.article}{row.page ? `, page ${row.page}` : ""}</small></li>)}</ul></div></Fold>}
     {tables.length > 0 && <Fold id="reading-tables" title="Tableaux reconnus" count={many(tables.length, "tableau", "tableaux")}><div className="lr-find"><ul>{tables.map((t, i) => <li key={i} data-read-table><b>{t.title}</b> <span>{t.kind}, {many(t.rows, "ligne", "lignes")}{t.page ? `, page ${t.page}` : ""}</span> <small>{t.columns.join(", ")}</small></li>)}</ul></div></Fold>}
     {data.pages.length > 0 && <Fold id="reading-pages" title="Fiches des pages" count={many(data.pages.length, "page", "pages")}>
       {data.pages.map((p) => <Fold key={p.page} id={`page-${p.page}`} title={`Page ${p.page} : ${p.content}`} count={many(p.items.length, "information", "informations")}>

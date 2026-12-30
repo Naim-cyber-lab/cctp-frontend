@@ -36,6 +36,8 @@ export function ReadingAnswers({ base, stamp, onApplied }) {
   if (!data || (!parts.length && !note)) return null;
   const names = Object.fromEntries(data.documents.map((d) => [d.id, d.name]));
   const sure = parts.flatMap((p) => p.sure.map((r) => ({ work_id: p.workId, question_id: r.questionId, answer: r.answer })));
+  // une contradiction entre documents se tranche à la main : elle n'est jamais préremplie en groupe
+  const maybe = parts.flatMap((p) => p.confirm.filter((r) => r.state !== "conflict" && !r.others?.length).map((r) => ({ work_id: p.workId, question_id: r.questionId, answer: r.answer, to_confirm: true })));
   const toConfirm = parts.reduce((n, p) => n + p.confirm.length, 0);
   const toggle = (work, q, answer) => setChosen((c) => { const next = new Set(c), key = keyOf(work, q, answer), had = next.has(key); for (const k of c) if (k.startsWith(`${work}|${q}|`)) next.delete(k); if (!had) next.add(key); return next; });
   const apply = async (items) => {
@@ -54,6 +56,7 @@ export function ReadingAnswers({ base, stamp, onApplied }) {
       <p>{sure.length ? `${many(sure.length, "réponse écrite", "réponses écrites")} dans vos documents` : "Aucune réponse sûre en attente"}{toConfirm ? `, ${toConfirm} à confirmer` : ""}. Vos réponses déjà saisies ne changent pas.</p></div>
       <div className="lr-actions">
         {sure.length > 0 && <button type="button" className="di-btn is-main" data-apply-sure disabled={busy} onClick={() => apply(sure)}>Remplir {many(sure.length, "réponse sûre", "réponses sûres")}</button>}
+        {maybe.length > 0 && <button type="button" className="di-btn" data-apply-maybe disabled={busy} title="Elles resteront marquées « À confirmer » dans le questionnaire" onClick={() => apply(maybe)}>Préremplir {many(maybe.length, "réponse à confirmer", "réponses à confirmer")}</button>}
         {picked.length > 0 && <button type="button" className="di-btn" data-apply-chosen disabled={busy} onClick={() => apply(picked)}>Ajouter {many(picked.length, "réponse cochée", "réponses cochées")}</button>}</div></header>
     {note && <p role={note.error ? "alert" : "status"} className={note.error ? "lr-note" : "ra-done"} data-ready-note>{note.text}</p>}
     {parts.map((p) => <Fold key={p.workId} id={`ready-${p.workId}`} title={p.label} count={[p.sure.length && many(p.sure.length, "sûre", "sûres"), p.confirm.length && `${p.confirm.length} à confirmer`].filter(Boolean).join(", ") || "à regarder"}>
