@@ -523,7 +523,7 @@ async function launchConsultation(io) {
 const STOP = "__stop";
 const parseNumber = (text) => { const m = String(text).replace(/\s/g, "").replace(",", ".").match(/-?\d+(\.\d+)?/); return m ? Number(m[0]) : null; };
 const devisRows = () => [...document.querySelectorAll("tr")].filter((row) => visible(row) && row.querySelector("[data-devis-qty]"));
-const rowLabel = (row) => { const text = row.innerText.split("\n").map((s) => s.trim()).filter(Boolean); const label = text[0] || "cette ligne"; return label.length > 110 ? label.slice(0, 107) + "…" : label; };
+const rowLabel = (row) => { const label = row.querySelector("[data-c=name]")?.textContent.trim() || "cette ligne"; return label.length > 110 ? label.slice(0, 107) + "…" : label; };
 const rowUnit = (row) => { const sel = row.querySelector("[data-devis-unit]"); return sel?.selectedOptions?.[0]?.textContent.trim() || ""; };
 
 async function fillNumber(input, value) {

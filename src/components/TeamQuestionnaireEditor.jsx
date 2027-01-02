@@ -195,8 +195,6 @@ export function TeamQuestionnaireEditor({ canPropose, canPublish, refreshKey, ex
       </article>)}
     </div>}
 
-    {(usage?.withoutImpact?.length > 0 || usage?.informative?.length > 0) && <details className="team-q-unused" data-questions-without-impact><summary>Diagnostic : {usage.withoutImpact.length ? `${usage.withoutImpact.length} question${usage.withoutImpact.length > 1 ? "s" : ""} sans impact` : "toutes les questions ont un effet ou une utilité"}</summary>
-      {[...usage.withoutImpact, ...(usage.informative || [])].map((id) => <button key={id} type="button" className="team-q-link" data-diagnostic-question={id} onClick={() => { setSearch(id); setLotClosed(false); }}>{id} : {usage.usage[id].statusLabel}</button>)}<p>{usage.note}</p></details>}
     {steps.length === 0 && <p className="team-shared-empty">Aucune question ne correspond à « {search} ».</p>}
     {steps.length > 0 && <div className="team-q-lot" data-question-lot={lotId}>
       <button type="button" className="team-q-lot-title" data-question-lot-toggle aria-expanded={lotOpen} onClick={() => setLotClosed((value) => !value)}>

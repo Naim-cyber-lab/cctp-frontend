@@ -45,14 +45,16 @@ function Why({ origin, open, onToggle, onQuestion, onCctp, onSource, onRule }) {
 
 /** DPGF-UX-09 : choisir comment chiffrer une prestation, pour ce projet d'abord, et pour l'agence si on le demande.
  *  `onApplied` recharge la DPGF ; `onOpen({ workId, questionId, sheet })` quitte la page ; le choix en cours est retrouvé au retour. */
-export function DpgfRulePanel({ target, onClose, onApplied, beforeApply, onOpen, startWhy = false }) {
+/** `dock` : le panneau est une rubrique de la fiche du poste, à droite du tableur. { view: "rule" | "price" | "origin" | "cctp", wanted, head, price, cctp, onLeave, onStay }.
+ *  Sans `dock`, c'est la fenêtre seule, inchangée. */
+export function DpgfRulePanel({ target, onClose, onApplied, beforeApply, onOpen, startWhy = false, dock = null }) {
   const [info, setInfo] = useState(null), [error, setError] = useState(""), [busy, setBusy] = useState(""), [done, setDone] = useState(null);
   const [choice, setChoice] = useState(""), [host, setHost] = useState(""), [reason, setReason] = useState(""), [agency, setAgency] = useState(false);
   const [test, setTest] = useState(null), [why, setWhy] = useState(startWhy), panel = useRef(null), choices = useRef(null), turn = useRef(0);
   const load = () => post("/personalization/resolve", target).then((next) => { setInfo(next); setChoice(""); setReason(""); setTest(null); setHost(next.project.defaultHost || ""); return next; });
   const resume = (next) => { const saved = pendingRule(target.projectId); left = null; if (saved?.lineKey === target.entityId && next) { setChoice(saved.choice); setHost(saved.host); setReason(saved.reason); setAgency(saved.agency); } };
   useEffect(() => { load().then(resume).catch((why_) => setError(why_.message || "Cette ligne est introuvable.")); }, [target.entityId, target.projectId]); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => { document.body.classList.add("inline-drawer-open"); return () => document.body.classList.remove("inline-drawer-open"); }, []);
+  useEffect(() => { if (dock) return undefined; document.body.classList.add("inline-drawer-open"); return () => document.body.classList.remove("inline-drawer-open"); }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const [gone, setGone] = useState(false);
   const own = info?.project.own, now = own && !own.suspended ? own.treatment : info?.options.find((one) => one.current)?.value, picked = choice || now;
@@ -86,18 +88,24 @@ export function DpgfRulePanel({ target, onClose, onApplied, beforeApply, onOpen,
     // la règle de l'agence peut retirer la ligne de la DPGF : il n'y a alors plus rien à régler ici
     try { await load(); setDone({ text: "La règle habituelle s’applique de nouveau à cette ligne." }); } catch { setGone(true); } });
   const publish = () => run("publish", async () => { await apiFetch(`/dpgf-rules/${encodeURIComponent(done.draft.rule.rule_key)}/publish`, { method: "POST", body: JSON.stringify({}) }); setDone({ text: "Règle publiée : vos prochains projets l’utiliseront. Les projets gelés ne changent pas." }); await load(); });
-  const { requestClose, dialog } = usePanelGuard({ node: panel, dirty: () => dirty, onClose, onSave: canProject ? () => (ready ? apply() : false) : null });
+  const { requestClose, dialog } = usePanelGuard({ node: panel, dirty: () => dirty, onClose: dock ? dock.onLeave : onClose, onSave: canProject ? () => (ready ? apply() : false) : null, onStay: dock?.onStay, outside: !dock, ignoreKey: dock?.ignoreKey });
+  useEffect(() => { if (dock?.wanted && dock.wanted !== target.entityId) requestClose(); }, [dock?.wanted]); // eslint-disable-line react-hooks/exhaustive-deps
+  const view = dock?.view || "all", on = (name) => view === "all" || view === name;
   const away = (go) => { left = { projectId: target.projectId, lineKey: target.entityId, choice, host, reason, agency }; go(); };
 
   const pick = (next) => { setChoice(next); setDone(null); setError(""); };
   const radio = (option) => <label key={option.value} className="dr-choice"><input type="radio" name="dpgf-treatment" data-inline-option={option.value} checked={picked === option.value} onChange={() => pick(option.value)} /><span><b>{CHOICES[option.value]?.[0] || option.label}</b>{option.value === now && <em>Actuel</em>}<small>{CHOICES[option.value]?.[1]}</small></span></label>;
   const others = info?.options.filter((one) => !MAIN.includes(one.value)) || [], hostName = info?.project.hosts.find((one) => one.key === host), label = CHOICES[now]?.[0] || value(info || { current: [] }, "Traitement économique");
-  return <aside ref={panel} className="inline-drawer lib dr" role="dialog" aria-modal="false" aria-label="Modifier la règle de chiffrage" data-inline-drawer data-dpgf-rule-panel>
-    <header><div><h2>Modifier la règle de chiffrage</h2><h3 data-inline-title>{info?.title || "Chargement…"}</h3>
-      {info && <p className="dr-badges"><span className="lib-status" data-rule-level>{own ? "Règle de ce projet" : info.agency?.status === "PUBLISHED" ? "Règle de mon agence" : "Standard Calepin"}</span>{info.origin.code && <span className="lib-status">{info.origin.code}</span>}</p>}</div>
-      <button type="button" className="lib-icon" aria-label="Fermer" data-inline-close onClick={requestClose}><X size={18} /></button></header>{dialog}
-    {gone ? <div className="dr-body"><p data-rule-gone>La règle de votre agence s’applique de nouveau : cette prestation n’est plus chiffrée à part dans ce projet. Vous pouvez changer cette règle dans la bibliothèque, rubrique DPGF.</p></div> : info && <div className="dr-body">
-      <p data-inline-current data-dpgf-current>Chiffrage actuel : <b>{label}</b>{value(info, "Rattachée à") !== "—" && <>, rattachée à « {value(info, "Rattachée à")} »</>}</p>
+  const badges = info && <p className="dr-badges"><span className="lib-status" data-rule-level>{own ? "Règle de ce projet" : info.agency?.status === "PUBLISHED" ? "Règle de mon agence" : "Standard Calepin"}</span>{info.origin.code && <span className="lib-status">{info.origin.code}</span>}</p>;
+  return <aside ref={panel} className={`inline-drawer lib dr${dock ? " is-docked" : ""}`} role="dialog" aria-modal="false" aria-label={dock ? "Fiche du poste" : "Modifier la règle de chiffrage"} data-inline-drawer data-dpgf-rule-panel data-panel-view={dock ? view : undefined}>
+    {dock ? dock.head(requestClose) : <header><div><h2>Modifier la règle de chiffrage</h2><h3 data-inline-title>{info?.title || "Chargement…"}</h3>
+      {badges}</div>
+      <button type="button" className="lib-icon" aria-label="Fermer" data-inline-close onClick={requestClose}><X size={18} /></button></header>}{dialog}
+    {view === "price" && <div className="dr-body">{dock.price}</div>}
+    {view === "cctp" && <div className="dr-body">{dock.cctp(info, away)}</div>}
+    {["price", "cctp"].includes(view) ? null : gone ? <div className="dr-body"><p data-rule-gone>La règle de votre agence s’applique de nouveau : cette prestation n’est plus chiffrée à part dans ce projet. Vous pouvez changer cette règle dans la bibliothèque, rubrique DPGF.</p></div> : info && <div className="dr-body">
+      {dock && view === "rule" && badges}
+      {on("rule") && <><p data-inline-current data-dpgf-current>Chiffrage actuel : <b>{label}</b>{value(info, "Rattachée à") !== "—" && <>, rattachée à « {value(info, "Rattachée à")} »</>}</p>
       {own?.suspended && <p className="dr-warn" data-rule-suspended>L’ouvrage qui comprenait cette prestation n’existe plus dans le projet. Elle est de nouveau chiffrée à part : choisissez un autre rattachement ou rétablissez la règle habituelle.</p>}
       {info.project.frozen && <p className="dr-warn" data-rule-frozen>Cette DPGF est gelée : elle ne change plus. Dégelez-la pour appliquer un choix à ce projet.</p>}
       {(canProject || canAgency) && <section ref={choices} data-inline-options><h4>Comment chiffrer cette prestation ?</h4>{info.options.filter((one) => MAIN.includes(one.value)).map(radio)}
@@ -113,21 +121,21 @@ export function DpgfRulePanel({ target, onClose, onApplied, beforeApply, onOpen,
         {test.hostHasPrice && <p className="dr-warn" data-impact-price>L’ouvrage principal a déjà un prix : il sera marqué « à vérifier ».</p>}
         {!test.changed && !moved && <p>Rien ne change dans ce projet.</p>}</>}</section>}
       {canProject && canAgency && <label className="dr-check"><input type="checkbox" data-rule-agency checked={agency} onChange={(event) => setAgency(event.target.checked)} /> Enregistrer également cette règle pour mon agence</label>}
-      {(canProject || canAgency) && <p className="lib-hint" data-dpgf-scope>{!canProject ? "Ce choix sera un brouillon pour votre agence. Ce projet ne change pas." : agency ? "Le projet actuel change tout de suite. Pour l’agence, c’est un brouillon jusqu’à sa publication." : "La modification concerne uniquement le projet actuel."}</p>}
-      <Why origin={{ ...info.origin, outcome: now === "INCLUDE_IN_MAIN" ? `Aucune ligne : comprise dans « ${info.origin.parent || "l’ouvrage principal"} »` : now === "DISABLE_LINE" ? "Aucune ligne dans la DPGF" : `Une ligne, unité ${info.origin.unit || "non précisée"}${info.origin.parent ? `, rattachée à « ${info.origin.parent} »` : ""}` }} open={why} onToggle={setWhy}
+      {(canProject || canAgency) && <p className="lib-hint" data-dpgf-scope>{!canProject ? "Ce choix sera un brouillon pour votre agence. Ce projet ne change pas." : agency ? "Le projet actuel change tout de suite. Pour l’agence, c’est un brouillon jusqu’à sa publication." : "La modification concerne uniquement le projet actuel."}</p>}</>}
+      {on("origin") && <Why origin={{ ...info.origin, outcome: now === "INCLUDE_IN_MAIN" ? `Aucune ligne : comprise dans « ${info.origin.parent || "l’ouvrage principal"} »` : now === "DISABLE_LINE" ? "Aucune ligne dans la DPGF" : `Une ligne, unité ${info.origin.unit || "non précisée"}${info.origin.parent ? `, rattachée à « ${info.origin.parent} »` : ""}` }} open={why || view === "origin"} onToggle={setWhy}
         onQuestion={onOpen && (() => away(() => onOpen({ workId: info.origin.workId, questionId: info.origin.triggers[0]?.id })))} onCctp={onOpen && (() => away(() => onOpen({ workId: info.origin.workId })))}
-        onSource={onOpen && info.origin.hasSource ? () => away(() => onOpen({ workId: info.origin.workId, sheet: "source" })) : null} onRule={(canProject || canAgency) && (() => { setWhy(false); choices.current?.scrollIntoView({ block: "center" }); choices.current?.querySelector("input:checked")?.focus(); })} />
-      <details className="lib-fold" data-dpgf-technical><summary>Paramètres avancés</summary><dl className="lib-table">{["Unité", "Quantité", "Localisation", "Rattachée à"].map((name) => <div key={name}><dt>{name}</dt><dd>{value(info, name)}</dd></div>)}
+        onSource={onOpen && info.origin.hasSource ? () => away(() => onOpen({ workId: info.origin.workId, sheet: "source" })) : null} onRule={(canProject || canAgency) && (() => { if (dock) { dock.onView("rule"); return; } setWhy(false); choices.current?.scrollIntoView({ block: "center" }); choices.current?.querySelector("input:checked")?.focus(); })} />}
+      {on("rule") && <details className="lib-fold" data-dpgf-technical><summary>Paramètres avancés</summary><dl className="lib-table">{["Unité", "Quantité", "Localisation", "Rattachée à"].map((name) => <div key={name}><dt>{name}</dt><dd>{value(info, name)}</dd></div>)}
         <div data-inline-standard><dt>Standard Calepin</dt><dd>{info.standard.text}</dd></div><div data-inline-agency><dt>Mon agence</dt><dd>{info.agency ? `${info.agency.name}, ${info.agency.effectLabel}, ${info.agency.status === "PUBLISHED" ? "publiée" : "brouillon"} (version ${info.agency.version})` : "Aucune règle : le Standard s’applique."}</dd></div></dl>
-        <button type="button" data-inline-library onClick={() => away(() => openLibraryAt(target.projectId, info.libraryTarget))}>Voir dans la Bibliothèque</button></details>
+        <button type="button" data-inline-library onClick={() => away(() => openLibraryAt(target.projectId, info.libraryTarget))}>Voir dans la Bibliothèque</button></details>}
     </div>}
-    <footer>{error && <p className="lib-error" role="alert" data-inline-error>{error}</p>}
+    {(on("rule") || dirty || error || done) && <footer>{error && <p className="lib-error" role="alert" data-inline-error>{error}</p>}
       {done && <div className="lib-done" role="status" data-inline-saved>{done.text}{done.draft && (info?.permissions.canPublish ? <button type="button" data-rule-publish disabled={Boolean(busy)} onClick={publish}>{busy === "publish" ? "Publication…" : "Publier pour l’agence"}</button> : <span>Un administrateur de l’agence doit la publier.</span>)}</div>}
       {info && !gone && (canProject || canAgency) && <div className="dr-actions">
         <button type="button" data-inline-cancel onClick={requestClose}>{done ? "Fermer" : "Annuler"}</button>
         {own && !dirty && canProject && <button type="button" data-rule-undo disabled={Boolean(busy)} onClick={undo}>Rétablir la règle habituelle</button>}
         {!done && <button type="button" data-inline-preview disabled={!ready} onClick={() => run("test", async () => { await simulate(); panel.current?.querySelector("[data-inline-impact]")?.scrollIntoView({ block: "nearest" }); })}>Tester sur ce projet</button>}
         {!done && canAgency && <button type="button" data-inline-draft disabled={!ready} onClick={draftOnly}>Enregistrer uniquement pour l’agence</button>}
-        {!done && canProject && <button type="button" className="lib-main" data-rule-apply disabled={!ready} onClick={apply}>{busy === "apply" ? "Application…" : agency ? "Appliquer et enregistrer pour l’agence" : "Appliquer au projet"}</button>}</div>}</footer>
+        {!done && canProject && <button type="button" className="lib-main" data-rule-apply disabled={!ready} onClick={apply}>{busy === "apply" ? "Application…" : agency ? "Appliquer et enregistrer pour l’agence" : "Appliquer au projet"}</button>}</div>}</footer>}
   </aside>;
 }

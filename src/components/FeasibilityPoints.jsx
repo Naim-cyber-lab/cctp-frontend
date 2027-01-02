@@ -16,7 +16,7 @@ import { actOnFeasibilityConsistency, apiFetch, actOnFeasibilityIssue, getFeasib
 const CATEGORIES = [["PROGRAM", "Programme", ClipboardList], ["TECHNICAL", "Existant et technique", Building2], ["SITE", "Site", MapPin], ["REGULATORY", "Réglementaire", ShieldAlert], ["ECONOMIC", "Budget et estimation", Wallet], ["SCHEDULE", "Calendrier", CalendarDays]];
 const CATEGORY_NAME = Object.fromEntries(CATEGORIES);
 const AXIS_CATEGORY = { PROGRAM: "PROGRAM", TECHNICAL: "TECHNICAL", REGULATORY: "REGULATORY", ECONOMIC: "ECONOMIC", SCHEDULE_OPERATION: "SCHEDULE" };
-const TAG_CATEGORY = { FOUNDATIONS: "SITE", STRUCTURE: "TECHNICAL", DECONSTRUCTION: "TECHNICAL", ENERGY: "TECHNICAL", REGULATORY: "REGULATORY", CALENDAR: "SCHEDULE", OPERATIONS: "SCHEDULE", ACCESSIBILITY: "ECONOMIC", ECONOMIC: "ECONOMIC" };
+export const TAG_CATEGORY = { FOUNDATIONS: "SITE", STRUCTURE: "TECHNICAL", DECONSTRUCTION: "TECHNICAL", ENERGY: "TECHNICAL", REGULATORY: "REGULATORY", CALENDAR: "SCHEDULE", OPERATIONS: "SCHEDULE", ACCESSIBILITY: "ECONOMIC", ECONOMIC: "ECONOMIC" };
 const DOC_CATEGORY_OF = { "new-geotechnical": "geotechnique", "renovation-asbestos": "diagnostics", "old-building-structure": "diagnostics", "lead-known": "diagnostics", "reg-plu": "urbanisme", "new-topography": "topographie", "renovation-survey": "plans", "tech-plans-unreliable": "plans" };
 const CANON_STATE = { TO_ORDER: ["À faire", "todo"], TO_DO: ["À faire", "todo"], ORDERED: ["Prévu", "planned"], IN_PROGRESS: ["Prévu", "planned"], AVAILABLE: ["Traité", "done"], NOT_REQUIRED: ["Non applicable", "na"], CANCELLED: ["Annulé", "na"] };
 const RESPONSIBLES = ["MOE", "MOA", "BET", "ARCHITECTE", "CLIENT"];

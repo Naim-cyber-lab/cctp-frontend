@@ -1,14 +1,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { PlanningTaskChoice } from "../components/PlanningTaskChoice";
+import { ActivityReviews, PlanningActivityPicker } from "../components/PlanningActivityPicker";
 import { UseDocuments } from "../components/UseDocuments";
 import { CompletionFilter } from "../components/CompletionFilter";
 import { FeasibilityAttention } from "../components/FeasibilityAttention";
 import { PlanningUnmatchedLines } from "../components/PlanningUnmatchedLines";
 import { InlinePersonalizationDrawer, InlinePersonalizationTrigger } from "../components/InlinePersonalization";
-import { CalendarRange, Download, Plus, RefreshCw, Undo2 } from "lucide-react";
-import { commitPlanning, createPlanningHistoryEntry, deletePlanningDurationReference, deletePlanningHistoryEntry, setPlanningDurationReference, downloadPlanning, generatePlanning, syncPlanning, savePlanningTaskAsTemplate, getPlanningTemplateUpdates, decidePlanningTemplateUpdate, getMicrosoftProjectPreflight, getPlanning, getPlanningHistory, listPlanningEvents, patchPlanningHoldpoint,
+import { CalendarRange, Download, ExternalLink, GitBranch, Pencil, Plus, RefreshCw, Undo2, X } from "lucide-react";
+import { addPlanningActivities, commitPlanning, decidePlanningActivityReview, getPlanningActivityReviews, createPlanningHistoryEntry, deletePlanningDurationReference, deletePlanningHistoryEntry, setPlanningDurationReference, downloadPlanning, generatePlanning, syncPlanning, savePlanningTaskAsTemplate, getPlanningTemplateUpdates, decidePlanningTemplateUpdate, getMicrosoftProjectPreflight, getPlanning, getPlanningHistory, listPlanningEvents, patchPlanningHoldpoint,
   postPlanningActual, postPlanningEvent, qualifyPlanningHistoryEntry, revertPlanningEvent, selectPlanningScenario, setPlanningScheduleConstraint,
-  getPlanningLibrary, searchPlanningTaskTemplates, getPlanningTaskProposals, createPlanningTask, getPlanningProjection } from "../api/client";
+  searchPlanningTaskTemplates, getPlanningTaskProposals, createPlanningTask, getPlanningProjection } from "../api/client";
 import { ThreadButton, useThreadSummary } from "../components/ProjectThreads";
 import "../planning.css";
 import { openTarget } from "../utils/openDeliverable";
@@ -84,6 +84,7 @@ export function PlanningPage({ project, onNavigate }) {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("");
+  const [reviews, setReviews] = useState([]); // activités dont la prestation a changé dans la DPGF
   const [templateUpdates, setTemplateUpdates] = useState([]); // nouvelles versions d’activités types d'agence disponibles pour ce projet
   const [templateDraft, setTemplateDraft] = useState(null); // activité en cours d'enregistrement comme modèle agence
   const [sync, setSync] = useState(""); // "", "updating", "ok", "error" : réalignement automatique sur le projet
@@ -165,6 +166,14 @@ export function PlanningPage({ project, onNavigate }) {
     try { const result = await action(); const planning = result?.planning || result; if (planning?.rows || planning?.exists === false) apply(planning); setEvents((await listPlanningEvents(project.id)).events || []); if (success) setNotice(success); return result; }
     catch (e) { setError(errorText(e)); return null; } finally { setBusy(false); }
   };
+  // prestations modifiées depuis l'ajout d'une activité : relu à chaque nouvelle version du planning
+  useEffect(() => { let live = true; if (plan?.revision) getPlanningActivityReviews(project.id).then((r) => live && setReviews(r.reviews || []), () => live && setReviews([])); return () => { live = false; }; }, [project.id, plan?.revision]);
+  const decideReview = (one, action) => run(() => decidePlanningActivityReview(project.id, one.task_id, { action, expected_revision: plan.revision }), { success: action === "apply" ? `« ${one.label} » dure maintenant ${one.days} jours.` : `« ${one.label} » est gardée telle quelle.` });
+  const addActivities = async (body) => {
+    const result = await addPlanningActivities(project.id, body), count = result.task_ids.length;
+    apply(result.planning); setTaskPanel(null); setError(""); setNotice([count > 1 ? `${count} activités ajoutées au planning.` : `Activité « ${body.tasks[0].label} » ajoutée au planning.`, ...result.notes].join(" "));
+    listPlanningEvents(project.id).then((r) => setEvents(r.events || []), () => {});
+  };
   const decideTemplate = (update, action) => run(async () => { const result = await decidePlanningTemplateUpdate(project.id, update.task_id, { action, expected_revision: plan.revision }); getPlanningTemplateUpdates(project.id).then((r) => setTemplateUpdates(r.updates || [])).catch(() => {}); return result; },
     { success: action === "apply" ? `« ${update.new_label} » appliqué à ce projet.` : "Version actuelle conservée pour ce projet." });
   const saveTemplate = (draft) => run(() => savePlanningTaskAsTemplate(project.id, draft.task_id, { mode: draft.mode, override_id: draft.mode === "update" ? draft.override_id : null, label: draft.label }).then((r) => { setTemplateDraft(null); return r; }),
@@ -180,7 +189,6 @@ export function PlanningPage({ project, onNavigate }) {
   const openTaskPanel = async (kind) => {
     setTaskPanel(kind); setTaskItems([]); setTaskDraft({ label: "", duration_working_days: "" }); setError("");
     try {
-      if (kind === "library") setTaskItems((await getPlanningLibrary()).activities || []);
       if (kind === "dpgf") setTaskItems((await getPlanningTaskProposals(project.id)).proposals || []);
     } catch (e) { setError(errorText(e)); }
   };
@@ -338,14 +346,15 @@ export function PlanningPage({ project, onNavigate }) {
       <div className="pln-actions"><button type="button" className="primary" data-planning-msp-download disabled={msp.blocking.length > 0} onClick={() => downloadPlanning(project.id, "xml", `${project.name}_planning_calepin`).then(() => setMsp(null)).catch((e) => setError(errorText(e)))}>Télécharger le fichier .xml</button>
         <button type="button" className="link-button" data-planning-msp-close onClick={() => setMsp(null)}>Fermer</button></div>
     </section>}
-    {taskPanel && <section className="pln-card" data-planning-task-panel={taskPanel}>
-      <div className="pln-head"><div><b>{taskPanel === "library" ? "Bibliothèque d’activités" : "Créer une activité libre"}</b></div><button type="button" className="secondary" onClick={() => setTaskPanel(null)}>Fermer</button></div>
+    {taskPanel === "library" && <PlanningActivityPicker projectId={project.id} onAdd={addActivities} onClose={() => setTaskPanel(null)} />}
+    {taskPanel && taskPanel !== "library" && <section className="pln-card" data-planning-task-panel={taskPanel}>
+      <div className="pln-head"><div><b>{taskPanel === "dpgf" ? "Activités depuis la DPGF" : "Créer une activité libre"}</b></div><button type="button" className="secondary" onClick={() => setTaskPanel(null)}>Fermer</button></div>
       {taskPanel === "manual" && <div className="pln-inline"><input aria-label="Libellé de l’activité" placeholder="Ex. Réception des supports" value={taskDraft.label} onChange={(e) => setTaskDraft({ ...taskDraft, label: e.target.value })} /><input aria-label="Durée en jours ouvrés" type="number" min="1" placeholder="Durée (facultative)" value={taskDraft.duration_working_days} onChange={(e) => setTaskDraft({ ...taskDraft, duration_working_days: e.target.value })} /><button type="button" className="primary" disabled={!taskDraft.label.trim() || busy} onClick={() => addTask({ label: taskDraft.label.trim(), duration_working_days: taskDraft.duration_working_days ? Number(taskDraft.duration_working_days) : null, source: "MANUAL" })}>Ajouter</button></div>}
-      {taskPanel === "library" && <PlanningTaskChoice items={taskItems} busy={busy} onAdd={addTask} />}
       {taskPanel === "dpgf" && <div className="pln-task-choices">{!taskItems.length && <p>Aucune ligne DPGF à proposer.</p>}{taskItems.map((item) => <button type="button" className="secondary" key={item.proposal_id} onClick={() => addTask({ label: item.template?.label || item.designation || "Activité DPGF", template_id: item.template?.template_id, quantity: item.quantity, unit: item.unit, linked_dpgf_line_ids: [item.dpgf_line_id], source: "DPGF_PROPOSAL" })}><b>{item.template?.label || item.designation}</b><small>{item.quantity ?? "—"} {item.unit || ""} · {item.mapping_status === "EXACT" ? "correspondance exacte" : "à rapprocher"} · Durée à renseigner</small></button>)}</div>}
     </section>}
     {error && <div className="err" role="alert" data-planning-error>{error}</div>}
     {notice && <div className="pln-notice" role="status" data-planning-notice>{notice}</div>}
+    <ActivityReviews reviews={reviews} busy={busy} onDecide={decideReview} onRemove={(one) => window.confirm(`Supprimer « ${one.label} » du planning ?`) && sendEvent({ event_type: "TASK_REMOVE", target_id: one.task_id, payload: {} }, "Activité supprimée.")} />
     {templateUpdates.length > 0 && <section className="pln-card" data-planning-template-updates aria-label="Nouvelles versions d’activités types">
       {templateUpdates.map((update) => <div key={update.task_id} data-planning-template-update={update.task_id}>
         <b>Une nouvelle version de cette activité est disponible : « {update.task_label} »</b> <small className="pln-muted">v{update.from_version} → v{update.to_version}</small>
@@ -649,19 +658,19 @@ function TaskDetail({ todoReason, onClose, history = [], task, plan, busy, dated
     setDepError(""); onAddLink(from, to);
   };
   return <div className="pln-card pln-detail" data-planning-detail={task.task_id}>
-    <div className="pln-detail-head"><b>{task.label}</b>{onClose && <button type="button" className="link-button" data-planning-details-close aria-label="Fermer les détails" onClick={onClose}>Fermer</button>}</div>
+    <div className="pln-detail-head"><b>{task.label}</b>{onClose && <button type="button" className="pln-close" data-planning-details-close aria-label="Fermer les détails" title="Fermer" onClick={onClose}><X size={18} aria-hidden="true" /></button>}</div>
     <div className="pln-chips" data-planning-status-chips><Badge tone={tone}>{(STATUS[task.schedule_status] || [task.schedule_status])[0]}</Badge></div>
     {todoReason && <p className="pln-warn" data-planning-detail-todo>À compléter : {todoReason === "durée manquante" ? "durée prévue" : "date à confirmer"}.</p>}
     <section className="pln-why" data-planning-why-block>
-      <h4>Pourquoi cette activité existe ?</h4>
+      <h4><GitBranch size={17} aria-hidden="true" /> Pourquoi cette activité existe ?</h4>
       <p data-planning-why>{task.source_type === "DPGF"
-        ? <>Cette activité a été créée depuis la ligne DPGF : <b>« {task.source_designation || task.label} »</b>{task.source_quantity != null ? ` — ${task.source_quantity} ${task.source_unit || ""}` : ""}</>
+        ? <>Cette activité a été créée depuis la ligne DPGF : <b className="pln-why-source">{task.source_designation || task.label}</b>{task.source_quantity != null ? `${task.source_quantity} ${task.source_unit || ""}` : ""}</>
         : task.source_type === "MANUAL" ? "Cette activité a été ajoutée manuellement au Planning."
-        : <>Cette activité a été créée depuis l’ouvrage CCTP : <b>{task.source_designation || task.label}</b></>}</p>
+        : <>Cette activité a été créée depuis l’ouvrage CCTP : <b className="pln-why-source">{task.source_designation || task.label}</b></>}</p>
       {task.source_type === "DPGF" && <small className="pln-muted">Source : DPGF</small>}
-      <div className="pln-inline">
-        {onOpenSource && task.source_type !== "MANUAL" && <button type="button" className="link-button" data-planning-open-source onClick={onOpenSource}>Voir la source</button>}
-        {onPersonalize && <button type="button" className="link-button" data-planning-personalize onClick={onPersonalize}>✏️ Personnaliser cette règle pour mon agence</button>}
+      <div className="pln-why-actions">
+        {onOpenSource && task.source_type !== "MANUAL" && <button type="button" className="pln-action" data-planning-open-source onClick={onOpenSource}><ExternalLink size={15} aria-hidden="true" /> Voir la source</button>}
+        {onPersonalize && <button type="button" className="pln-action" data-planning-personalize title="La règle est modifiée pour votre agence. Ce projet peut garder ses propres valeurs." onClick={onPersonalize}><Pencil size={15} aria-hidden="true" /> Personnaliser la règle</button>}
       </div>
     </section>
     {history.length > 0 && <details className="pln-task-history" data-planning-task-history><summary>Historique de cette activité ({history.length})</summary><ul className="pln-history-list">{[...history].reverse().map((event) => <HistoryItem key={event.event_id} event={event} />)}</ul></details>}
@@ -693,7 +702,7 @@ function TaskDetail({ todoReason, onClose, history = [], task, plan, busy, dated
       {dated && <label className="pln-field">Imposer la date de début<span className="pln-inline"><input type="date" data-planning-pin value={pinDate} onChange={(e) => setPinDate(e.target.value)}
           onBlur={() => { if (pinDate && !busy && pinDate !== (task.pinned_start || "")) commitPin(pinDate); }} />
         <button type="button" className="secondary" data-planning-apply-pin disabled={busy || !pinDate} onClick={() => commitPin(pinDate)}>Imposer</button>
-        {task.pinned_start && <button type="button" className="link-button" data-planning-unpin onClick={onUnpin}>Retirer l’imposition</button>}</span>
+        {task.pinned_start && <button type="button" className="pln-action" data-planning-unpin onClick={onUnpin}>Retirer l’imposition</button>}</span>
         <small className="pln-muted" data-planning-pin-help>Cette activité ne sera plus déplacée automatiquement, sauf si une contrainte la rend impossible.</small>
         {task.pinned_start && <small data-planning-pin-state className="pln-muted">Début imposé : {fmt(task.pinned_start)}{task.start && task.start !== task.pinned_start ? ` · début retenu : ${fmt(task.start)}` : ""}</small>}</label>}
       <div className="pln-field" data-planning-actual><b>Réalisé</b> <small>(séparé du prévu ; début et fin réels alimentent votre historique)</small>
@@ -708,7 +717,7 @@ function TaskDetail({ todoReason, onClose, history = [], task, plan, busy, dated
         {list.length === 0 ? <p className="pln-muted">Aucune.</p> : <ul>{list.map((l) => <li key={l.link_id} data-planning-link={l.link_id} data-strength={l.strength}>
           <span>• {labelOfTask(kind === "after" ? l.predecessor_task_id : l.successor_task_id)}{l.lag_workdays ? <small> ({l.lag_workdays > 0 ? "+" : ""}{l.lag_workdays} j)</small> : null}</span>
           <Badge tone={l.strength === "HARD" ? "bad" : l.strength === "RESOURCE_CAPACITY_ONLY" ? "info" : "ok"}>{l.strength === "HARD" ? "Obligatoire" : l.strength === "RESOURCE_CAPACITY_ONLY" ? "Capacité équipe" : l.strength === "OBSERVED_ONLY" ? "Observé" : "Métier"}</Badge>
-          <button type="button" className="link-button" data-planning-remove-link={l.link_id} disabled={busy || !l.removable} title={l.removable ? "Retirer cette dépendance pour ce projet (l’activité n’est pas supprimée)" : l.strength === "RESOURCE_CAPACITY_ONLY" ? "Séquence due à la capacité des équipes : changez de scénario" : "Dépendance technique ou de sécurité : non supprimable"} onClick={() => onRemoveLink(l)}>Retirer</button>
+          <button type="button" className="pln-action" data-planning-remove-link={l.link_id} disabled={busy || !l.removable} title={l.removable ? "Retirer cette dépendance pour ce projet (l’activité n’est pas supprimée)" : l.strength === "RESOURCE_CAPACITY_ONLY" ? "Séquence due à la capacité des équipes : changez de scénario" : "Dépendance technique ou de sécurité : non supprimable"} onClick={() => onRemoveLink(l)}>Retirer</button>
           {l.reason && <small className="pln-muted">{l.reason}</small>}</li>)}</ul>}</div>)}
       <fieldset className="pln-dep-add" data-planning-add-dependency>
         <legend>+ Ajouter une dépendance</legend>
@@ -750,8 +759,8 @@ function DurationBlock({ task, busy, onAcceptBaseline, onMode }) {
     {task.shorter_than_references && <div className="pln-warn" role="alert" data-planning-compression-warning>Durée plus courte que les références observées. L’entreprise devra adapter ses moyens et son organisation.</div>}
     {proposal?.kind === "PROPOSAL" && <div className="pln-inline">
       {Math.round(proposal.baseline_days) !== retained && <button type="button" className="secondary" data-planning-accept-baseline disabled={busy} onClick={onAcceptBaseline}>Utiliser {Math.round(proposal.baseline_days)} jours</button>}
-      <button type="button" className="link-button" data-planning-modify-duration onClick={() => document.querySelector("[data-planning-days]")?.focus()}>Modifier</button>
-      <button type="button" className="link-button" data-planning-show-references aria-expanded={showRefs} onClick={() => setShowRefs(!showRefs)}>{showRefs ? "Masquer les références" : "Voir les références"}</button>
+      <button type="button" className="pln-action" data-planning-modify-duration onClick={() => document.querySelector("[data-planning-days]")?.focus()}>Modifier</button>
+      <button type="button" className="pln-action" data-planning-show-references aria-expanded={showRefs} onClick={() => setShowRefs(!showRefs)}>{showRefs ? "Masquer les références" : "Voir les références"}</button>
     </div>}
     {showRefs && <ul data-planning-references>{(proposal.references || []).map((r) => <li key={r.id}><span>{r.project} — {r.duration_days} j</span> <Badge tone={KNOWLEDGE[r.constraint_knowledge][1]}>{r.qualification}</Badge></li>)}</ul>}
     {retained !== null && retained !== undefined && task.duration_constraint_mode && task.duration_constraint_mode !== "UNKNOWN" && <p className="pln-muted" data-planning-mode>{MODE_LABEL[task.duration_constraint_mode]}{task.duration_decision_reason ? ` — ${task.duration_decision_reason}` : ""}</p>}

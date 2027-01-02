@@ -493,6 +493,7 @@ tr.line-highlight td { outline: 2px solid #f59e0b; background: #fef3c7 !importan
 .feas-tabs button.step-IN_PROGRESS .step-mark { color: #d97706; }
 .feas-step-nav { margin-top: 28px; padding-top: 16px; border-top: 1px solid rgba(128,128,128,.25); }
 .feas-step-nav-buttons { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
+.feas-step-nav-buttons > button { display: inline-flex; align-items: center; justify-content: center; gap: 8px; width: auto; min-height: 42px; padding: 0 18px; border-radius: 10px; font-size: 14px; }
 .feas-step-why { margin: 0 0 4px; font-weight: 600; }
 .feas-autosave { color: var(--muted, #6b7280); font-size: .9em; }
 .feas-in-notice { display: block; margin: 4px 0 8px; font-size: .9em; }

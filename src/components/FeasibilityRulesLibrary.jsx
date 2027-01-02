@@ -1,7 +1,10 @@
 import { RuleCard } from "./RuleCard";
 import { StandardEmptyState } from "./StandardEmptyState";
 import { FloatingMenuList } from "./FloatingMenuList";
+import { ConditionEditor } from "./ConditionEditor";
+import { isAlways, publishRule, sentence } from "../utils/ruleConditions";
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { Ban, Eye, RotateCcw } from "lucide-react";
 import { apiFetch } from "../api/client";
 import "../feasibility-rules.css";
 
@@ -57,20 +60,19 @@ export function FeasibilityRulesLibrary({ canPublish = false, agencyName = "" })
   // Échap ferme la fiche ; une saisie en cours n'est jamais perdue sans question
   useEffect(() => {
     if (!draft && !detail) return undefined;
-    const onKey = (event) => { if (event.key !== "Escape") return; if (!draft) setDetail(null); else if ((!draft.name && !draft.conditions.children.length && !draft.actions.length) || window.confirm("Fermer cette règle ?\nCe qui n’est pas enregistré sera perdu.")) { setDraft(null); setImpact(null); } };
+    const onKey = (event) => { if (event.key !== "Escape") return; if (!draft) setDetail(null); else if ((!draft.name && !draft.conditions?.children?.length && !draft.actions.length) || window.confirm("Fermer cette règle ?\nCe qui n’est pas enregistré sera perdu.")) { setDraft(null); setImpact(null); } };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
   }, [draft, detail]);
   const standardById = useMemo(() => Object.fromEntries((data?.standard || []).map((s) => [s.rule_id, s])), [data]);
   if (!data) return <section className="price-library" data-feasibility-rules>{error ? <div className="err" role="alert">{error}</div> : <p>Chargement…</p>}</section>;
   const fields = Object.fromEntries(data.vocabulary.fields.map((f) => [f.key, f]));
-  const act = async (fn, done) => { setError(""); setMessage(""); try { const result = await fn(); await load(); if (done) setMessage(done); return result; } catch (e) { setError(errorText(e)); return null; } };
+  const act = async (fn, done) => { setError(""); setMessage(""); try { const result = await fn(); await load(); if (done && result) setMessage(done); return result; } catch (e) { setError(errorText(e)); return null; } };
   const agencyFor = (ruleId) => data.agency.find((r) => r.base_rule_id === ruleId && r.status === "PUBLISHED" && r.mode !== "ADD");
   const stateOf = (standard) => { const mine = agencyFor(standard.rule_id); return mine ? (mine.mode === "DISABLE" ? "disabled" : "custom") : "active"; };
   const STATE_BADGE = { active: "Actif", custom: "Personnalisé par l’agence", disabled: "Désactivé pour l’agence" };
   const base = draft?.base_rule_id ? standardById[draft.base_rule_id] : null;
 
-  const setCondition = (index, patch) => setDraft({ ...draft, conditions: { ...draft.conditions, children: draft.conditions.children.map((c, i) => (i === index ? { ...c, ...patch } : c)) } });
   const setAction = (index, patch) => setDraft({ ...draft, actions: draft.actions.map((a, i) => (i === index ? { ...a, ...patch } : a)) });
   const removeAction = (index) => setDraft({ ...draft, actions: draft.actions.filter((_, i) => i !== index) });
   const save = async () => {
@@ -81,7 +83,8 @@ export function FeasibilityRulesLibrary({ canPublish = false, agencyName = "" })
   const showImpact = async () => { const saved = await save(); if (saved) setImpact(await act(() => apiFetch(`/feasibility-rules/${saved.rule_key}/impact`))); };
   const publish = (proposeExisting) => act(async () => {
     const saved = await save(); if (!saved) return null;
-    const result = await apiFetch(`/feasibility-rules/${saved.rule_key}/publish`, { method: "POST", body: JSON.stringify({ propose_existing: proposeExisting }) });
+    const result = await publishRule(saved.rule_key, { propose: proposeExisting, sensitive: draft.mode !== "ADD" && Boolean(standardById[draft.base_rule_id]?.sensitive) });
+    if (!result) return null;
     setDraft(null); setImpact(null); return result;
   }, proposeExisting ? "Règle publiée et proposée aux projets en cours." : "Règle publiée pour les nouveaux projets.");
   const edit = (rule) => { setImpact(null); setDetail(null); setDraft({ ...emptyRule(), ...rule }); };
@@ -94,7 +97,7 @@ export function FeasibilityRulesLibrary({ canPublish = false, agencyName = "" })
   };
   const disableNow = (standard) => act(async () => {
     const saved = await apiFetch("/feasibility-rules", { method: "PUT", body: JSON.stringify({ ...emptyRule(), mode: "DISABLE", base_rule_id: standard.rule_id, name: `Ne pas appliquer : ${standard.name}` }) });
-    return apiFetch(`/feasibility-rules/${saved.rule_key}/publish`, { method: "POST", body: JSON.stringify({ propose_existing: false }) });
+    return publishRule(saved.rule_key, { sensitive: standard.sensitive });
   }, "Règle désactivée pour votre agence (nouveaux projets). Le Standard Calepin n’est pas supprimé.");
   const reactivate = (standard) => { const mine = agencyFor(standard.rule_id); return act(() => apiFetch(`/feasibility-rules/${mine.rule_key}/archive`, { method: "POST", body: "{}" }), "Règle réactivée : les nouveaux projets reviennent au Standard Calepin."); };
 
@@ -114,7 +117,6 @@ export function FeasibilityRulesLibrary({ canPublish = false, agencyName = "" })
   const published = data.agency.filter((r) => r.status === "PUBLISHED");
   const replaced = published.filter((r) => r.mode === "REPLACE").length + (draft?.mode === "REPLACE" && !published.some((r) => r.rule_key === draft.rule_key) ? 1 : 0);
   const disabled = published.filter((r) => r.mode === "DISABLE").length + (draft?.mode === "DISABLE" && !published.some((r) => r.rule_key === draft.rule_key) ? 1 : 0);
-  const conditionsText = (conditions) => (conditions.children || []).map((c) => `${fields[c.field]?.label || ""} ${data.vocabulary.operators.find((o) => o.code === c.operator)?.label || ""} ${[].concat(c.value || []).map((v) => fields[c.field]?.values.find((x) => x.code === v)?.label || v).join(" ou ")}`).join(" et ");
 
   return <section className="price-library frl" data-feasibility-rules>
     <header>
@@ -131,7 +133,7 @@ export function FeasibilityRulesLibrary({ canPublish = false, agencyName = "" })
     <h3>Règles de votre agence</h3>
     {data.agency.length === 0 ? <StandardEmptyState data-feasibility-agency-empty subject="règle de faisabilité" standardSelector="[data-feasibility-standard-list]" createSelector="[data-feasibility-rule-new]" /> : <ul className="frl-agency" data-feasibility-agency-list style={{ display: "grid", gap: 12 }}>{data.agency.map((r) => <li key={r.rule_key} data-feasibility-agency-rule={r.status}>
       <RuleCard name={r.name} badge={<><span className="frl-badge">{STATUS_LABEL[r.status]}</span> · v{r.version}</>} origin="Personnalisé par l’agence"
-        trigger="Le cadrage du projet (Faisabilité)" when={r.description || "Lorsque la condition de la règle est remplie dans le cadrage."}
+        trigger="Le cadrage du projet (Faisabilité)" when={r.summary || r.description || "Lorsque la condition de la règle est remplie dans le cadrage."}
         does={r.mode === "REPLACE" ? "Remplace une règle du Standard Calepin" : r.mode === "DISABLE" ? "Désactive une règle du Standard Calepin" : "Ajoute une règle au Standard Calepin"}
         result="Points à traiter, estimation ou Notice adaptés sur les nouveaux projets de votre agence ; les projets existants ne changent pas.">
         <button type="button" className="link-button" onClick={() => edit(r)}>Modifier</button>
@@ -151,9 +153,9 @@ export function FeasibilityRulesLibrary({ canPublish = false, agencyName = "" })
             : <button type="button" className="secondary" data-feasibility-customize onClick={() => startFrom(s, "REPLACE")}>{state === "custom" ? "Voir ma version" : "Modifier pour mon agence"}</button>}
           <span className="frl-menu"><button type="button" className="link-button" aria-label={`Autres actions pour ${s.name}`} aria-expanded={menu === s.rule_id} data-feasibility-menu onClick={() => setMenu(menu === s.rule_id ? null : s.rule_id)}>⋯</button>
             {menu === s.rule_id && <FloatingMenuList onClose={() => setMenu(null)}>
-              <button type="button" role="menuitem" onClick={() => { setMenu(null); setDetail(s); }}>Voir le détail de la règle</button>
-              {state === "active" && <button type="button" role="menuitem" data-feasibility-disable disabled={!canPublish} onClick={() => { setMenu(null); disableNow(s); }}>Désactiver pour mon agence</button>}
-              {state === "disabled" && <button type="button" role="menuitem" onClick={() => { setMenu(null); reactivate(s); }}>Réactiver</button>}</FloatingMenuList>}</span></span></div>; })}
+              <button type="button" role="menuitem" onClick={() => { setMenu(null); setDetail(s); }}><Eye size={15} aria-hidden="true" /> Voir le détail de la règle</button>
+              {state === "active" && <button type="button" role="menuitem" data-feasibility-disable disabled={!canPublish} onClick={() => { setMenu(null); if (window.confirm(`Désactiver la règle « ${s.name} » pour votre agence ?\nElle ne s’appliquera plus à vos nouveaux projets. Vous pourrez la réactiver.`)) disableNow(s); }}><Ban size={15} aria-hidden="true" /> Désactiver pour mon agence</button>}
+              {state === "disabled" && <button type="button" role="menuitem" onClick={() => { setMenu(null); reactivate(s); }}><RotateCcw size={15} aria-hidden="true" /> Réactiver</button>}</FloatingMenuList>}</span></span></div>; })}
     </div>
 
     {detail && !draft && <aside className="frl-drawer" role="dialog" aria-label="Détail de la règle" data-feasibility-detail>
@@ -166,7 +168,7 @@ export function FeasibilityRulesLibrary({ canPublish = false, agencyName = "" })
 
     {draft && <aside className="frl-drawer wide" role="dialog" aria-label="Personnaliser la règle" data-feasibility-rule-editor>
       <div className="frl-drawer-head"><h3>{draft.rule_key ? "Modifier la règle" : base ? "Personnaliser une règle du Standard Calepin" : "Nouvelle règle d’agence"}</h3><button type="button" className="link-button" onClick={() => { setDraft(null); setImpact(null); }}>Fermer</button></div>
-      <label>Nom de la règle<input data-feasibility-rule-name value={draft.name} maxLength={200} onChange={(e) => setDraft({ ...draft, name: e.target.value })} /></label>
+      <label className="frl-name">Nom de la règle<input data-feasibility-rule-name value={draft.name} maxLength={200} onChange={(e) => setDraft({ ...draft, name: e.target.value })} /></label>
 
       {base && <><h4>1 · Standard actuel</h4><p className="frl-meta">Source : <Badges items={["Cadrage"]} /> Impact : <Badges items={base.modules} /></p><Behaviour rule={base} title="Comportement actuel" /></>}
 
@@ -178,15 +180,9 @@ export function FeasibilityRulesLibrary({ canPublish = false, agencyName = "" })
       {draft.mode !== "DISABLE" && <>
         <h4>{base ? "3" : "2"} · Quand cette règle doit-elle s’appliquer ?</h4>
         <p className="muted">Les conditions utilisent les informations du Cadrage du projet.</p>
-        {draft.conditions.children.map((c, index) => <div key={index} data-feasibility-condition className="frl-condition">
-          <span className="frl-badge source">Cadrage</span>
-          <select aria-label="Information du Cadrage" value={c.field} onChange={(e) => setCondition(index, { field: e.target.value, value: [fields[e.target.value].values[0].code] })}>{data.vocabulary.fields.map((f) => <option key={f.key} value={f.key}>{f.label}</option>)}</select>
-          <select aria-label="Comparaison" value={c.operator} onChange={(e) => setCondition(index, { operator: e.target.value })}>{data.vocabulary.operators.map((o) => <option key={o.code} value={o.code}>{o.label}</option>)}</select>
-          <select multiple aria-label="Valeurs" value={[].concat(c.value || [])} onChange={(e) => setCondition(index, { value: [...e.target.selectedOptions].map((o) => o.value) })}>{fields[c.field].values.map((v) => <option key={v.code} value={v.code}>{v.label}</option>)}</select>
-          <button type="button" className="link-button" onClick={() => setDraft({ ...draft, conditions: { ...draft.conditions, children: draft.conditions.children.filter((_, i) => i !== index) } })}>Retirer</button></div>)}
-        <button type="button" className="secondary" data-feasibility-add-condition onClick={() => setDraft({ ...draft, conditions: { ...draft.conditions, children: [...draft.conditions.children, { field: data.vocabulary.fields[0].key, operator: "EQ", value: [data.vocabulary.fields[0].values[0].code] }] } })}>+ Ajouter une condition</button>
-        {base?.structured && draft.conditions.children.length === 0 && <button type="button" className="link-button" data-feasibility-reuse-conditions onClick={() => setDraft({ ...draft, conditions: JSON.parse(JSON.stringify(base.structured)) })}>Reprendre les conditions du Standard Calepin</button>}
-        {draft.conditions.children.length > 1 && <label className="inline-check"> Les conditions se combinent avec <select value={draft.conditions.operator} onChange={(e) => setDraft({ ...draft, conditions: { ...draft.conditions, operator: e.target.value } })}><option value="AND">ET (toutes)</option><option value="OR">OU (au moins une)</option></select></label>}
+        <label className="inline-check"><input type="checkbox" data-feasibility-always checked={isAlways(draft.conditions)} onChange={(e) => setDraft({ ...draft, conditions: e.target.checked ? { always: true, children: [] } : { operator: "AND", children: [] } })} /> Toujours, dès que le cadrage est commencé</label>
+        {!isAlways(draft.conditions) && <ConditionEditor value={{ operator: draft.conditions?.operator || "AND", children: draft.conditions?.children || [] }} list={data.vocabulary.fields} fields={fields} onChange={(conditions) => setDraft({ ...draft, conditions })} />}
+        {base?.structured && !isAlways(draft.conditions) && !draft.conditions?.children?.length && <button type="button" className="link-button" data-feasibility-reuse-conditions onClick={() => setDraft({ ...draft, conditions: JSON.parse(JSON.stringify(base.structured)) })}>Reprendre les conditions du Standard Calepin</button>}
 
         <h4>{base ? "4" : "3"} · Que doit faire cette règle ?</h4>
         <section className="frl-dest" data-feasibility-dest="estimation"><h5><Badges items={["Estimation"]} /></h5>
@@ -221,7 +217,7 @@ export function FeasibilityRulesLibrary({ canPublish = false, agencyName = "" })
       <div className="frl-scope" data-feasibility-scope>
         <p><b>Bibliothèque : {agencyName || "votre agence"}</b></p>
         <p>Cette modification s’appliquera aux nouveaux projets utilisant la prochaine version publiée de vos règles de Faisabilité. <b>Les projets actuellement gelés sur une version précédente ne seront pas modifiés automatiquement.</b></p>
-        <p className="muted" data-feasibility-counts>{replaced} règle{replaced > 1 ? "s" : ""} remplacée{replaced > 1 ? "s" : ""} · {disabled} règle{disabled > 1 ? "s" : ""} désactivée{disabled > 1 ? "s" : ""} · {draft.conditions.children.length ? conditionsText(draft.conditions) : "sans condition propre"}</p></div>
+        <p className="muted" data-feasibility-counts>{replaced} règle{replaced > 1 ? "s" : ""} remplacée{replaced > 1 ? "s" : ""} · {disabled} règle{disabled > 1 ? "s" : ""} désactivée{disabled > 1 ? "s" : ""} · {draft.conditions?.children?.length || isAlways(draft.conditions) ? sentence(draft.conditions, fields) : "sans condition propre"}</p></div>
       <div className="consult-buttons">
         <button type="button" className="secondary" data-feasibility-rule-save onClick={save}>Enregistrer le brouillon</button>
         <button type="button" className="primary" data-feasibility-rule-publish disabled={!canPublish} title={canPublish ? "" : "Un administrateur ou un membre autorisé publie les règles."} onClick={() => publish(false)}>Publier cette version pour les nouveaux projets</button>

@@ -13,7 +13,6 @@ const EMOJIS = ["👍", "❤️", "😂", "😮", "😢", "🙏", "🎉", "👀"
 const initials = (email = "") => email.split("@")[0].replace(/[^a-zA-Z0-9]/g, " ").trim().split(/\s+/).map((part) => part[0]).join("").slice(0, 2).toUpperCase() || "?";
 const hour = (value) => new Date(value).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" });
 const day = (value) => new Date(value).toLocaleDateString("fr-FR", { day: "numeric", month: "long" });
-const WIDE = 1500;
 const MAX_IMAGES = 5;
 const IMAGE = /^image\/(png|jpeg|gif|webp)$/;
 
@@ -22,7 +21,7 @@ const IMAGE = /^image\/(png|jpeg|gif|webp)$/;
 export function CctpChat({ projectId, currentEmail, currentUserId = "", isOwner = false, canPin = true, subscribe }) {
   const [messages, setMessages] = useState([]);
   const voice = useVoice();
-  const [open, setOpen] = useState(() => (typeof window === "undefined" ? true : window.innerWidth >= WIDE || window.__pendingProjectChat === projectId));
+  const [open, setOpen] = useState(() => typeof window !== "undefined" && window.__pendingProjectChat === projectId);   // fermée par défaut : le document garde toute la place
   // « Discussion du projet » demandée depuis le panneau Discussion : le salon du projet s'ouvre
   useEffect(() => {
     const show = (event) => { if (event.detail?.projectId === projectId) setOpen(true); };
@@ -31,6 +30,7 @@ export function CctpChat({ projectId, currentEmail, currentUserId = "", isOwner 
     return () => window.removeEventListener("cctp:open-project-chat", show);
   }, [projectId]);
   const [unread, setUnread] = useState(0);
+  const [cited, setCited] = useState(false); // un message non lu me cite ou me répond
   const [draft, setDraft] = useState("");
   // « Ouvrir dans Discussion » depuis un commentaire : la discussion s'ouvre avec le passage cité et le commentaire d'origine prérempli (le commentaire reste dans le document)
   useEffect(() => {
@@ -89,7 +89,7 @@ export function CctpChat({ projectId, currentEmail, currentUserId = "", isOwner 
       setTimeout(() => { if (alive) listCctpChat(projectId).then((fresh) => { if (alive) setMessages((current) => [...fresh, ...current.filter((item) => item.pending || item.failed)]); }).catch(() => {}); }, 2000);
       const fresh = items.filter((item) => !item.deleted && item.email !== emailRef.current && new Date(item.createdAt).getTime() > since);
       if (!openRef.current) setUnread(fresh.length);
-      if (!openRef.current && fresh.some(mentionsMe)) setOpen(true); // quelqu'un m'a cité ou répondu pendant mon absence : la discussion s'ouvre
+      if (!openRef.current) setCited(fresh.some(mentionsMe)); // cité pendant mon absence : la pastille le dit, le panneau reste fermé
     }).catch(() => { if (alive) setLoaded(true); });
     return () => { alive = false; };
   }, [projectId]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -109,7 +109,7 @@ export function CctpChat({ projectId, currentEmail, currentUserId = "", isOwner 
       if (event.action === "created" && event.message.email !== emailRef.current) {
         if (!openRef.current) {
           setUnread((count) => count + 1);
-          if (mentionsMe(event.message)) setOpen(true); // cité ou réponse à mon message : la discussion s'ouvre toute seule
+          if (mentionsMe(event.message)) setCited(true); // jamais d'ouverture automatique : seule la pastille change
         } else scheduleRead();
       }
     } else if (event.action === "pinned") {
@@ -120,7 +120,7 @@ export function CctpChat({ projectId, currentEmail, currentUserId = "", isOwner 
       setMessages((items) => items.map((item) => (item.id === event.messageId ? { ...item, reactions: event.reactions } : item)));
     }
   }), [subscribe, upsertWithQuotes, scheduleRead]); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => { if (open) { setUnread(0); if (loaded) scheduleRead(); } }, [open, messages.length, loaded]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (open) { setUnread(0); setCited(false); if (loaded) scheduleRead(); } }, [open, messages.length, loaded]); // eslint-disable-line react-hooks/exhaustive-deps
   // à l'ouverture on se place sur « Nouveaux messages » (sinon en bas) ; ensuite on suit la conversation
   const firstNew = loaded && readMark !== null ? messages.find((item) => item.email !== currentEmail && !item.deleted && new Date(item.createdAt).getTime() > readMark) : null;
   const placedRef = useRef(false);
@@ -293,8 +293,8 @@ export function CctpChat({ projectId, currentEmail, currentUserId = "", isOwner 
     </div>}
   </> : null;
   if (!open) {
-    return <>{discuss}<button type="button" className="cctp-chat-fab" data-cctp-chat-toggle aria-label="Ouvrir la discussion du CCTP" onClick={() => setOpen(true)}>
-      <MessageCircle size={20} />{unread > 0 && <em data-cctp-chat-unread>{unread > 99 ? "99+" : unread}</em>}
+    return <>{discuss}<button type="button" className="cctp-chat-fab" data-cctp-chat-toggle aria-label={`Ouvrir la discussion du CCTP${unread > 0 ? ` : ${unread} message${unread > 1 ? "s" : ""} non lu${unread > 1 ? "s" : ""}${cited ? ", dont un qui vous est adressé" : ""}` : ""}`} title={cited ? "Un message vous est adressé" : "Discussion du CCTP"} onClick={() => setOpen(true)}>
+      <MessageCircle size={20} />{unread > 0 && <em data-cctp-chat-unread data-cited={cited ? "" : undefined}>{cited ? "@" : ""}{unread > 99 ? "99+" : unread}</em>}
     </button></>;
   }
   const newMarker = firstNew?.id;

@@ -25,8 +25,8 @@
 .frl-actions .secondary { white-space: nowrap; }
 .frl-menu { position: relative; }
 .frl-menu > button { font-size: 18px; line-height: 1; padding: 4px 8px; }
-.frl-menu-list { position: absolute; right: 0; top: 100%; z-index: 20; display: grid; min-width: 230px; background: #fff; border: 1px solid var(--line, #d9e3dd); border-radius: 10px; box-shadow: 0 10px 30px rgba(20, 44, 36, .18); padding: 6px; }
-.frl-menu-list button { text-align: left; border: 0; background: transparent; padding: 8px 10px; border-radius: 7px; cursor: pointer; font: inherit; font-size: 13px; }
+.frl-menu-list { position: absolute; right: auto; width: max-content; top: 100%; z-index: 20; display: grid; min-width: 230px; background: #fff; border: 1px solid var(--line, #d9e3dd); border-radius: 10px; box-shadow: 0 10px 30px rgba(20, 44, 36, .18); padding: 6px; }
+.frl-menu-list button { display: flex; align-items: center; justify-content: flex-start; gap: 9px; width: 100%; color: #1b2f29; text-align: left; border: 0; background: transparent; padding: 8px 10px; border-radius: 7px; cursor: pointer; font: inherit; font-size: 13px; }
 .frl-menu-list button:hover { background: #f1f5f2; }
 .frl-agency { list-style: none; padding: 0; display: grid; gap: 8px; }
 .frl-agency li { padding: 10px 14px; border: 1px solid #e3e7e0; border-radius: 10px; background: #fff; }
@@ -60,3 +60,5 @@
   .frl-actions { justify-content: flex-start; }
   .frl-compare { grid-template-columns: 1fr; }
 }
+.frl-name { display: grid; gap: 6px; font-weight: 600; }
+.frl-name input { box-sizing: border-box; width: 100%; min-height: 42px; padding: 8px 11px; border: 1px solid #cdd6d1; border-radius: 8px; font: inherit; font-weight: 400; }

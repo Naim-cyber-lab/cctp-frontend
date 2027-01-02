@@ -1,4 +1,4 @@
-import { ChevronDown } from "lucide-react";
+import { ChevronDown, ChevronsDownUp, ChevronsUpDown } from "lucide-react";
 import "./category-section.css";
 
 /** Catégorie dépliable : toute la ligne de titre est cliquable, le nombre reste visible quand elle est fermée.
@@ -16,5 +16,5 @@ export const revealField = (element) => {
     [...box.querySelectorAll("[data-category-toggle][aria-expanded=false]")].find((toggle) => toggle.dataset.categoryToggle === box.dataset.category)?.click();
 };
 export function CategoryTools({ onAll, onNone }) {
-  return <div className="cat-tools"><button type="button" className="link-button" data-open-all onClick={onAll}>Tout déplier</button><span aria-hidden="true">·</span><button type="button" className="link-button" data-close-all onClick={onNone}>Tout replier</button></div>;
+  return <div className="cat-tools" role="group" aria-label="Affichage des sections"><button type="button" data-open-all onClick={onAll}><ChevronsUpDown size={16} aria-hidden="true" /> Tout déplier</button><button type="button" data-close-all onClick={onNone}><ChevronsDownUp size={16} aria-hidden="true" /> Tout replier</button></div>;
 }

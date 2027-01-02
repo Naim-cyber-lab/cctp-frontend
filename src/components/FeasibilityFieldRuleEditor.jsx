@@ -22,7 +22,7 @@ const MODULES = [["CCTP", "CCTP"], ["DPGF", "DPGF"], ["PLANNING", "Planning"]];
 const errorText = (error) => error?.detail?.message || error?.message || "Une erreur est survenue";
 
 /** La règle tient-elle dans cet éditeur ? (mode « ajouter » qui s'appuie sur ce champ) : les règles qui remplacent ou désactivent une règle du Standard restent dans la Bibliothèque. */
-export const editableHere = (rule, fieldKey) => rule.mode === "ADD" && rule.status !== "ARCHIVED" && (rule.conditions?.children || []).some((child) => child.field === fieldKey);
+export const editableHere = (rule, fieldKey) => rule.mode === "ADD" && rule.status !== "ARCHIVED" && (rule.conditions?.children || []).every((child) => child.field && !["BETWEEN", "IS_EMPTY", "IS_FILLED"].includes(child.operator)) && (rule.conditions?.children || []).some((child) => child.field === fieldKey);
 
 /** `beforeSave` (facultatif) : appelé avec le corps de la règle juste avant l'enregistrement ; il peut créer ce dont la règle dépend (ex. la question en cours de saisie) et renvoyer le corps corrigé. */
 /** 1063 : conséquences exécutées dans les livrables (même moteur de règles que les points et l'estimation). */
@@ -33,7 +33,7 @@ const EFFECTS = {
 };
 
 export function FieldRuleEditor({ fieldKey, code, rulesData, rule, onDone, onCancel, beforeSave }) {
-  const fields = rulesData.vocabulary.fields;
+  const fields = rulesData.vocabulary.fields.filter((one) => one.kind !== "date");   // une date ne se compare que dans la Bibliothèque
   const field = fields.find((f) => f.key === fieldKey);
   const initial = useMemo(() => rule
     ? { ...rule, actions: (rule.actions || []).map((a) => ({ ...a })), group: rule.conditions?.operator === "OR" ? "OR" : "AND", conds: (rule.conditions?.children || []).map((c) => (kindOf(fields, c.field) === "enum" ? { field: c.field, operator: c.operator === "EQ" ? "IN" : c.operator === "NEQ" ? "NOT_IN" : c.operator, value: [].concat(c.value || []) } : { field: c.field, operator: c.operator, value: [], text: String([].concat(c.value ?? "")[0] ?? "") })) }
@@ -47,7 +47,7 @@ export function FieldRuleEditor({ fieldKey, code, rulesData, rule, onDone, onCan
   const setAction = (index, patch) => setDraft({ ...draft, actions: draft.actions.map((a, i) => (i === index ? { ...a, ...patch } : a)) });
   const setCond = (index, patch) => setDraft({ ...draft, conds: draft.conds.map((c, i) => (i === index ? { ...c, ...patch } : c)) });
   const payload = () => ({ rule_key: draft.rule_key, name, description: draft.description || "", category: draft.category, mode: "ADD", base_rule_id: null, priority: draft.priority,
-    conditions: { operator: draft.group, children: draft.conds.filter(filled).map((c) => ({ field: c.field, operator: c.operator, value: kindOf(fields, c.field) === "enum" ? c.value : c.text.trim() })) }, actions: draft.actions.filter((a) => (a.type === "ADD_COMPONENT" ? a.component_id : EFFECTS[a.type] ? (a.text || a.label || "").trim() : (a.label || "").trim())).map((a) => (EFFECTS[a.type] ? { type: a.type, text: (a.text || "").trim(), label: (a.label || a.text || "").trim(), unit: a.unit || "forfait" } : a.type === "ADD_COMPONENT" ? { type: "ADD_COMPONENT", component_id: a.component_id, include: a.include || "SUGGEST" } : a.type === "ADD_PROJECT_INFO" ? { type: "ADD_PROJECT_INFO", label: a.label.trim(), text: (a.text || "").trim(), modules: a.modules || [] } : { type: a.type, label: a.label.trim(), item_type: a.item_type || "STUDY", modules: a.modules || [] })),
+    conditions: { operator: draft.group, children: draft.conds.filter(filled).map((c) => ({ field: c.field, operator: c.operator, value: kindOf(fields, c.field) === "enum" ? c.value : c.text.trim() })) }, actions: draft.actions.filter((a) => (a.type === "ADD_COMPONENT" ? a.component_id : EFFECTS[a.type] ? (a.text || a.label || "").trim() : (a.label || "").trim())).map((a) => (EFFECTS[a.type] ? { type: a.type, text: (a.text || "").trim(), label: (a.label || a.text || "").trim(), unit: a.unit || "forfait" } : a.type === "ADD_COMPONENT" ? { type: "ADD_COMPONENT", component_id: a.component_id, include: a.include || "SUGGEST" } : a.type === "ADD_PROJECT_INFO" ? { type: "ADD_PROJECT_INFO", label: a.label.trim(), text: (a.text || "").trim(), modules: a.modules || [] } : { ...a, type: a.type, label: a.label.trim(), item_type: a.item_type || "STUDY", modules: a.modules || [] })),
     notice_wording: draft.notice_wording.trim(), notice_visibility: draft.notice_visibility });
   const run = async (publish) => {
     setBusy(true); setError(""); setNote("");

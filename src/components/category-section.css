@@ -8,7 +8,9 @@
 .cat-count{flex:none;min-width:26px;padding:3px 9px;border-radius:20px;font:600 13px/1.4 Manrope,sans-serif;text-align:center;background:#eef1ee;color:#48564f}
 .cat.is-error .cat-count{background:#fbe1dc;color:#93301f}.cat.is-warn .cat-count{background:#fdeedd;color:#8a440f}.cat.is-info .cat-count{background:#e3ecfb;color:#2c4d8f}.cat.is-ok .cat-count{background:#e2f1e7;color:#1f6243}
 .cat-body{padding:2px 16px 16px;display:grid;gap:12px;min-width:0}.cat-hint{margin:0;font-size:14px;color:#5b6a64}
-.cat-tools{display:flex;gap:8px;align-items:center;font-size:14px;color:#5b6a64;margin-left:auto}
+.cat-tools{display:inline-flex;align-items:stretch;margin-left:auto;border:1px solid #cfd9d4;border-radius:10px;background:#fff;overflow:hidden}
+.cat-tools button{display:inline-flex;align-items:center;gap:6px;min-height:36px;width:auto;margin:0;padding:0 12px;border:0;border-radius:0;background:none;color:#1b2f29;font:600 13.5px/1.2 Manrope,sans-serif;text-decoration:none;white-space:nowrap;cursor:pointer}
+.cat-tools button+button{border-left:1px solid #cfd9d4}.cat-tools button:hover:not(:disabled){background:#eef3ef}.cat-tools button:focus-visible{outline:2px solid #2f7a5f;outline-offset:-2px}.cat-tools button:disabled{opacity:.45;cursor:default}
 @media(max-width:700px){.cat-body{padding:2px 10px 12px}.cat-head{padding:10px 12px}}
 @media(prefers-reduced-motion:reduce){.cat-head>svg{transition:none}}
 /* FEAS-UX-07 — menu dans la ligne de titre */

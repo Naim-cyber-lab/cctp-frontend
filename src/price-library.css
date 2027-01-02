@@ -15,3 +15,6 @@
 @media(prefers-reduced-motion:reduce){.price-rows>li>button>svg{transition:none}}
 .price-refs .price-ratio{justify-self:start;min-height:0;padding:2px 0;border:0;background:none;color:#1f5a46;font-size:13px;text-align:left;text-decoration:underline}
 .price-rows>li{scroll-margin-top:84px}
+.price-rows.is-catalog .price-now small{flex:1 1 100%;text-align:right;color:#56645d;font-size:13px}.price-attach>span{flex:1 1 280px}.lib .lib-multi legend{margin-bottom:4px;font-weight:600}.lib fieldset.lib-multi{min-width:0;margin:0;padding:0;border:0}
+@media(max-width:640px){.price-rows.is-catalog .price-now small{text-align:left}}
+.lib .price-rows.is-catalog button>span:first-child small{display:block;flex:1 1 100%}[data-prestation-sheet] .price-body{padding-inline:0}

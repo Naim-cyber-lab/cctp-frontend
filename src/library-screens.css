@@ -1,7 +1,7 @@
 /* LIB-UX-11 : même présentation dans toutes les rubriques. Tout est limité à la page Bibliothèque. */
 .lib-none{display:grid;justify-items:center;gap:9px;padding:30px 20px;border:1px solid #d9e0db;border-radius:14px;background:#fff;color:#1b2f29;text-align:center}.lib-none p{margin:0;max-width:54ch;color:#56645d}
 .agency-library .agency-library-head p{max-width:75ch}
-.agency-library .library-back{width:auto;min-height:36px;margin-bottom:12px;padding:0 13px;justify-self:start;font-size:13.5px}
+.agency-library .library-back{display:inline-flex;align-items:center;gap:8px;width:auto;min-height:36px;margin:20px 0 12px;padding:0 13px;justify-self:start;font-size:13.5px}
 .agency-library .library-groups{gap:0 6px;margin:0;border-bottom:1px solid #d9e0db}
 .agency-library .library-groups button{min-height:42px;padding:0 13px;border:0;border-bottom:2px solid transparent;border-radius:0;background:none;color:#4d5a54;font-weight:600}
 .agency-library .library-groups button.active{border-bottom-color:#17372e;background:none;color:#17372e}

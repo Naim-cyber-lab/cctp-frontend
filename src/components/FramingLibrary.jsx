@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { ArrowDown, ArrowUp, ChevronDown, FileSearch, Pencil, Plus, Search } from "lucide-react";
 import { apiFetch } from "../api/client";
+import { leavesOf } from "../utils/ruleConditions";
 import { HistoryCheck } from "./HistoryCheck";
 import { LibDrawer } from "./LibDrawer";
 import { QuestionForm, reloadCustomQuestions, useCustomQuestions } from "./FeasibilityCustomQuestions";
@@ -61,12 +62,12 @@ function Consequences({ question, canEdit, leaving, onClose, onEditRules, onOpen
 /** Bibliothèque › Faisabilité › Cadrage : toutes les questions posées au début d'une étude. Aucune réponse d'un ancien projet n'y est reprise. */
 export function FramingLibrary({ canEdit, check, onOpenRules }) {
   const config = useSectionConfig(null), sections = config?.sections, data = useCustomQuestions(null), layouts = useSectionLayouts(null);
-  const [standard, setStandard] = useState(null), [rules, setRules] = useState([]), [query, setQuery] = useState(""), [kind, setKind] = useState("all"), [open, setOpen] = useState({ project: true });
+  const [standard, setStandard] = useState(null), [rules, setRules] = useState([]), [query, setQuery] = useState(""), [kind, setKind] = useState("all"), [open, setOpen] = useState({});
   const [section, setSection] = useState(null), [removing, setRemoving] = useState(null), [question, setQuestion] = useState(null), [seen, setSeen] = useState(null), [field, setField] = useState(null), [note, setNote] = useState(""), [error, setError] = useState(""), [busy, setBusy] = useState(false);
   const load = useCallback(() => Promise.all([apiFetch("/feasibility-framing/questions"), apiFetch("/feasibility-rules")]).then(([all, found]) => { setStandard(all.questions); setRules(found.agency.filter((rule) => rule.status !== "ARCHIVED")); setError(""); }, (reason) => setError(errorText(reason))), []);
   useEffect(() => { load(); }, [load]);
   if (!sections || !data || !standard) return <p className="lib">{error || "Chargement…"}</p>;
-  const linked = (id) => rules.filter((rule) => (rule.conditions?.children || []).some((one) => one.field === `cq:${id}`));
+  const linked = (id) => rules.filter((rule) => leavesOf(rule.conditions).some((one) => one.field === `cq:${id}`));
   const own = data.questions.map((row) => { const live = linked(row.id).filter((rule) => rule.status === "PUBLISHED"), actions = live.flatMap((rule) => rule.actions || []);
     return { ...row, key: row.id, custom: true, section: row.sectionId, shown: true, group: "", kindText: data.types.find((one) => one.value === row.answerType)?.label || "", options: (row.options || []).map((label) => ({ code: label, label })), draft: linked(row.id).length > live.length,
       impacts: [actions.some((one) => one.type === "ADD_COMPONENT") && "estimate", live.some((rule) => (rule.notice_wording || "").trim()) && "notice", actions.some((one) => !["ADD_COMPONENT", "ADD_PROJECT_INFO"].includes(one.type)) && "points"].filter(Boolean) }; });
@@ -101,7 +102,7 @@ export function FramingLibrary({ canEdit, check, onOpenRules }) {
       <nav className="library-filters" aria-label="Origine des questions">{[["all", "Toutes"], ["standard", "Standard Calepin"], ["agency", "Personnalisées par l’agence"]].map(([id, label]) => <button key={id} type="button" className={kind === id ? "lib-main" : ""} data-framing-kind={id} aria-pressed={kind === id} onClick={() => setKind(id)}>{label}</button>)}</nav></div>
     {note && <p className="lib-done" role="status" data-framing-note>{note}</p>}{error && <p className="lib-error" role="alert">{error}</p>}
     {narrowed && !shown.length && <p className="lib-empty" data-framing-none>Aucune question ne correspond.</p>}
-    {sections.map((one) => { const rows = shown.filter((row) => row.section === one.key), unfolded = narrowed || (open[one.key] ?? one.custom), groups = [...new Set(rows.map((row) => row.group || ""))]; if (narrowed && !rows.length) return null;
+    {sections.map((one) => { const rows = shown.filter((row) => row.section === one.key), unfolded = narrowed || Boolean(open[one.key]), groups = [...new Set(rows.map((row) => row.group || ""))]; if (narrowed && !rows.length) return null;
       return <section key={one.key} className="framing-section" data-framing-section={one.key}>
         <header><button type="button" className="framing-fold" data-framing-fold aria-expanded={unfolded} disabled={narrowed} onClick={() => setOpen({ ...open, [one.key]: !unfolded })}><ChevronDown size={18} aria-hidden="true" /><span><b>{one.title}</b><small>{plural(rows.length, "question")}{one.custom ? " · Section ajoutée par l’agence" : one.origin === "agency" ? " · Section modifiée par l’agence" : ""}{one.hidden ? " · Masquée" : ""}</small></span></button>
           <button type="button" data-framing-section-open onClick={() => setSection(one)}>{canEdit ? "Modifier la section" : "Voir la section"}</button></header>

@@ -6,6 +6,7 @@ import { AgencyWritings } from "./AgencyWritings";
 import { openLibraryAt } from "./InlinePersonalization";
 import { WritingTest } from "./WritingTest";
 import { usePanelGuard } from "../hooks/usePanelGuard";
+import { technicalChanges } from "../utils/technicalChanges";
 import { clearLivePreview, commitHunks, showLivePreview } from "../utils/blockLivePreview";
 
 const norm = (value) => String(value || "").replace(/\s+/g, " ").trim();
@@ -275,6 +276,7 @@ export function WritingBlockDrawer({ blockId, projectId, onClose, targets = null
           <li>{saved?.scope?.families?.length ? <>Ouvrages : {saved.scope.families.map((f) => FAMILY[f] || f).join(", ")}</> : "Tous les ouvrages du lot Plâtrerie."}</li></ul>
         {!readOnly && <small className="muted" data-writing-block-edit-hint style={{ display: "block" }}>Pour modifier cette règle, changez directement « Dans quels cas ? » et « Pour quels ouvrages ? » ci-dessus : le résumé se met à jour au fur et à mesure.</small>}</section></details>
       {!target && diff.length > 0 && <section data-writing-block-changes style={{ fontSize: 13 }}><b>Ce qui change par rapport à la version enregistrée</b><ul style={{ margin: "4px 0", paddingLeft: 18 }}>{diff.map((line) => <li key={line}>{line}</li>)}</ul></section>}
+      {scope === "agency" && !target && mode !== "DISABLE" && (() => { const change = technicalChanges(block.standardText, mode === "COMPLETE" ? `${block.standardText} ${after}` : after); return change.removed.length + change.added.length > 0 ? <p role="alert" data-writing-block-technical style={{ margin: 0, padding: "9px 12px", borderRadius: 9, background: "#fff7e3", fontSize: 13 }}><b>Cette modification peut changer une prescription technique.</b>{change.removed.length > 0 && <> Valeurs retirées : {change.removed.join(", ")}.</>}{change.added.length > 0 && <> Valeurs ajoutées : {change.added.join(", ")}.</>}</p> : null; })()}
       <details data-writing-block-compare><summary>Voir les différences</summary><section data-writing-block-diff style={{ fontSize: 13, display: "grid", gap: 4 }}><div><b>AVANT</b><p style={{ margin: 0, whiteSpace: "pre-line" }} className="muted">{toPlain(block.text)}</p></div><div><b>APRÈS</b><p style={{ margin: 0, whiteSpace: "pre-line" }}>{after || "…"}</p></div></section></details>
       {inPage && !target && <p role="status" data-writing-block-live style={{ margin: 0, fontSize: 13, color: "#1f5f41" }}>{inPage.done ? "Aperçu provisoire affiché dans la page. Il n’est pas enregistré." : inPage.kept ? "Ce passage a été modifié à la main dans le document : il ne sera pas remplacé." : inPage.message}</p>}
       {projectId && preview && <WritingTest ref={resultRef} result={preview} data-writing-block-project-preview-result />}

@@ -79,7 +79,7 @@ const SHARED_BY_LOTS = ["nature", "usage", "occupied", "phases", "constraints"];
 const names = (keys) => keys.map((key) => FIELD[key].label.toLowerCase()).join(", ");
 
 /** PROJ-UX-01 : fiche compacte des données communes du projet, au-dessus des lots. Elle lit le cadrage de faisabilité ; « Modifier » ouvre le panneau latéral. */
-export function ProjectGeneralInfo({ projectId, onOpen, readOnly = false, writtenLots = [], onOpenLot }) {
+export function ProjectGeneralInfo({ projectId, readOnly = false, writtenLots = [], onOpenLot }) {
   const [data, setData] = useState(null), [editing, setEditing] = useState(null), [saved, setSaved] = useState(null);
   const { facts, documents } = useDocumentFacts(projectId);
   useEffect(() => {
@@ -116,7 +116,7 @@ export function ProjectGeneralInfo({ projectId, onOpen, readOnly = false, writte
     {saved && <div className="gi-saved" data-general-info-saved role="status"><p><b>Modification enregistrée.</b> {touched.length ? `Les lots et la faisabilité utilisent maintenant la nouvelle valeur (${names(touched)}).` : "La faisabilité utilise maintenant la nouvelle valeur."} {touched.length > 0 && writtenLots.length > 0 ? "Les textes déjà rédigés n’ont pas été modifiés. À relire :" : ""}</p>
       {touched.length > 0 && writtenLots.length > 0 && <ul>{writtenLots.map((lot) => <li key={lot.id}><button type="button" data-general-info-lot={lot.id} onClick={() => onOpenLot?.(lot.id)}>{lot.title}</button></li>)}</ul>}
       <button type="button" className="gi-saved-close" data-general-info-saved-close onClick={() => setSaved(null)}>Compris</button></div>}
-    <div className="gi-actions">{(!readOnly || !blank) && <button type="button" className="gi-btn secondary" data-general-info-edit onClick={() => setEditing({ field: null })}>{readOnly ? "Consulter" : <><Pencil size={16} aria-hidden="true" /> {blank ? "Renseigner" : "Modifier"}</>}</button>}<button type="button" className="gi-btn link" data-general-info-open onClick={() => onOpen?.((status.missing[0] || FIELD.nature).fieldKey)}>Ouvrir dans le cadrage de faisabilité</button></div>
+    <div className="gi-actions">{(!readOnly || !blank) && <button type="button" className="gi-btn secondary" data-general-info-edit onClick={() => setEditing({ field: null })}>{readOnly ? "Consulter" : <><Pencil size={16} aria-hidden="true" /> {blank ? "Renseigner" : "Modifier"}</>}</button>}</div>
     {editing && <GeneralInfoPanel key={editing.field || "all"} projectId={projectId} focus={editing.field} readOnly={readOnly} conflicts={conflicts} onClose={close} onSaved={setSaved} />}
   </section>;
 }

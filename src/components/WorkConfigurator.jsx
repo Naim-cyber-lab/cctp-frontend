@@ -1,7 +1,9 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { PickBar } from "./PickBar";
 import { Copy, Ellipsis, FileSearch, Info, Layers3, PanelLeftClose, PanelLeftOpen, Pencil, Plus, Trash2 } from "lucide-react";
 import { apiFetch } from "../api/client";
 import { InlinePersonalizationTrigger } from "./InlinePersonalization";
+import { PanelResizer, usePanelOpen, usePanelWidth } from "./SidePanel";
 import "../work-configurator.css";
 
 const plural = (n, one, many) => `${n} ${n > 1 ? many : one}`;
@@ -54,20 +56,22 @@ export function QuestionRef({ id }) {
 
 /** Sommaire latéral : tous les ouvrages du lot, leur origine et ce qu'il reste à faire. */
 export function WorkSummary({ works, all, nameOf, state, countOf, adaptOf, alertOf, activeId, creating, onOpen, onAdd, onEdit, onPersonalize, onDuplicate, onRemove, tools }) {
-  const [closed, setClosed] = useState(() => typeof window !== "undefined" && window.innerWidth < 900);
+  const narrow = window.innerWidth < 900, [kept, setKept] = usePanelOpen("calepin.ouvrages"), [openSmall, setOpenSmall] = useState(false), closed = narrow ? !openSmall : !kept, setClosed = (next) => (narrow ? setOpenSmall(!next) : setKept(!next));
+  const size = usePanelWidth("calepin.ouvrages.largeur", { initial: 340, min: 240, max: 560 }), list = useRef(null);
+  useEffect(() => { const row = list.current?.querySelector("article.active"), box = row?.closest(".pl-side-body"); if (row && box && box.scrollHeight > box.clientHeight) row.scrollIntoView({ block: "nearest" }); }, [activeId, closed]);
   const Toggle = closed ? PanelLeftOpen : PanelLeftClose, active = all.find((work) => work.id === activeId);
-  return <aside className={`pl-side${closed ? " is-closed" : ""}`} data-work-summary aria-label="Ouvrages du lot">
+  return <aside className={`pl-side${closed ? " is-closed" : ""}`} data-work-summary aria-label="Ouvrages du lot" style={{ "--works-width": `${size.width}px` }}>
     <header><b>Ouvrages du lot</b><em data-summary-count>{all.length}</em><button type="button" data-summary-toggle aria-expanded={!closed} aria-label={closed ? "Afficher la liste des ouvrages" : "Réduire la liste des ouvrages"} title={closed ? "Afficher la liste" : "Réduire la liste"} onClick={() => setClosed(!closed)}><Toggle size={17} aria-hidden="true" /></button></header>
     {closed && active && !creating && <button type="button" className="pl-side-current" onClick={() => setClosed(false)}>{nameOf(active)}</button>}
     <div className="pl-side-body" hidden={closed}>
       {tools}
-      <div className="pl-work-list">{works.length === 0 && <p className="pl-works-intro">Aucun ouvrage ne correspond à cette recherche.</p>}{works.map((work) => {
+      <div className="pl-work-list" ref={list}>{works.length === 0 && <p className="pl-works-intro">Aucun ouvrage ne correspond à cette recherche.</p>}{works.map((work) => {
         const own = countOf(work.id), adapt = adaptOf(work.id), close = (event) => { event.currentTarget.closest("details").open = false; };
         return <article key={work.id} className={work.id === activeId && !creating ? "active" : ""} data-work-open data-work-id={work.id} onClick={() => onOpen(work)}>
-          <button type="button" className="pl-side-name" aria-current={work.id === activeId && !creating ? "true" : undefined}><b>{nameOf(work)}</b><small data-summary-source>{sourceOfWork(work, state)}</small></button>
+          <button type="button" className="pl-side-name" aria-current={work.id === activeId && !creating ? "true" : undefined}><b>{nameOf(work)}</b></button>
           <span className="pl-side-state">{alertOf(work.id) && <span className="pl-badge is-bad" data-work-conflict>Point à corriger</span>}
             {own.todo > 0 ? <span className="pl-badge is-todo" data-work-todo>{own.todo} à traiter</span> : adapt > 0 ? <span className="pl-badge is-todo" data-work-adapt>{adapt} à adapter</span> : <span className="pl-badge is-done" data-work-done>Renseigné</span>}</span>
-          <details className="pl-work-more" data-work-more onClick={(event) => event.stopPropagation()}><summary aria-label={`Autres actions pour ${nameOf(work)}`}><Ellipsis size={16} /></summary><div className="pl-work-actions">
+          <details className="pl-work-more" data-work-more onClick={(event) => event.stopPropagation()}><summary aria-label={`Autres actions pour ${nameOf(work)}`}><Ellipsis size={16} /></summary><div className="pl-work-actions"><small data-summary-source title="Origine de l’ouvrage">{sourceOfWork(work, state)}</small>
             <button type="button" className="pl-work-edit" data-work-edit title="Modifier cet ouvrage dans ce projet" onClick={(event) => { close(event); onEdit(work); }}><Pencil size={14} /><span>Modifier</span></button>
             {onPersonalize && <span onClick={close}><InlinePersonalizationTrigger icon="settings" label="Personnaliser le modèle d’ouvrage de mon agence" onOpen={() => onPersonalize(work)} /></span>}
             <button type="button" title="Dupliquer cet ouvrage" onClick={(event) => { close(event); onDuplicate(work); }}><Copy size={14} /> Dupliquer</button>
@@ -76,6 +80,7 @@ export function WorkSummary({ works, all, nameOf, state, countOf, adaptOf, alert
       })}</div>
       <button type="button" className="pl-add-work" onClick={onAdd}><Plus size={15} /> Ajouter un ouvrage</button>
     </div>
+    {!closed && <PanelResizer {...size} label="Largeur de la liste des ouvrages" />}
   </aside>;
 }
 
@@ -104,12 +109,12 @@ export function DetectedWorks({ data, onCreate, onDone }) {
   if (!works.length) return <p className="pl-works-intro" data-detected-empty>Aucun ouvrage à reprendre : soit les documents de ce projet n’ont pas encore été analysés, soit leurs ouvrages sont déjà créés. L’analyse se lance dans l’onglet « Documents ».</p>;
   return <div className="pw" data-detected-works>
     <span className="pl-works-intro">Les réponses lues sont reprises avec leur source. Celles qui sont incertaines resteront à confirmer.</span>
+    <PickBar count={chosen.length} total={works.length} onAll={ready.length ? () => setPicked(ready.map((one) => one.id)) : null} onClear={() => setPicked([])}><button type="button" className="pw-use" data-detected-take disabled={busy} onClick={create}><Plus size={15} /> {busy ? "Création…" : "Ajouter au CCTP"}</button></PickBar>
     <ul>{works.map((one) => <li key={one.id} className={picked.includes(one.id) ? "is-picked" : undefined} data-detected-work={one.id}><label className="pw-head"><span className="pw-check"><input type="checkbox" disabled={!one.ready || busy} checked={picked.includes(one.id)} onChange={() => setPicked(picked.includes(one.id) ? picked.filter((id) => id !== one.id) : [...picked, one.id])} /></span>
       <span className="pw-name"><b>{one.name}</b><small>{[one.familyLabel, one.phase, one.location, one.page && `page ${one.page}`, plural(one.answers, "réponse lue", "réponses lues")].filter(Boolean).join(" · ")}</small>{!one.ready && <small className="pl-detected-why">{one.why}</small>}</span></label>
       {!one.ready && <button type="button" className="link-button" onClick={() => window.dispatchEvent(new CustomEvent("calepin:open-fact", { detail: { factId: one.factId } }))}>Régler dans Documents</button>}</li>)}</ul>
     {error && <p role="alert" className="pl-detected-why">{error}</p>}
     {skipped.length > 0 && <p role="alert" className="pl-detected-why" data-detected-skipped>Non créé : {skipped.map((one) => `${one.name} (${one.reason})`).join(" ; ")}</p>}
-    <div className="pw-foot"><span><b>{plural(chosen.length, "ouvrage sélectionné", "ouvrages sélectionnés")}</b></span><button type="button" className="pw-use" data-detected-take disabled={!chosen.length || busy} onClick={create}><Plus size={15} /> {busy ? "Création…" : "Ajouter au CCTP"}</button></div>
   </div>;
 }
 

@@ -2,6 +2,7 @@ import { Component, useEffect, useMemo, useRef, useState } from "react";
 import { X } from "lucide-react";
 import { usePanelGuard } from "../hooks/usePanelGuard";
 import { apiFetch } from "../api/client";
+import { leavesOf, publishRule } from "../utils/ruleConditions";
 import { InlinePersonalizationTrigger, openLibraryAt } from "./InlinePersonalization";
 import { FieldRuleEditor, editableHere } from "./FeasibilityFieldRuleEditor";
 import { useSectionConfig } from "./FeasibilitySections";
@@ -43,7 +44,7 @@ const CUSTOMIZABLE = ["project_nature", "soil_knowledge", "structural_knowledge"
 const TYPE_LABEL = { select: "choix unique", multi: "choix multiples", text: "texte", number: "nombre" };
 
 const refersTo = (item, key) => {
-  const when = String(item.when || ""), fieldsIn = (conditions) => ((conditions && conditions.children) || []).map((child) => child.field);
+  const when = String(item.when || ""), fieldsIn = (conditions) => leavesOf(conditions).map((child) => child.field);
   return fieldsIn(item.structured).includes(key) || fieldsIn(item.conditions).includes(key) || new RegExp(`(^|[.\\s(])${key}($|[\\s)\\]'])`).test(when);
 };
 
@@ -87,7 +88,7 @@ export function FeasibilityFieldDrawer({ fieldKey, definition, code = "", option
     setBusy(true); setError("");
     try {
       const saved = await apiFetch("/feasibility-rules", { method: "PUT", body: JSON.stringify({ ...item.rule, actions: remaining, notice_wording: wording }) });
-      if (item.rule.status === "PUBLISHED") await apiFetch(`/feasibility-rules/${saved.rule_key}/publish`, { method: "POST", body: JSON.stringify({ propose_existing: false }) });
+      if (item.rule.status === "PUBLISHED") await publishRule(saved.rule_key, { sensitive: item.rule.sensitive && item.rule.mode !== "ADD" });
       await reloadRules(); setNote("Impact supprimé.");
     } catch (reason) { setError(reason?.detail?.message || reason?.message || "Suppression impossible."); } finally { setBusy(false); }
   };

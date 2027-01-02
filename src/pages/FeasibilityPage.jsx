@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { MoreHorizontal, Plus, Trash2, X } from "lucide-react";
+import { ArrowLeft, ArrowRight, MoreHorizontal, Plus, Trash2, X } from "lucide-react";
 import { actOnFeasibilityFact, addFeasibilityHypothesis, archiveFeasibility, createFeasibility, createFeasibilityVersion, extractFeasibility, getFeasibility, getFeasibilityAudit, getFeasibilityBrief, listFeasibilityVersions, markFeasibilityStep, saveFeasibilityAnswers, submitFeasibility, uploadAttachment } from "../api/client";
 import { openNoticeSection } from "../components/NoticeWorkspace";
 import { DecisionForm, GlobalEstimation } from "../components/FeasibilityV2";
@@ -49,9 +49,9 @@ function StepNavigation({ previous, primary, note, why, error, busy, onPrevious,
     {note && <p className="feas-note" data-step-note>{note}</p>}
     {error && <div className="err" role="alert" data-step-error>{error} <button type="button" className="secondary" data-step-retry onClick={onRetry}>Réessayer</button></div>}
     <div className="feas-step-nav-buttons">
-      {previous ? <button type="button" className="link-button" data-step-previous onClick={onPrevious}>← {previous}</button> : <span />}
+      {previous ? <button type="button" className="secondary" data-step-previous onClick={onPrevious}><ArrowLeft size={16} aria-hidden="true" /> {previous}</button> : <span />}
       {extra}
-      {primary && <button type="button" className="primary" data-step-next disabled={busy} onClick={onNext}>{primary} →</button>}
+      {primary && <button type="button" className="primary" data-step-next disabled={busy} onClick={onNext}>{primary} <ArrowRight size={16} aria-hidden="true" /></button>}
     </div>
   </footer>;
 }
@@ -135,7 +135,7 @@ export function FeasibilityPage({ project, onNavigate, initialTab }) {
     {current === "estimation" && <details className="canon-card" data-legacy-estimation><summary>Repère global au ratio (facultatif)</summary><p className="muted">Un ordre de grandeur au m². Il n’est jamais ajouté au total des postes.</p><GlobalEstimation data={data} id={id} editable={editable} run={run} register={register} /></details>}
     {current === "points" && <FeasibilityCanonical id={id} editable={editable} view="points" goTab={goTab} legacy={{ data, id, editable, run, goTab, factsSig: (data.analysis?.issues || []).map((issue) => `${issue.id}:${issue.status}`).join("|") }} />}
     {current === "notice" && <FeasibilityCanonical id={id} editable={editable} view="notice" goTab={goTab} legacy={{ decisionKey: JSON.stringify([data.decision, data.status, data.reserves]), renderDecision: (options) => <DecisionForm data={data} id={id} editable={editable} onData={setData} register={register} {...options} /> }} />}
-    {current === "notice" && <footer className="feas-step-nav" data-step-nav><div className="feas-step-nav-buttons"><button type="button" className="link-button" data-step-previous onClick={() => goTab("estimation")}>← {nav.previous[0]}</button></div></footer>}
+    {current === "notice" && <footer className="feas-step-nav" data-step-nav><div className="feas-step-nav-buttons"><button type="button" className="secondary" data-step-previous onClick={() => goTab("estimation")}><ArrowLeft size={16} aria-hidden="true" /> {nav.previous[0]}</button></div></footer>}
     {current !== "notice" && nav && <StepNavigation previous={nav.previous?.[0]} primary={nav.primary} note={nav.note} why={nav.why} error={navError} busy={navBusy} onPrevious={() => goStep(current, nav.previous[1], false)} onNext={() => goStep(current, nav.next)} onRetry={() => goStep(current, nav.next)} />}
     {premature && <Modal title="La notice peut être incomplète" onClose={() => setPremature(false)}>
       <div data-notice-premature><p>La notice peut être incomplète car :</p>

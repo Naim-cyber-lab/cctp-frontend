@@ -1,7 +1,7 @@
 import { Changes, count as countText } from "./Differences";
 import { fieldChanges } from "./FeasibilityImpactPanel";
 import { openDeliverable, openTarget } from "../utils/openDeliverable";
-import { ArrowUpRight, Check, ChevronDown, FileText, Loader2, Pencil, RotateCcw, Search, Sparkles, X } from "lucide-react";
+import { ArrowUpRight, Check, ChevronDown, FileText, Layers, ListChecks, Loader2, Pencil, RotateCcw, Search, Sparkles, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { apiFetch, getWorkSuggestions } from "../api/client";
 import { SourceViewer } from "./SourceViewer";
@@ -11,7 +11,9 @@ import { isReading, isShown, LongReadings, useReadings } from "./LongReading";
 import { ChangesList, Utility, useChanges } from "./DocumentChanges";
 import { isUnknownWork } from "./SourceRef";
 import { Fold, TargetPicker, incoherent } from "./ReviewParts";
+import { DocumentPrescriptions, ReadingFindings } from "./ReadingFindings";
 import { splitProposals, WorkCandidates } from "./WorkCandidates";
+import { ReadyBar, ReadyLines, useReadyAnswers } from "./WorkResults";
 import { CategorySection, CategoryTools } from "./CategorySection";
 import { CompareSources } from "./CompareSources";
 import { conflictGroups, found, GENERAL_KINDS, statusOf } from "../utils/ingestionStatus";
@@ -211,10 +213,10 @@ function Balance({ counts }) {
 
 const COVERAGE_SORT = { general: "Prescriptions générales", norms: "Normes et réglementation", admin: "Administratif ou titre de chapitre" };
 /** 1061 (phase D) : rapport de couverture du document choisi, calculé sans IA. Replié par défaut. */
-function CoverageReport({ base, docId, revision }) {
+function CoverageReport({ base, docId, revision, reading }) {
   const [open, setOpen] = useState(false), [data, setData] = useState(null);
   useEffect(() => { if (!open) return undefined; let live = true; setData(null); apiFetch(`${base}/coverage/${docId}`).then((d) => live && setData(d)).catch((e) => live && setData({ error: e?.detail || e?.message || "Rapport indisponible" })); return () => { live = false; }; }, [open, base, docId, revision]);
-  return <details className="di-more" data-coverage-report open={open} onToggle={(e) => setOpen(e.currentTarget.open)}><summary>Rapport de couverture du document</summary>
+  return <details className="di-more" data-coverage-report open={open} onToggle={(e) => setOpen(e.currentTarget.open)}><summary>Détail de la lecture du document</summary>
     {!data ? <p className="di-muted">Calcul…</p> : data.error ? <p className="di-warn" role="alert">{String(data.error)}</p> : <div className="di-coverage">
       <ul>
         <li data-coverage-pages><b>{data.pages.read}/{data.pages.total}</b> pages lues{data.pages.unreadable.length > 0 && <> · <span className="di-warn-text">non exploitables : p. {data.pages.unreadable.join(", ")}</span></>}</li>
@@ -228,6 +230,7 @@ function CoverageReport({ base, docId, revision }) {
       {!data.longReading && <p className="di-muted" data-coverage-short>La lecture complète de ce document n’est pas faite : elle peut trouver plus de réponses.</p>}
       {data.others.length > 0 && <details data-coverage-others><summary>Voir les autres articles ({data.others.length})</summary><ul className="di-coverage-list">{data.others.map((a, k) => <li key={k}><b>{a.number}</b> {a.title} <small className="di-muted">p. {a.page} · {COVERAGE_SORT[a.sort]}</small></li>)}</ul></details>}
       <small className="di-muted">{data.note}</small></div>}
+    {open && reading?.local?.works?.done > 0 && <ReadingFindings base={base} docId={docId} stamp={`${reading.local.works.done}-${reading.local.pages.done}`} />}
   </details>;
 }
 
@@ -244,9 +247,10 @@ function DocQueue({ docs, onRetry, running }) {
       {d.state === "error" && onRetry && <button type="button" className="di-btn" data-doc-run-retry onClick={() => onRetry(d.id)}>Relancer ce document</button>}</li>)}</ul></div>;
 }
 
-const GROUP = { todo: ["conflicts", "failed", "todo", "works", "loose", "later"], done: ["kept", "done", "closed"], free: ["general", "reference"] };
-const ORDER = ["conflicts", "failed", "todo", "works", "loose", "later", "kept", "done", "general", "reference", "closed"];
+const GROUP = { todo: ["conflicts", "failed", "todo", "works", "answers", "loose", "later"], done: ["kept", "done", "closed"], free: ["general", "reference"] };
+const ORDER = ["conflicts", "failed", "todo", "works", "answers", "loose", "later", "kept", "done", "general", "reference", "closed"];
 const NO_FILTER = { module: "", lot: "", work: "", doc: "", reading: "" };
+const MODES = [["work", "Par ouvrage", Layers], ["status", "Par statut", ListChecks]];
 const VIEWS = [["todo", "À traiter"], ["all", "Tout"], ["done", "Traité"]];
 
 export function ExtractedFacts({ project, documents = [], onOpenCctpQuestionnaire = () => {}, onOpenWork = null, onNavigate = null }) {
@@ -262,9 +266,10 @@ export function ExtractedFacts({ project, documents = [], onOpenCctpQuestionnair
   const memory = `calepin:ingestion2:${project.id}`;   // vue, filtres et catégories gardés pendant la navigation
   const [seen] = useState(() => { try { return JSON.parse(sessionStorage.getItem(memory)) || {}; } catch { return {}; } });
   const [view, setView] = useState(seen.view || "todo"), [query, setQuery] = useState(seen.query || ""), [cats, setCats] = useState(seen.cats || {});
+  const [mode, setMode] = useState(seen.mode || "work"), [drafts] = useState(() => new Map()), [passage, setPassage] = useState(null), [unplaced, setUnplaced] = useState({}), [targets, setTargets] = useState({});   // targets : ouvrage du projet que complète chaque ouvrage lu
   const [filter, setFilter] = useState({ ...NO_FILTER, ...seen.filter }), [moreFilters, setMoreFilters] = useState(false);
   const root = useRef(null);
-  useEffect(() => { try { sessionStorage.setItem(memory, JSON.stringify({ view, query, cats, filter })); } catch { /* sans mémoire, l'écran marche quand même */ } }, [memory, view, query, cats, filter]);
+  useEffect(() => { try { sessionStorage.setItem(memory, JSON.stringify({ mode, view, query, cats, filter })); } catch { /* sans mémoire, l'écran marche quand même */ } }, [memory, mode, view, query, cats, filter]);
   const [selection, setSelection] = useState([]);
   const [merged, setMerged] = useState({}), [promoted, setPromoted] = useState([]);
   const [viewing, setViewing] = useState(null);
@@ -310,6 +315,7 @@ export function ExtractedFacts({ project, documents = [], onOpenCctpQuestionnair
     const found = r.result || {};
     run(async () => found, () => ({ title: !found.created && !found.unchanged ? "Analyse terminée : aucune information exploitable dans ce document." : found.created ? `Analyse terminée : ${plural(found.created, "nouvelle information", "nouvelles informations")}.` : "Analyse terminée : rien de nouveau, tout était déjà connu.", lines: [names[id]].filter(Boolean) }));
   }, () => { apiFetch(`${base}/work-proposals`).then(setProposals, () => {}); });   // SCAN-06 : réponses d'un ouvrage de plus, sans recharger le reste
+  const readStamp = Object.values(readings).map((r) => `${r.local?.state || ""}${r.local?.works?.done || 0}`).join("-"), readyAnswers = useReadyAnswers(project.id, readStamp, load);
   const extracting = sending || isReading(readings[docId]);
   const extract = async () => {
     setSending(true); setError(""); setReport(null);
@@ -344,18 +350,38 @@ export function ExtractedFacts({ project, documents = [], onOpenCctpQuestionnair
   const pick = (id) => by[id] || [];
   const conflicts = conflictGroups(pick("conflicts")), todo = pick("todo"), done = pick("done"), failed = pick("failed"), unattached = pick("loose");
   const split = splitProposals(proposals, merged, promoted), groupMatches = (g) => g.facts.some(matches);
-  const size = { conflicts: conflicts.filter(groupMatches).length, works: split.works.filter(showsWork).length, loose: split.loose.filter(showsWork).length + unattached.filter(matches).length, later: split.later.filter(showsWork).length, kept: split.kept.filter(showsWork).length };
+  const size = { conflicts: conflicts.filter(groupMatches).length, works: split.works.filter(showsWork).length, loose: split.loose.filter(showsWork).length + unattached.filter(matches).length, later: split.later.filter(showsWork).length, answers: 0, kept: split.kept.filter(showsWork).length };
   for (const id of ["failed", "todo", "done", "general", "reference", "closed"]) size[id] = pick(id).filter(matches).length;
+  // INGESTION-UX : les mêmes informations, rangées par ouvrage. Une information liée à un ouvrage du projet va dans sa fiche ; les autres décrivent le projet.
+  const workOf = (f) => f.review.fields[0]?.workId || "", linked = (id) => ({ conflicts: conflicts.filter((g) => workOf(g.facts[0]) === id && groupMatches(g)), failed: failed.filter((f) => workOf(f) === id && matches(f)), todo: todo.filter((f) => workOf(f) === id && matches(f)), done: done.filter((f) => workOf(f) === id && matches(f)) });
+  const openOf = (l) => l.conflicts.length + l.failed.length + l.todo.length;
+  const known = Object.fromEntries(readyAnswers.works.map((w) => [w.workId, w])), EMPTY = { sure: [], confirm: [], different: [], absent: [], dismissed: [], doubts: [], kept: 0 };
+  const articles = (id) => split.works.filter((p) => (targets[p.id] ?? p.same[0]?.workId) === id);
+  const rowMatches = (part) => (!filter.module || filter.module === "CCTP") && (!filter.work || part.label === filter.work) && (!filter.doc || readyAnswers.rowsOf(part).some((r) => String(r.documentId) === filter.doc)) && (!filter.reading || readyAnswers.rowsOf(part).some((r) => (r.kind === "sure" ? "EXPLICIT" : "INFERRED") === filter.reading)) && (!query.trim() || found(query, part.label, readyAnswers.rowsOf(part).map((r) => [r.label, r.answer, r.passage])));
+  const existingWorks = [...new Set([...(proposals?.works || []).map((w) => w.workId), ...Object.keys(known)])].map((id) => { const w = (proposals?.works || []).find((x) => x.workId === id); return { ...EMPTY, workId: id, lotId: w?.lotId, label: w?.label, lotLabel: w?.lotLabel, ...known[id] }; })
+    .map((p) => { const l = linked(p.workId), waiting = p.sure.length + p.confirm.length + p.different.length; return { ...p, waiting, has: articles(p.workId).length + waiting + p.dismissed.length + p.kept + openOf(l) + l.done.length > 0, visible: articles(p.workId).some(showsWork) || openOf(l) + l.done.length > 0 || rowMatches(p) }; }).filter((p) => p.has);
+  // un article qui décrit un ouvrage du projet s'ouvre depuis cet ouvrage : il ne fait pas une seconde ligne
+  const isLinked = (p) => inFiche.has(targets[p.id] ?? p.same[0]?.workId);
+  const inFiche = new Set(existingWorks.map((p) => p.workId)), ofProject = (list) => list.filter((f) => !inFiche.has(workOf(f)) && matches(f));
+  // conflit sur un ouvrage lu, pas encore créé : il se tranche dans la fiche de cet ouvrage
+  const conflictOwner = (g) => split.works.find((p) => g.facts.some((f) => p.factIds.includes(f.fact_id)) || (p.inConflict && g.facts.some((f) => [f.scope?.id, f.review.fields[0]?.work].includes(p.name))));
+  const conflictsOf = (p) => conflicts.filter((g) => !inFiche.has(workOf(g.facts[0])) && conflictOwner(g)?.id === p.id);
+  const projectPart = readyAnswers.project && readyAnswers.rowsOf(readyAnswers.project).length + readyAnswers.project.dismissed.length > 0 && rowMatches(readyAnswers.project) ? readyAnswers.project : null;
+  const general = { conflicts: conflicts.filter((g) => !inFiche.has(workOf(g.facts[0])) && !conflictOwner(g) && groupMatches(g)), failed: ofProject(failed), todo: ofProject(todo), done: ofProject(done) }, projectWaiting = projectPart ? readyAnswers.rowsOf(projectPart).length : 0;
+  const answerParts = [...existingWorks.filter((p) => p.waiting && rowMatches(p)), ...(projectWaiting ? [projectPart] : [])];
+  size.answers = answerParts.reduce((n, p) => n + readyAnswers.rowsOf(p).length, 0);
+  const unplacedCount = Object.values(unplaced).reduce((a, b) => a + b.left, 0), anyPrescription = Object.values(unplaced).some((u) => u.any);
   const sum = (ids) => ids.reduce((n, id) => n + size[id], 0);
   const total = { todo: sum(GROUP.todo), done: sum(GROUP.done), all: sum([...GROUP.todo, ...GROUP.done, ...GROUP.free]) };
   const inView = (id) => size[id] > 0 && (view === "all" || GROUP[view].includes(id));
   // ING-UX-07 : tout est fermé à l'arrivée, et rien ne s'ouvre tout seul après une décision
-  const section = (id, count) => ({ id, count, open: Boolean(cats[id]), hidden: !inView(id), onToggle: (key) => setCats((c) => ({ ...c, [key]: !c[key] })) });
-  const setAllCats = (value) => setCats((c) => ({ ...c, ...Object.fromEntries([...ORDER.filter(inView), "auto"].map((id) => [id, value])) }));
+  const section = (id, count) => ({ id, count, open: Boolean(cats[id]), hidden: mode === "work" ? false : !inView(id), onToggle: (key) => setCats((c) => ({ ...c, [key]: !c[key] })) });
+  const setAllCats = (value) => setCats((c) => ({ ...c, ...Object.fromEntries([...(mode === "work" ? ["project", "prescriptions", "loose", ...existingWorks.map((p) => `lot-${p.lotId}`), `lot-${proposals?.lotId}`] : [...ORDER.filter(inView), "prescriptions"]), "auto"].map((id) => [id, value])) }));
   const goTo = (id) => { setView(GROUP.done.includes(id) ? "done" : "todo"); setCats((c) => ({ ...c, [id]: true })); setTimeout(() => root.current?.querySelector(`[data-category="${id}"]`)?.scrollIntoView({ block: "start", behavior: "smooth" }), 60); };
   // seule exception : un lien qui mène à une information ou à un conflit précis ouvre sa section
   useEffect(() => {
     const reveal = (e) => {
+      if (mode !== "status") { setMode("status"); setTimeout(() => window.dispatchEvent(new CustomEvent("calepin:reveal-fact", { detail: e.detail })), 150); return; }   // le lien vise une information précise : la vue par statut les montre toutes
       const id = e.detail?.factId, node = id && root.current?.querySelector(`[data-fact="${id}"]`), cat = node ? node.closest("[data-category]")?.dataset.category : e.detail?.conflict ? (conflicts.length ? "conflicts" : "auto") : null;
       if (!cat) return;
       setQuery(""); setFilter(NO_FILTER); if (cat !== "auto" && !GROUP[view]?.includes(cat) && view !== "all") setView("all"); setCats((c) => ({ ...c, [cat]: true }));
@@ -372,7 +398,7 @@ export function ExtractedFacts({ project, documents = [], onOpenCctpQuestionnair
   }, (r, before, after) => ({ title: `${plural(r.validated.length, "information validée", "informations validées")}.`, lines: [`${Math.max(0, (after.feasibilityFields || 0) - (before.feasibilityFields || 0))} champ(s) du projet renseigné(s)`, `${Math.max(0, (after.cctpAnswers || 0) - (before.cctpAnswers || 0))} question(s) préremplie(s)`, r.skipped.length ? `${plural(r.skipped.length, "information laissée", "informations laissées")} de côté : à vérifier une par une` : ""].filter(Boolean) }));
 
   const options = (get) => [...new Set(facts.filter((f) => f.review.decision.code !== "REJECTED").map(get).filter(Boolean))].sort((a, b) => a.localeCompare(b, "fr"));
-  const main = [["module", "Tous les modules", options((f) => f.review.module).map((o) => [o, o])], ["work", "Tous les ouvrages", [...new Set([...options((f) => f.review.fields[0]?.work), ...split.works.map((p) => p.name)])].map((o) => [o, shortWork(o)])]];
+  const main = [["module", "Tous les modules", options((f) => f.review.module).map((o) => [o, o])], ["work", "Tous les ouvrages", [...new Set([...options((f) => f.review.fields[0]?.work), ...split.works.map((p) => p.name), ...existingWorks.map((p) => p.label)])].map((o) => [o, shortWork(o)])]];
   const others = [["lot", "Tous les lots", options((f) => f.review.fields[0]?.lot).map((o) => [o, o])], ["doc", "Tous les documents", options(sourceDoc).map((id) => [id, names[id] || "Document"])], ["reading", "Toutes les lectures", options((f) => f.review.reliability.code).map((o) => [o, READING[o] || o])]].filter(([, , list]) => list.length > 1);
   const otherCount = others.filter(([key]) => filter[key]).length, filtered = Boolean(query.trim()) || Object.values(filter).some(Boolean);
   const counters = [["conflicts", "Conflits", "error"], ["todo", "À vérifier", "warn"], ["works", "Ouvrages identifiés", "info"], ["done", "Validées", "ok"]];
@@ -384,6 +410,23 @@ export function ExtractedFacts({ project, documents = [], onOpenCctpQuestionnair
   const closeSource = async (action) => { if (await action()) setViewing(null); };
   const toggle = (id) => setSelection((s) => (s.includes(id) ? s.filter((x) => x !== id) : [...s, id]));
 
+  const openSource = (source, info) => setPassage({ ...source, filename: names[String(source.attachmentId)], info });
+  // les mêmes cartes servent aux deux vues : une seule façon de valider, corriger ou écarter
+  const cards = (l) => <>{l.conflicts.length > 0 && <ul className="di-list">{l.conflicts.map((g) => <ConflictCard key={g.key} group={g} ctx={ctx} />)}</ul>}
+    {l.failed.length > 0 && <ul className="di-done-list">{l.failed.map((f) => <DoneCard key={f.fact_id} fact={f} ctx={ctx} />)}</ul>}
+    {l.todo.length > 0 && <ul className="di-list">{l.todo.map((f) => <FactCard key={f.fact_id} fact={f} ctx={ctx} selectable={eligible.length > 1 && eligible.includes(f)} selected={chosen.includes(f.fact_id)} onSelect={() => toggle(f.fact_id)} />)}</ul>}
+    {l.done.length > 0 && <Fold id="linked-done" title="Informations déjà validées" count={l.done.length}><ul className="di-done-list">{l.done.map((f) => <DoneCard key={f.fact_id} fact={f} ctx={ctx} />)}</ul></Fold>}</>;
+  const applyPart = (part) => { const n = readyAnswers.chosenOf(part); return n.length > 0 && <div className="di-actions"><button type="button" className="di-btn is-primary" data-apply-part={part.workId} disabled={readyAnswers.busy} onClick={() => readyAnswers.apply(n)}><Check size={15} />Ajouter {plural(n.length, "réponse cochée", "réponses cochées")} au questionnaire</button></div>; };
+  const projectOpen = openOf(general) + projectWaiting, projectShown = projectOpen + general.done.length + (projectPart ? 1 : 0) > 0;
+  const identified = split.works.filter((p) => showsWork(p) && !isLinked(p)).length + existingWorks.filter((p) => p.visible).length;
+  const waitingTotal = total.todo;
+  const readDocs = Object.entries(readings).filter(([id, r]) => names[id] && r.local?.works?.done > 0);
+  const generalCards = ["general", "reference"].map((id) => pick(id).filter(matches));
+  const prescriptions = <CategorySection {...section("prescriptions", unplacedCount + (mode === "work" ? generalCards.flat().length : 0))} hidden={!(anyPrescription || (mode === "work" && generalCards.flat().length))} title="Prescriptions générales et complémentaires" tone="ref" data-prescription-group>
+    {readDocs.map(([id, r]) => <DocumentPrescriptions key={id} base={base} docId={id} name={names[id]} stamp={`${r.local.works.done}-${revision}`} works={proposals?.works || []} onCount={(doc, n) => setUnplaced((u) => (u[doc]?.left === n.left && u[doc]?.any === n.any ? u : { ...u, [doc]: n }))} onApplied={load} />)}
+    {mode === "work" && generalCards[0].length > 0 && <ul className="di-list">{generalCards[0].map((f) => <FactCard key={f.fact_id} fact={f} ctx={ctx} />)}</ul>}
+    {mode === "work" && generalCards[1].length > 0 && <Fold id="no-field" title="Informations sans champ dans Calepin" count={generalCards[1].length}><p className="di-muted">Les valider ne modifie rien dans le projet.</p><ul className="di-list">{generalCards[1].map((f) => <FactCard key={f.fact_id} fact={f} ctx={ctx} />)}</ul></Fold>}</CategorySection>;
+
   return <section ref={root} className="di" data-extracted-facts aria-label="Informations lues dans vos documents">
     <header className="di-top"><div><h2>Ingestion documentaire</h2><p>Vérifiez, validez : rien n’est enregistré sans votre accord.</p></div></header>
     <div className="di-doc" data-doc-card><FileText size={22} aria-hidden="true" />
@@ -391,8 +434,9 @@ export function ExtractedFacts({ project, documents = [], onOpenCctpQuestionnair
         <small data-doc-state>{!docId ? "Importez un document PDF, Word, Excel ou texte." : extracting ? "Analyse en cours…" : facts.some((f) => sourceDoc(f) === docId) ? "Document analysé" : "Document pas encore analysé"}</small></div>
       <select className="di-doc-type" value={docType} onChange={(e) => setDocType(e.target.value)} disabled={busy} aria-label="Type de document">{DOC_TYPES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>
       <button type="button" className="di-btn" data-extract disabled={busy || !docId || extracting} onClick={extract}>{extracting ? <Loader2 size={15} className="spin" /> : <Sparkles size={15} />}{extracting ? "Analyse en cours…" : "Extraire les informations"}</button></div>
-    {docId && !extracting && <CoverageReport base={base} docId={docId} revision={revision} />}
+    {docId && !extracting && <CoverageReport base={base} docId={docId} revision={revision} reading={readings[docId]} />}
     <LongReadings base={base} readings={readings} names={names} act={actReading} refresh={refreshReadings} onError={(e) => setError(errorText(e))} />
+    <ReadyBar ready={readyAnswers} />
     {autoRun && <div data-analysis-progress-single>{autoRun.running && !isShown(readings[(autoRun.docs || []).find((d) => d.state === "running")?.id]) && <AnalysisProgress stage={autoRun.stage} filename={(autoRun.docs || []).find((d) => d.state === "running")?.filename || autoRun.filename} documentType={autoRun.documentType} pages={autoRun.pages} page={autoRun.page} found={autoRun.found} />}
         {autoRun.docs?.length > 1 || autoRun.docs?.some((d) => d.state === "error") ? <DocQueue docs={autoRun.docs} onRetry={autoRun.retry} running={autoRun.running} /> : null}
         {autoRun.running && <small className="di-muted">Les informations déjà disponibles restent consultables et validables pendant l’analyse. Vous pouvez aussi passer à la Faisabilité, au CCTP, à la DPGF ou au Planning.</small>}</div>}
@@ -402,33 +446,40 @@ export function ExtractedFacts({ project, documents = [], onOpenCctpQuestionnair
       {report.changes?.length > 0 && <ChangesList state={{ loading: false, data: { changes: report.changes } }} limit={4} applied />}
       {report.open && <button type="button" className="di-btn is-primary" data-report-open onClick={() => openTarget({ module: "question", ...report.open })}>Ouvrir l’ouvrage dans le questionnaire</button>}</div></div>}
 
-    {data && total.all + facts.length > 0 && <div className="di-bar">
-      <div className="di-views" role="group" aria-label="Affichage">{VIEWS.map(([id, label]) => <button key={id} type="button" aria-pressed={view === id} data-view={id} onClick={() => setView(id)}>{label} <span data-view-count>{total[id]}</span></button>)}</div>
-      <div className="di-summary" role="group" aria-label="Synthèse" data-summary>{counters.map(([id, label, tone]) => <button key={id} type="button" className={`is-${tone}`} data-summary-count={id} disabled={!size[id]} onClick={() => goTo(id)}><b>{size[id]}</b> <span>{label}</span></button>)}</div>
+    {data && total.all + facts.length + existingWorks.length > 0 && <div className="di-bar">
+      <div className="wo-mode" role="group" aria-label="Classer les résultats">{MODES.map(([id, label, Icon]) => <button key={id} type="button" aria-pressed={mode === id} data-mode={id} onClick={() => setMode(id)}><Icon size={16} aria-hidden="true" />{label}</button>)}</div>
+      {mode === "work" ? <p className="wo-facts" data-work-summary><em className="di-chip is-inferred" data-identified>{plural(identified, "ouvrage identifié", "ouvrages identifiés")}</em><em className="di-chip is-check" data-waiting-total>{plural(waitingTotal, "information à traiter", "informations à traiter")}</em><em className="di-chip is-applied">{plural(total.done, "information traitée", "informations traitées")}</em></p> : <><div className="di-views" role="group" aria-label="Affichage">{VIEWS.map(([id, label]) => <button key={id} type="button" aria-pressed={view === id} data-view={id} onClick={() => setView(id)}>{label} <span data-view-count>{total[id]}</span></button>)}</div>
+      <div className="di-summary" role="group" aria-label="Synthèse" data-summary>{counters.map(([id, label, tone]) => <button key={id} type="button" className={`is-${tone}`} data-summary-count={id} disabled={!size[id]} onClick={() => goTo(id)}><b>{size[id]}</b> <span>{label}</span></button>)}</div></>}
       <div className="di-filters" data-filters>
         <label className="di-find"><Search size={15} aria-hidden="true" /><input type="search" value={query} data-ingestion-search placeholder="Rechercher une information ou un ouvrage…" aria-label="Rechercher une information ou un ouvrage" onChange={(e) => setQuery(e.target.value)} /></label>
         {[...main, ...(moreFilters || otherCount ? others : [])].map(([key, all, list]) => <select key={key} value={filter[key]} data-filter={key} aria-label={all} onChange={(e) => setFilter({ ...filter, [key]: e.target.value })}><option value="">{all}</option>{list.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>)}
         {others.length > 0 && !otherCount && <button type="button" className="di-btn" data-filter-more aria-expanded={moreFilters} onClick={() => setMoreFilters(!moreFilters)}>Autres filtres</button>}
         {filtered && <button type="button" className="link-button" data-filter-clear onClick={() => { setFilter(NO_FILTER); setQuery(""); }}>Effacer les filtres</button>}
         <CategoryTools onAll={() => setAllCats(true)} onNone={() => setAllCats(false)} /></div></div>}
-    {data && facts.length > 0 && !total[view] && <p className="di-nothing" data-view-empty>{filtered ? "Aucun résultat avec cette recherche ou ces filtres." : view === "todo" ? "Tout est traité. Vous retrouvez vos décisions dans « Traité »." : "Rien ici pour le moment."}</p>}
+    {mode === "status" && data && facts.length > 0 && !total[view] && <p className="di-nothing" data-view-empty>{filtered ? "Aucun résultat avec cette recherche ou ces filtres." : view === "todo" ? "Tout est traité. Vous retrouvez vos décisions dans « Traité »." : "Rien ici pour le moment."}</p>}
 
-    {conflicts.length > 0 && <CategorySection {...section("conflicts", size.conflicts)} title="Conflits à résoudre" tone="error" data-conflict-group><ul className="di-list">{conflicts.map((g) => <ConflictCard key={g.key} group={g} ctx={ctx} hidden={!groupMatches(g)} />)}</ul></CategorySection>}
+    {mode === "work" && projectShown && <CategorySection {...section("project", projectOpen)} title="Informations générales du projet" tone={general.conflicts.length ? "error" : "info"} summary={<small>{projectOpen ? plural(projectOpen, "information à vérifier", "informations à vérifier") : "Tout est vérifié"}</small>} data-project-group>
+      {eligible.length > 1 && general.todo.length > 0 && chosen.length > 0 && <div className="di-bulk is-active"><button type="button" className="di-btn is-primary" data-validate-selection disabled={busy} onClick={validateSelection}><Check size={15} />Valider la sélection ({chosen.length})</button></div>}
+      {projectPart && <><ReadyLines part={projectPart} ready={readyAnswers} questions={proposals?.questions} openSource={openSource} />{applyPart(projectPart)}</>}{cards(general)}</CategorySection>}
+    {mode === "status" && <>{conflicts.length > 0 && <CategorySection {...section("conflicts", size.conflicts)} title="Conflits à résoudre" tone="error" data-conflict-group><ul className="di-list">{conflicts.map((g) => <ConflictCard key={g.key} group={g} ctx={ctx} hidden={!groupMatches(g)} />)}</ul></CategorySection>}
     {failed.length > 0 && <CategorySection {...section("failed", size.failed)} title="Échecs d’application" tone="error" data-failed-group><ul className="di-done-list">{failed.map((f) => <DoneCard key={f.fact_id} fact={f} ctx={ctx} hidden={!matches(f)} />)}</ul></CategorySection>}
     {todo.length > 0 && <CategorySection {...section("todo", size.todo)} title="Informations à vérifier" tone="warn" data-todo-group>
       {eligible.length > 1 && <div className={`di-bulk${chosen.length ? " is-active" : ""}`} data-bulk>
         <label><input type="checkbox" data-select-all checked={chosen.length === eligible.length} onChange={() => setSelection(chosen.length === eligible.length ? [] : eligible.map((f) => f.fact_id))} /> Tout sélectionner ({eligible.length})</label>
         {chosen.length > 0 && <><button type="button" className="di-btn is-primary" data-validate-selection disabled={busy} onClick={validateSelection}><Check size={15} />Valider la sélection ({chosen.length})</button><small>Les informations incertaines ou en conflit ne sont jamais incluses.</small></>}</div>}
       <ul className="di-list">{todo.map((f) => <FactCard key={f.fact_id} fact={f} ctx={ctx} hidden={!matches(f)} selectable={eligible.length > 1 && eligible.includes(f)} selected={chosen.includes(f.fact_id)} onSelect={() => toggle(f.fact_id)} />)}</ul></CategorySection>}
-    <WorkCandidates section={section} shows={showsWork} extraCount={unattached.filter(matches).length} extra={unattached.length > 0 && <ul className="di-done-list">{unattached.map((f) => <DoneCard key={f.fact_id} fact={f} ctx={ctx} hidden={!matches(f)} />)}</ul>} agencyMatches={agencyMatches} proposals={proposals} promoted={promoted} onPromote={(id) => setPromoted((p) => [...p, id])} merged={merged} setMerged={setMerged} {...ctx} />
-    {done.length > 0 && <CategorySection {...section("done", size.done)} title="Informations validées" tone="ok" data-done-group><Balance counts={counts} /><ul className="di-done-list">{done.map((f) => <DoneCard key={f.fact_id} fact={f} ctx={ctx} hidden={!matches(f)} />)}</ul></CategorySection>}
+    {answerParts.length > 0 && <CategorySection {...section("answers", size.answers)} title="Réponses trouvées pour vos ouvrages existants" tone="info" data-answers-group>{answerParts.map((p) => <Fold key={p.workId} id={`ready-${p.workId}`} title={p.label} count={plural(readyAnswers.rowsOf(p).length, "réponse", "réponses")}><ReadyLines part={p} ready={readyAnswers} questions={proposals?.questions} openSource={openSource} />{applyPart(p)}</Fold>)}</CategorySection>}</>}
+    <WorkCandidates linkedTo={articles} isLinked={isLinked} onTarget={(id, to) => setTargets((t) => (t[id] === to ? t : { ...t, [id]: to }))} mode={mode} existing={data ? existingWorks : []} ready={readyAnswers} cardsOf={(id) => cards(linked(id))} countOf={(id) => openOf(linked(id))} conflictsOf={(p) => { const list = conflictsOf(p); return list.length > 0 && { count: list.length, node: <ul className="di-list">{list.map((g) => <ConflictCard key={g.key} group={g} ctx={ctx} />)}</ul> }; }} between={prescriptions} openSource={openSource} error={error} store={drafts} section={section} shows={showsWork} extraCount={unattached.filter(matches).length} extra={unattached.length > 0 && <ul className="di-done-list">{unattached.map((f) => <DoneCard key={f.fact_id} fact={f} ctx={ctx} hidden={!matches(f)} />)}</ul>} agencyMatches={agencyMatches} proposals={proposals} promoted={promoted} onPromote={(id) => setPromoted((p) => [...p, id])} merged={merged} setMerged={setMerged} {...ctx} />
+    {mode === "status" && <>{done.length > 0 && <CategorySection {...section("done", size.done)} title="Informations validées" tone="ok" data-done-group><Balance counts={counts} /><ul className="di-done-list">{done.map((f) => <DoneCard key={f.fact_id} fact={f} ctx={ctx} hidden={!matches(f)} />)}</ul></CategorySection>}
     {pick("general").length > 0 && <CategorySection {...section("general", size.general)} title="Prescriptions générales et conditionnelles" hint="Ces passages fixent des règles pour l’ensemble du lot ou pour un cas éventuel. Ils ne créent aucun ouvrage ; vous pouvez les rattacher à un ouvrage si besoin." data-general-group><ul className="di-list">{pick("general").map((f) => <FactCard key={f.fact_id} fact={f} ctx={ctx} hidden={!matches(f)} />)}</ul></CategorySection>}
     {pick("reference").length > 0 && <CategorySection {...section("reference", size.reference)} title="Informations sans champ dans Calepin" hint="Calepin les a lues, mais aucun champ ne les reçoit : les valider ne modifie rien." data-reference-group><ul className="di-list">{pick("reference").map((f) => <FactCard key={f.fact_id} fact={f} ctx={ctx} hidden={!matches(f)} />)}</ul></CategorySection>}
     {pick("closed").length > 0 && <CategorySection {...section("closed", size.closed)} title="Informations rejetées ou remplacées" data-closed-group><ul className="di-rows">{pick("closed").map((f) => <DoneRow key={f.fact_id} fact={f} ctx={ctx} hidden={!matches(f)} />)}</ul></CategorySection>}
+    {prescriptions}</>}
     {data && !facts.length && !extracting && <p className="di-muted" data-facts-empty>Aucune information extraite pour le moment. Choisissez un document puis lancez l’extraction.</p>}
     <CategorySection id="auto" count={auto.total} open={Boolean(cats.auto)} onToggle={() => setCats((c) => ({ ...c, auto: !c.auto }))} title="Réponses trouvées par l’analyse automatique" tone="ref" data-auto-review>
       {auto.count > 0 && <button type="button" className="di-btn" data-ef-confirm-all data-dr-validate-high disabled={busy} onClick={() => run(() => new Promise((resolve) => { window.dispatchEvent(new CustomEvent("calepin:confirm-high-candidates", { detail: { done: resolve } })); setTimeout(resolve, 15000); }))}>Confirmer les {plural(auto.count, "information", "informations")} à confiance élevée</button>}
       <DocumentReview embedded onProgress={setAutoRun} project={project} documents={documents} onOpenCctpQuestionnaire={onOpenCctpQuestionnaire} /></CategorySection>
+    {passage && <SourceViewer cctpId={project.id} source={passage} info={passage.info} onClose={() => setPassage(null)} />}
     {viewed && src && <SourceViewer cctpId={project.id} source={{ attachmentId: src.document_id, page: src.page || null, quote: src.excerpt || "", filename: names[String(src.document_id)] }} position={at >= 0 ? `Information ${at + 1} sur ${reviewable.length}` : ""}
       onClose={() => { const { id, from, opener, top } = viewing; setViewing(null); setTimeout(() => {   // retour exactement là où on était ; après « Suivant », sur la fiche consultée
         if (id === from && opener?.isConnected) { opener.focus({ preventScroll: true }); return window.scrollBy({ top: opener.getBoundingClientRect().top - top, behavior: "instant" }); }   // le contenu au-dessus a pu grandir pendant la lecture

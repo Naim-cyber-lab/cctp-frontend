@@ -69,7 +69,8 @@ import { ChapterReusePanel } from "../components/ChapterReusePanel";
 import { ChapterSuggestions } from "../components/ChapterSuggestions";
 import { useWorkspaces } from "../hooks/useWorkspaces";
 import { PastWorksDialog } from "../components/PastWorks";
-import { AnswersMenu, ArticleTools, CctpViews, articlesIn, LotOutline, showArticle } from "../components/CctpViews";
+import { useFullHeight } from "../components/SidePanel";
+import { AnswersMenu, ArticleTools, CctpViews, articlesIn, LotOutline, showArticle, articleInView } from "../components/CctpViews";
 import { InsertedWorkSheet, WorkSheet } from "../components/ProjectWorkSheet";
 import { CctpConsistencyAudit } from "../components/CctpConsistencyAudit";
 import { DocumentComments } from "../components/DocumentComments";
@@ -1716,7 +1717,7 @@ export function AssistantPage({
   );
   // Chapitre encore vide : on met en avant les trois façons de démarrer plutôt qu'un
   // simple espace vide, et on retire les raccourcis équivalents de la colonne de droite.
-  const hasPage = Boolean(generated) || manualWriting;
+  const hasPage = Boolean(generated) || manualWriting, fullHeight = useFullHeight();
   const activeTraceRef = useRef([]);
   const activeTrace = useChapterTrace({
     projectId,
@@ -1843,7 +1844,7 @@ export function AssistantPage({
     else if (!focus.questionId && generated.trim()) showArticle(() => previewRef.current, qState.works, focus);
   }
   useEffect(() => { if (initialFocus) arrive(initialFocus); }, []); // eslint-disable-line react-hooks/exhaustive-deps
-  const views = onView && <CctpViews view="assistant" onView={(next) => { if (next === "assistant") { if (generated.trim()) setReviewing(false); } else leave(() => onView(next, { chapterId: chapter.id })); }}>{lots.length > 0 && <label className="cv-lot">Lot<select data-lot-select value={chapter.id} onChange={(event) => { const id = event.target.value; leave(() => onChangeLot(id)); }}>{lots.map((lot, index) => <option key={lot.id} value={lot.id}>{String(index + 1).padStart(2, "0")} {lot.title}</option>)}</select></label>}</CctpViews>;
+  const views = onView && <CctpViews view="assistant" onView={(next) => { if (next === "assistant") { if (generated.trim()) setReviewing(false); } else { const row = next === "preview" && generated.trim() && !reviewing && previewRef.current ? articleInView(previewRef.current, qState.works) : null; leave(() => onView(next, { chapterId: chapter.id, ...(row ? { title: row.title, workId: row.workId } : {}) })); } }}>{lots.length > 0 && <label className="cv-lot">Lot<select data-lot-select value={chapter.id} onChange={(event) => { const id = event.target.value; leave(() => onChangeLot(id)); }}>{lots.map((lot, index) => <option key={lot.id} value={lot.id}>{String(index + 1).padStart(2, "0")} {lot.title}</option>)}</select></label>}</CctpViews>;
   if (docPrefillOpen)
     return (
       <DocumentPrefill
@@ -1865,7 +1866,7 @@ export function AssistantPage({
         <div className="api-state">Chargement du questionnaire Plâtrerie…</div>
       );
     return (
-      <main className="assistant-page">
+      <main className="assistant-page is-full" ref={fullHeight}>
         {passageNav}
         {workSheet}
         {views}
@@ -1966,7 +1967,7 @@ export function AssistantPage({
     );
   }
   return (
-    <main className="assistant-page">
+    <main className={`assistant-page${emptyStart ? "" : " is-full"}`} ref={fullHeight}>
       {passageNav}
       {workSheet}
       {views}
@@ -2207,71 +2208,7 @@ export function AssistantPage({
         </section></DockedPortal>
         <section className={`chapter-preview-panel ${modifying ? "is-modifying" : ""}`}>
           <header>
-            <div data-cctp-writing-title>
-              <h2>{chapter.title}</h2>
-            </div>
-            <div className="chapter-preview-status">
-              <span className={`agent-status ${modifying ? "working" : agentStatus.tone}`}>
-                <i />
-                {modifying
-                  ? "Modification en cours"
-                  : documentDirty
-                    ? "Modifié"
-                    : generated
-                      ? "Mis à jour"
-                      : "En attente"}
-              </span>
-              {changeInfo && (
-                <span className="ai-change-banner" data-ai-change-banner>
-                  {changeInfo.count} passage{changeInfo.count > 1 ? "s" : ""} modifié{changeInfo.count > 1 ? "s" : ""} par l’IA, en surbrillance
-                  <button type="button" onClick={() => { clearMarks(); setChangeInfo(null); }}>Masquer</button>
-                </span>
-              )}
-              {hasPage && (qState.works.length > 0 || Object.keys(variants).length > 0) && (
-                <div className="mode-switch" role="group" aria-label="Version du lot" data-mode-switch>
-                  {[
-                    ["notice", "Notice"],
-                    ["cctp", "CCTP détaillé"],
-                  ].map(([id, label]) => {
-                    const stored = variants[id];
-                    const active = contentMode === id;
-                    const missing = !active && !stored;
-                    return (
-                      <button
-                        key={id}
-                        type="button"
-                        data-mode={id}
-                        className={active ? "on" : ""}
-                        aria-pressed={active}
-                        disabled={loading || (missing && !canConvert)}
-                        title={missing ? (canConvert ? `Générer ${label} à partir des mêmes réponses, sans toucher à l’autre version` : "Renseignez d’abord le questionnaire pour pouvoir convertir") : undefined}
-                        onClick={() => switchMode(id)}
-                      >
-                        <b>{label}</b>
-                        {missing && <small>À rédiger</small>}
-                      </button>
-                    );
-                  })}
-                </div>
-              )}
-              {!emptyStart && (
-                <div className="editor-actions" data-editor-actions>
-                  <AnswersMenu count={activeTrace.length} disabled={loading} analyze={files.length > 0} onQuestionnaire={openQuestionnaire} onPassages={() => setTraceListOpen((value) => !value)} />
-                  {onView && generated.trim() && <button type="button" className="secondary" data-open-final disabled={loading} onClick={() => leave(() => onView("preview", { chapterId: chapter.id }))}>Voir dans le document final</button>}
-                  <button type="button" className="preview-compare-button" data-editor-compare onClick={openComparison} title={generated ? "Récupérer une partie d’un lot similaire, importé ou déjà créé" : "Commencer ce chapitre à partir d’un lot déjà importé ou rédigé"}>
-                    <Files size={14} /> Comparer
-                  </button>
-                  <div className="row-more" ref={insertMenuRef}>
-                    <button type="button" className="secondary" data-editor-insert aria-haspopup="menu" aria-expanded={insertMenu} disabled={loading || !hasPage} title={hasPage ? "Insérer dans le chapitre" : "Rédigez ou générez d’abord le chapitre"} onClick={() => setInsertMenu((value) => !value)}>Insérer ▾</button>
-                    {insertMenu && <div className="sel-bar-menu row-more-menu editor-more-menu" role="menu" data-insert-menu>
-                      {chapter.id === "06" && contentMode === "cctp" && <button type="button" role="menuitem" data-insert-past-work onClick={() => { setInsertMenu(false); setPastWorksOpen(true); }}>Insérer un ancien ouvrage</button>}
-                      <button type="button" role="menuitem" data-insert-clause onClick={() => { setInsertMenu(false); setClauseSection(sectionAtCursor(previewRef.current, lastRange.current)); setClauseDrawer(true); }}>Insérer une clause agence</button>
-                    </div>}
-                  </div>
-                </div>
-              )}
-            </div>
-          </header>
+            {!hasPage && <div data-cctp-writing-title><h2>{chapter.title}</h2></div>}
           {hasPage && (
             <div className="chapter-format-toolbar" role="toolbar" data-chapter-toolbar>
               <button
@@ -2388,6 +2325,67 @@ export function AssistantPage({
               </div>
             </div>
           )}
+            <div className="chapter-preview-status">
+              {(modifying || hasPage) && <span className={`agent-status ${modifying ? "working" : agentStatus.tone}`}>
+                <i />
+                {modifying
+                  ? "Modification en cours"
+                  : documentDirty
+                    ? "Modifié"
+                    : generated
+                      ? "Enregistré"
+                      : "En attente"}
+              </span>}
+              {changeInfo && (
+                <span className="ai-change-banner" data-ai-change-banner>
+                  {changeInfo.count} passage{changeInfo.count > 1 ? "s" : ""} modifié{changeInfo.count > 1 ? "s" : ""} par l’IA, en surbrillance
+                  <button type="button" onClick={() => { clearMarks(); setChangeInfo(null); }}>Masquer</button>
+                </span>
+              )}
+              {hasPage && (qState.works.length > 0 || Object.keys(variants).length > 0) && (
+                <div className="mode-switch" role="group" aria-label="Version du lot" data-mode-switch>
+                  {[
+                    ["notice", "Notice"],
+                    ["cctp", "CCTP détaillé"],
+                  ].map(([id, label]) => {
+                    const stored = variants[id];
+                    const active = contentMode === id;
+                    const missing = !active && !stored;
+                    return (
+                      <button
+                        key={id}
+                        type="button"
+                        data-mode={id}
+                        className={active ? "on" : ""}
+                        aria-pressed={active}
+                        disabled={loading || (missing && !canConvert)}
+                        title={missing ? (canConvert ? `Générer ${label} à partir des mêmes réponses, sans toucher à l’autre version` : "Renseignez d’abord le questionnaire pour pouvoir convertir") : undefined}
+                        onClick={() => switchMode(id)}
+                      >
+                        <b>{label}</b>
+                        {missing && <small>À rédiger</small>}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+              {!emptyStart && (
+                <div className="editor-actions" data-editor-actions>
+                  <AnswersMenu count={activeTrace.length} disabled={loading} analyze={files.length > 0} onQuestionnaire={openQuestionnaire} onPassages={() => setTraceListOpen((value) => !value)} />
+                  <button type="button" className="preview-compare-button" data-editor-compare onClick={openComparison} title={generated ? "Récupérer une partie d’un lot similaire, importé ou déjà créé" : "Commencer ce chapitre à partir d’un lot déjà importé ou rédigé"}>
+                    <Files size={14} /> Comparer
+                  </button>
+                  <div className="row-more" ref={insertMenuRef}>
+                    <button type="button" className="secondary" data-editor-insert aria-haspopup="menu" aria-expanded={insertMenu} disabled={loading || !hasPage} title={hasPage ? "Insérer dans le chapitre" : "Rédigez ou générez d’abord le chapitre"} onClick={() => setInsertMenu((value) => !value)}>Insérer ▾</button>
+                    {insertMenu && <div className="sel-bar-menu row-more-menu editor-more-menu" role="menu" data-insert-menu>
+                      {chapter.id === "06" && contentMode === "cctp" && <button type="button" role="menuitem" data-insert-past-work onClick={() => { setInsertMenu(false); setPastWorksOpen(true); }}>Insérer un ancien ouvrage</button>}
+                      <button type="button" role="menuitem" data-insert-clause onClick={() => { setInsertMenu(false); setClauseSection(sectionAtCursor(previewRef.current, lastRange.current)); setClauseDrawer(true); }}>Insérer une clause agence</button>
+                    </div>}
+                  </div>
+                </div>
+              )}
+            </div>
+          </header>
           <AnswerTrace
             rootRef={previewRef}
             enabled={hasPage}
@@ -2444,11 +2442,11 @@ export function AssistantPage({
             onUndo={() => travelHistory("undo")}
           />
           <div className="cv-writing">
-          {hasPage && !loading && <LotOutline title={chapter.title} getRoot={() => previewRef.current} works={qState.works} signature={editedHtml || generated} onOpenWork={openArticleWork} />}
+          {hasPage && !loading && <LotOutline key={chapter.id} memory={`${projectId}.${chapter.id}`} getRoot={() => previewRef.current} works={qState.works} signature={editedHtml || generated} onOpenWork={openArticleWork} />}
           <div className="chapter-preview-paper" ref={commentRoot}>
             {hasPage ? (
               <>
-              {!loading && <ArticleTools getRoot={() => previewRef.current} works={() => qState.works} actions={(row) => [...(row.workId || row.past || row.reused ? [{ id: "work", label: "Modifier l’ouvrage", run: () => openArticleWork(row) }] : []), ...(onView ? [{ id: "final", label: "Voir dans le document final", run: () => leave(() => onView("preview", { chapterId: chapter.id, title: row.title, workId: row.workId })) }] : [])]} />}
+              {!loading && <ArticleTools getRoot={() => previewRef.current} works={() => qState.works} actions={(row) => [...(row.workId || row.past || row.reused ? [{ id: "work", label: "Modifier l’ouvrage", run: () => openArticleWork(row) }] : [])]} />}
               {!loading && <DocumentComments project={{ id: projectId, accessRole }} rootRef={commentRoot} readOnly={accessRole === "read"} event={null} currentEmail={userEmail} />}
               <div
                 ref={previewRef}

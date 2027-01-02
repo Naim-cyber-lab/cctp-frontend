@@ -4,23 +4,14 @@ import { ArrowLeft, ArrowRight, Copy, Eye, FileDown, LoaderCircle, Send, Trash2 
 import { apiFetch } from "../api/client";
 import { chapters } from "../data/chapters";
 import { ConsultationOps } from "./ConsultationOps";
+import { ConfirmSend, DceChecks, DceDossier, useDossier } from "./DceDossier";
+import { downloadDocument } from "../utils/openDocument";
 
 const money = new Intl.NumberFormat("fr-FR", { style: "currency", currency: "EUR" });
 const dateTime = new Intl.DateTimeFormat("fr-FR", { dateStyle: "medium", timeStyle: "short" });
 const STEPS = ["Lots", "Entreprises", "Dossier", "Date limite", "Vérification", "Envoyer"];
 const toLocalInput = (iso) => { if (!iso) return ""; const d = new Date(iso); const p = (n) => String(n).padStart(2, "0"); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`; };
 const lotTitle = (id) => chapters.find((item) => item.id === id)?.title || `Lot ${id}`;
-const API = import.meta.env.VITE_API_URL || "/api";
-/** Ouvre un document du dossier : PDF dans un nouvel onglet, autres fichiers en téléchargement. */
-async function openDocument(path, name) {
-  const response = await fetch(`${API}${path}`, { credentials: "include" });
-  if (!response.ok) throw new Error("Impossible d'ouvrir ce document");
-  const blob = await response.blob();
-  const url = URL.createObjectURL(blob);
-  if (blob.type === "application/pdf" || /\.(png|jpe?g|txt)$/i.test(name)) window.open(url, "_blank", "noopener");
-  else { const a = document.createElement("a"); a.href = url; a.download = name; a.click(); }
-  setTimeout(() => URL.revokeObjectURL(url), 60000);
-}
 const fold = (text) => String(text || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
 
 /** Options à chiffrer : définies par le MOE, identiques pour toutes les entreprises du lot, figées dans l'indice du DCE. */
@@ -217,6 +208,13 @@ function RevisionPatternForm({ saved, onSave }) {
   </div>;
 }
 
+/** Vérification : les mêmes contrôles que l'écran du dossier et que le serveur au moment d'envoyer. */
+function DossierChecks({ id, onOpen }) {
+  const { data, error } = useDossier(id);
+  if (!data) return <p className="consult-hint">{error || "Contrôle du dossier…"}</p>;
+  return <section className="consult-card"><h4 style={{ marginTop: 0 }}>Contrôle du dossier</h4><DceChecks checks={data.checks} onTarget={onOpen} /></section>;
+}
+
 export function ConsultationDetail({ id, project, initialTab, onBack }) {
   const [data, setData] = useState(null);
   const [directory, setDirectory] = useState([]);
@@ -225,6 +223,7 @@ export function ConsultationDetail({ id, project, initialTab, onBack }) {
   const [busy, setBusy] = useState(false);
   const [step, setStep] = useState(0);
   const [history, setHistory] = useState(null);
+  const [confirmSend, setConfirmSend] = useState(null);
   const [opsTab, setOpsTab] = useState(initialTab || "tracking");
   const [consultMenu, setConsultMenu] = useState(false);
   const [currentOpsTab, setCurrentOpsTab] = useState(initialTab || "tracking");
@@ -256,6 +255,11 @@ export function ConsultationDetail({ id, project, initialTab, onBack }) {
   const toggleCompanyLot = (company, lotId) => companiesPatch(data.companies.map((c) => (c.companyId === company.companyId ? { ...c, invitedLots: c.invitedLots.includes(lotId) ? c.invitedLots.filter((l) => l !== lotId) : [...c.invitedLots, lotId] } : c)));
   const setStatus = (status) => run(async () => { await apiFetch(`/consultations/${id}/status`, { method: "POST", body: JSON.stringify({ status }) }); });
   const publish = (path) => run(async () => { const result = await apiFetch(`/consultations/${id}/${path}`, { method: "POST" }); setLinks(result.invitations); });
+  const askPublish = async () => {
+    setBusy(true); setError("");
+    try { const { checks: found } = await apiFetch(`/consultations/${id}/dossier`); if (found.some((c) => ["BLOCKING", "IMPORTANT"].includes(c.level))) setConfirmSend(found); else await publish("publish"); }
+    catch (e) { setError(e.message); } finally { setBusy(false); }
+  };
   const download = async (revision) => {
     const response = await fetch(`${import.meta.env.VITE_API_URL || "/api"}/consultations/${id}/dce.pdf?revision=${revision}`, { credentials: "include" });
     if (!response.ok) return setError("Impossible de générer le DCE");
@@ -321,12 +325,8 @@ export function ConsultationDetail({ id, project, initialTab, onBack }) {
               </tbody></table>
             </>}
             {step === 2 && <>
-              <h3>3 · Dossier envoyé</h3>
-              <p className="consult-hint">À l'envoi, le dossier est <b>figé</b> en une version : une modification ultérieure du CCTP ne change jamais ce que les entreprises ont reçu. Cliquez sur un document pour le consulter.</p>
-              <ul className="consult-docs" data-consult-docs>
-                {data.lots.map((l) => <li key={l.lotId}><button type="button" className="doc-link" data-consult-doc={`cctp-${l.lotId}`} onClick={() => openDocument(`/consultations/${id}/dossier/cctp.pdf?lot=${l.lotId}`, `CCTP-lot-${l.lotId}.pdf`).catch((e) => setError(e.message))}><Eye size={14} /> CCTP — lot {l.lotId} · {l.title}</button></li>)}
-                {data.documents.map((d) => <li key={d.name}><button type="button" className="doc-link" data-consult-doc={d.id || d.name} onClick={() => openDocument(d.name === "CCTP.pdf" ? `/consultations/${id}/dossier/cctp.pdf` : d.name === "DPGF.xlsx" ? `/consultations/${id}/dossier/dpgf.xlsx` : d.kind === "planning" ? `/consultations/${id}/dossier/planning.pdf` : `/consultations/${id}/dossier/documents/${d.id}`, d.name).catch((e) => setError(e.message))}><Eye size={14} /> {d.name}{d.size ? <small> ({Math.round(d.size / 1024)} Ko)</small> : null}</button></li>)}
-              </ul>
+              <p className="consult-hint">À l'envoi, le dossier est <b>figé</b> en une version : une modification ultérieure du CCTP ne change jamais ce que les entreprises ont reçu. Seules les pièces de cette liste sont transmises.</p>
+              <DceDossier id={id} lots={data.lots} version={JSON.stringify([data.settings, data.lots])} onChange={refresh} />
               <PlanningCard id={id} data={data} run={run} />
               <DpgfQuantityCard id={id} data={data} run={run} onNewVersion={() => { setOpsTab("revisions"); setOpsKey((n) => n + 1); }} />
               <OptionsEditor id={id} data={data} run={run} onNewVersion={() => { setOpsTab("revisions"); setOpsKey((n) => n + 1); }} />
@@ -338,6 +338,7 @@ export function ConsultationDetail({ id, project, initialTab, onBack }) {
             {step === 4 && <>
               <h3>5 · Vérification</h3>
               <ul className="consult-checks" data-consult-checks>{checks.map((c) => <li key={c.text} className={c.ok ? "ok" : c.warn ? "warn" : "bad"}>{c.ok ? "✓" : c.warn ? "!" : "✗"} {c.text}</li>)}</ul>
+              <DossierChecks id={id} onOpen={() => setStep(2)} />
               <DpgfVerification id={id} data={data} />
             </>}
             {step === 5 && <>
@@ -349,7 +350,7 @@ export function ConsultationDetail({ id, project, initialTab, onBack }) {
               <details className="consult-help"><summary>Numérotation des versions</summary>
                 <label>Convention<select value={data.revisionConvention} data-consult-convention onChange={(e) => saveSettings({ revisionConvention: e.target.value })}><option value="letters">Lettres (A, B, C…)</option><option value="zero">Numérique depuis 0 (0, 1, 2…)</option><option value="one">Numérique depuis 1 (1, 2, 3…)</option><option value="custom">Personnalisée</option></select></label>
                 {data.revisionConvention === "custom" && <RevisionPatternForm saved={data.revisionPattern} onSave={(pattern) => saveSettings({ revisionPattern: pattern })} />}</details>
-              <div className="consult-buttons"><button className="primary" data-consult-publish disabled={busy || data.status !== "READY" || !nextIndex} onClick={() => publish("publish")}><Send size={15} /> Publier le dossier et inviter</button>{blocking && <span className="consult-hint">Complétez d'abord : lots, entreprises et date limite (étape 5).</span>}</div>
+              <div className="consult-buttons"><button className="primary" data-consult-publish disabled={busy || data.status !== "READY" || !nextIndex} onClick={askPublish}><Send size={15} /> Publier le dossier et inviter</button>{blocking && <span className="consult-hint">Complétez d'abord : lots, entreprises et date limite (étape 5).</span>}</div>
             </>}
             <div className="consult-buttons wizard-nav">
               <button disabled={step === 0} data-wizard-prev onClick={() => setStep(step - 1)}><ArrowLeft size={14} /> Précédent</button>
@@ -366,6 +367,7 @@ export function ConsultationDetail({ id, project, initialTab, onBack }) {
             <article className="consult-card version-bar" data-consult-version>
               <div><small>DCE actuellement publié</small><b>Indice {current.index}</b><span>Publié le {dateTime.format(new Date(current.createdAt))}{current.publishedBy ? ` par ${current.publishedBy}` : ""}</span></div>
               {previousRevision && <div><small>Version précédente</small><b>Indice {previousRevision.index}</b></div>}
+              <button type="button" data-consult-zip onClick={() => downloadDocument(`/consultations/${id}/dossier-complet.zip?revision=${encodeURIComponent(current.index)}`, `DCE-${current.index}.zip`).catch((e) => setError(e.message))}>Télécharger le DCE complet (.zip)</button>
               <button type="button" data-consult-history onClick={() => { setOpsTab("revisions"); setOpsKey((n) => n + 1); }}>Voir l'historique</button>
             </article>
           )}
@@ -396,6 +398,7 @@ export function ConsultationDetail({ id, project, initialTab, onBack }) {
         </>
       )}
 
+      {confirmSend && <ConfirmSend checks={confirmSend} busy={busy} label="Envoyer quand même" onClose={() => setConfirmSend(null)} onConfirm={async () => { await publish("publish"); setConfirmSend(null); }} />}
       {links.length > 0 && <article className="consult-card" data-consult-links><h3>Liens d'invitation</h3><small>Ils ont été envoyés par e-mail quand l'adresse est renseignée. Vous pouvez aussi les transmettre vous-même.</small><div className="consult-links">{links.map((l) => <div key={l.companyId}><span>{l.name} {l.emailSent ? <em className="ok">e-mail envoyé</em> : <em>e-mail non envoyé</em>}</span><code>{l.link}</code><button className="icon" onClick={() => navigator.clipboard?.writeText(l.link)}><Copy size={14} /></button></div>)}</div></article>}
 
       {extend && (

@@ -413,7 +413,21 @@ export const validateDpgfHistoryLine = (id, body = {}) => apiFetch(`/dpgf-librar
 export const rejectDpgfHistoryLine = (id) => apiFetch(`/dpgf-library/lines/${id}/reject`, { method: 'POST', body: '{}' });
 export const archiveDpgfHistoryLine = (id) => apiFetch(`/dpgf-library/lines/${id}`, { method: 'DELETE' });
 export const previewDevisPrices = (cctpId) => apiFetch(`/cctps/${cctpId}/dpgf/devis/validate/preview`);
-export const validateDevisPrices = (cctpId) => apiFetch(`/cctps/${cctpId}/dpgf/devis/validate`, { method: 'POST', body: '{}' });
+export const validateDevisPrices = (cctpId, keys) => apiFetch(`/cctps/${cctpId}/dpgf/devis/validate`, { method: 'POST', body: JSON.stringify(Array.isArray(keys) ? { keys } : {}) });
+/** Export Excel : mode "internal" (estimation du maître d'œuvre, réimportable) ou "company" (cadre à remplir, sans prix de l'agence). */
+export async function downloadDevisAs(cctpId, name, { mode, descriptions = true, quantities = true }) {
+  const response = await fetch(`${API_URL}/cctps/${cctpId}/dpgf/devis/export.xlsx?${new URLSearchParams({ mode, descriptions, quantities })}`, { credentials: 'include', headers: authHeaders() });
+  if (!response.ok) throw new Error('Impossible de générer le fichier Excel');
+  const url = URL.createObjectURL(await response.blob()), link = document.createElement('a');
+  link.href = url; link.download = `${name}.xlsx`; document.body.appendChild(link); link.click(); link.remove(); setTimeout(() => URL.revokeObjectURL(url), 2000);
+}
+export async function previewDevisReimport(cctpId, file) {
+  const form = new FormData(); form.append('file', file);
+  const response = await fetch(`${API_URL}/cctps/${cctpId}/dpgf/devis/reimport/preview`, { method: 'POST', credentials: 'include', headers: authHeaders(), body: form });
+  const body = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(typeof body.detail === 'string' ? body.detail : body.detail?.message || 'Lecture du fichier impossible');
+  return body;
+}
 
 // --- DPGF Economics 1.0 ------------------------------------------------------------------------------------------------------------------------------------------
 export const getDpgfEconomicsStatus = () => apiFetch('/dpgf-economics/status');
@@ -489,4 +503,13 @@ export const previewPastWork = (cctpId, body) => apiFetch(`/cctps/${cctpId}/past
 
 // ECO-REF : prestations communes à l'estimation, à la DPGF et à la bibliothèque
 export const listPrestations = (params = {}) => apiFetch(`/economics/prestations?${new URLSearchParams(params)}`);
+export const savePrestationDetails = (key, body) => apiFetch(`/economics/prestations/${encodeURIComponent(key)}/details`, { method: 'PUT', body: JSON.stringify(body) });
+export const mergePrestation = (key, into) => apiFetch(`/economics/prestations/${encodeURIComponent(key)}/merge`, { method: 'POST', body: JSON.stringify({ into }) });
+export const getPrestationProjects = (key) => apiFetch(`/economics/prestations/${encodeURIComponent(key)}/projects`);
+export const setPlanningLink = (activity, itemKey, linked) => apiFetch('/planning-v1/library/links', { method: 'PUT', body: JSON.stringify({ activity, itemKey, linked }) });
+export const resetPlanningLinks = (activity) => apiFetch(`/planning-v1/library/links/${encodeURIComponent(activity)}`, { method: 'DELETE' });
+export const getPlanningActivityChoice = (id) => apiFetch(`${planningBase(id)}/activity-choice`);
+export const addPlanningActivities = (id, body) => apiFetch(`${planningBase(id)}/tasks/batch`, { method: 'POST', body: JSON.stringify(body) });
+export const getPlanningActivityReviews = (id) => apiFetch(`${planningBase(id)}/activity-reviews`);
+export const decidePlanningActivityReview = (id, task, body) => apiFetch(`${planningBase(id)}/activity-reviews/${encodeURIComponent(task)}`, { method: 'POST', body: JSON.stringify(body) });
 export const keepPrestation = (body) => apiFetch('/economics/prestations/keep', { method: 'POST', body: JSON.stringify(body) });

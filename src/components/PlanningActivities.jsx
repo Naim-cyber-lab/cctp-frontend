@@ -1,8 +1,9 @@
 import { useState } from "react";
 import { ChevronRight, FileSearch, Pencil, RotateCcw } from "lucide-react";
-import { attachPlanningDuration, setPlanningActivityDays } from "../api/client";
+import { attachPlanningDuration, resetPlanningLinks, setPlanningActivityDays, setPlanningLink } from "../api/client";
 import { HistorySource } from "./HistorySource";
 import { LibDrawer } from "./LibDrawer";
+import { ActivityPrestations } from "./PrestationLinks";
 import "../library.css";
 import "../planning-library.css";
 
@@ -25,7 +26,7 @@ export function ActivityTable({ activities, focusKey, onOpen }) {
     <div role="row" className="pl-head"><span role="columnheader">Activité</span><span role="columnheader">Durée agence</span><span role="columnheader">Durées historiques</span><span role="columnheader">Ajout</span><span role="columnheader">Origine</span></div>
     {activities.map((item) => { const [label, tone] = ORIGIN[item.origin], focused = Boolean(focusKey) && focusKey === item.template_id;
       return <div role="row" key={item.template_id} data-planning-template={item.template_id} data-origin={item.source_level || "REFERENCE"} data-focused={focused ? "true" : "false"} ref={focused ? (node) => node?.scrollIntoView?.({ block: "center" }) : undefined}>
-        <span role="cell"><button type="button" className="pl-open" data-planning-open={item.template_id} onClick={() => onOpen(item.template_id)}>{item.label}<ChevronRight size={15} aria-hidden="true" /></button><small>{item.family}</small></span>
+        <span role="cell"><button type="button" className="pl-open" data-planning-open={item.template_id} onClick={() => onOpen(item.template_id)}>{item.label}<ChevronRight size={15} aria-hidden="true" /></button><small>{[item.phase, item.family, item.prestations.length ? plural(item.prestations.length, "prestation") : ""].filter((one, at, all) => one && all.indexOf(one) === at).join(" · ")}</small></span>
         <span role="cell" data-label="Durée agence" data-planning-template-duration><Duration item={item} /></span>
         <span role="cell" data-label="Durées historiques">{item.history.length ? item.history.length < 3 ? item.history.map(span).join(", ") : plural(item.history.length, "durée") : <span className="pl-muted">Aucune</span>}</span>
         <span role="cell" data-label="Ajout">{item.automatic ? "Automatique" : "Manuel"}</span>
@@ -52,13 +53,13 @@ export function LooseDurations({ rows, activities, canEdit, onData, onCreate }) 
   </section>;
 }
 
-export function ActivitySheet({ item, activities, canEdit, onData, onClose, onCustomize, onRestore }) {
+export function ActivitySheet({ item, activities, catalog = [], onOpenPrestation, canEdit, onData, onClose, onCustomize, onRestore }) {
   const [editing, setEditing] = useState(false), [days, setDays] = useState(String(item.agencyDays || "")), [busy, setBusy] = useState(false), [error, setError] = useState(""), [source, setSource] = useState(null);
   const run = (work) => { setBusy(true); setError(""); return work.then((data) => { onData(data); setEditing(false); }, (reason) => setError(problem(reason))).finally(() => setBusy(false)); };
   const valid = /^\d+$/.test(days) && Number(days) > 0 && Number(days) <= 2000, provenance = item.provenance || {}, reference = item.template_id.startsWith("REF:");
   const quantities = item.history.some((row) => row.quantity);
   return <LibDrawer title={item.label} onClose={onClose} dirty={editing && days !== String(item.agencyDays || "")} data-planning-sheet={item.template_id}>
-    <p className="pl-muted">{item.family}{item.standard_label && item.standard_label !== item.label ? ` · Standard Calepin : ${item.standard_label}` : ""}</p>
+    <p className="pl-muted">{[item.lot, item.phase, item.family].filter((one, at, all) => one && all.indexOf(one) === at).join(" · ")}{item.standard_label && item.standard_label !== item.label ? ` · Standard Calepin : ${item.standard_label}` : ""}</p>
     {error && <p className="lib-error" role="alert">{error}</p>}
     <section className="pl-reference" data-planning-reference><div><small>Durée de référence agence</small>
       {editing ? <form onSubmit={(event) => { event.preventDefault(); if (valid) run(setPlanningActivityDays(item.template_id, Number(days))); }}><label><input type="text" inputMode="numeric" autoFocus aria-label="Durée en jours ouvrés" data-planning-days value={days} onChange={(event) => setDays(event.target.value)} /> jours ouvrés</label>
@@ -66,6 +67,7 @@ export function ActivitySheet({ item, activities, canEdit, onData, onClose, onCu
         : <strong><Duration item={item} /></strong>}
       <p>{item.agencyDays ? "Proposée dans vos nouveaux plannings. À adapter à chaque projet." : item.duration_method === "PRODUCTIVITY" ? "Calculée avec la quantité de chaque projet." : "Calepin n’impose aucune durée."}</p></div>
       {canEdit && !editing && <button type="button" className="lib-icon" aria-label="Modifier la durée de référence" data-planning-days-edit onClick={() => { setDays(String(item.agencyDays || "")); setEditing(true); }}><Pencil size={16} /></button>}</section>
+    {!reference && <ActivityPrestations item={item} catalog={catalog} canEdit={canEdit} busy={busy} onOpen={onOpenPrestation} onSet={(key, linked) => run(setPlanningLink(item.template_id, key, linked))} onReset={() => run(resetPlanningLinks(item.template_id))} />}
     <h3>Durées historiques</h3>
     {!item.history.length ? <p className="lib-empty">Aucune pour l’instant. Elles viennent de vos anciens documents validés et de vos plannings.</p>
       : <ul className="lib-list pl-history" data-planning-history>{item.history.map((row) => <li key={row.id} data-planning-history-row={row.id}><div><b>{span(row)}</b><small>{[row.oldProject, row.document.name, row.title !== item.label && row.title, quantities && (row.quantity ? `${number.format(row.quantity)} ${row.quantityUnit}` : "quantité inconnue")].filter(Boolean).join(" · ")}</small>

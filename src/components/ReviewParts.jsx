@@ -1,5 +1,5 @@
 import { Check, ChevronDown, Clock, Pencil, X } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { apiFetch } from "../api/client";
 import { AnswerInput } from "./QuestionConsequencesPanel";
 import { SourceRef } from "./SourceRef";
@@ -20,12 +20,19 @@ export function Fold({ id, title, count, open, onToggle, children }) {
   </div>;
 }
 
-const uncertain = (item) => ["INFERRED", "CHECK"].includes(item.reliability.code);
+/** État gardé hors de la carte (`store`) : changer de vue ou fermer une fiche ne perd aucun choix. */
+export function useKept(store, key, initial) {
+  const [value, setValue] = useState(() => (store?.has(key) ? store.get(key) : initial));
+  const set = useCallback((next) => setValue((old) => { const v = typeof next === "function" ? next(old) : next; store?.set(key, v); return v; }), [store, key]);
+  return [value, set];
+}
+
+const uncertain = (item) => ["INFERRED", "CHECK"].includes(item.reliability.code) || Boolean(item.association);   // bien lue, mais peut-être rangée dans la mauvaise question
 const asText = (v) => (Array.isArray(v) ? v.join(" ; ") : String(v ?? ""));
 
 /** Décisions de l'utilisateur sur chaque réponse lue. Sans décision : écrite noir sur blanc = retenue ; déduite ou peu sûre = laissée à confirmer. */
-export function useReview(items) {
-  const [decisions, setDecisions] = useState({});
+export function useReview(items, store, key) {
+  const [decisions, setDecisions] = useKept(store, `${key}:decisions`, {});
   const set = (id, value) => setDecisions((d) => { const next = { ...d }; if (value) next[id] = value; else delete next[id]; return next; });
   const stateOf = (item) => decisions[item.factId]?.status || (uncertain(item) ? "OPEN" : "SURE");
   const answers = items.filter((i) => !i.identity && (i.questionId || decisions[i.factId]?.status === "CORRECT"));
@@ -36,7 +43,7 @@ export function useReview(items) {
 }
 
 /** Correction avec le vrai composant de la question : liste, Oui/Non, valeur et unité, texte, choix multiple — réponses personnalisées de l'agence comprises. */
-function CorrectForm({ item, questions, family, value, onSave, onCancel }) {
+export function CorrectForm({ item, questions, family, value, onSave, onCancel }) {
   const usable = useMemo(() => Object.entries(questions || {}).filter(([, q]) => !family || q.families.includes(family)).sort((a, b) => a[1].label.localeCompare(b[1].label, "fr")), [questions, family]);
   const [qid, setQid] = useState(value?.question_id || item.questionId || item.manual?.[0]?.questionId || "");
   const [answer, setAnswer] = useState(asText(value?.answer ?? (item.questionId ? item.answer : item.manual?.[0]?.answer)));
@@ -67,7 +74,7 @@ export function AnswerRow({ item, review, questions, family, names, onSource, ro
   return <li className="wr-answer" data-work-answer={mapped ? qid : ""} data-answer-fact={item.factId} data-answer-state={state}>
     <div className="wr-answer-head"><div><span className="di-label">{title}</span><b data-answer-value>{decided?.answer || (mapped ? item.answer : item.read)}</b></div>
       <em className={`wr-state is-${mapped ? tone : "off"}`}>{mapped ? label : state === "REJECT" ? "Rejetée" : "Sans question correspondante"}</em></div>
-    {mapped && uncertain(item) && ["OPEN", "LATER"].includes(state) && <p className="di-warn" data-answer-reason>{item.explanation || item.reliability.reason || "Calepin n’est pas certain de cette lecture."}</p>}
+    {mapped && uncertain(item) && ["OPEN", "LATER"].includes(state) && <p className="di-warn" data-answer-reason>{item.association || item.explanation || item.reliability.reason || "Calepin n’est pas certain de cette lecture."}</p>}
     {!mapped && state !== "REJECT" && <p className="di-muted" data-answer-unmapped>Gardée comme référence avec sa source. Vous pouvez la reporter vous-même dans une question.</p>}
     {conflict && !["KEEP", "REPLACE"].includes(state) && <p className="di-warn" data-answer-conflict>Réponse déjà saisie : « {row.current} ». Elle n’est pas remplacée sans votre accord.</p>}
     {item.role && !item.explanation && state === "OPEN" && <p className="di-muted">{item.role}</p>}

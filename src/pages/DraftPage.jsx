@@ -276,7 +276,7 @@ export function DraftPage({
             </div>
           </div>
         </header>
-        <ProjectGeneralInfo projectId={project.id} readOnly={project.accessRole === "read"} onOpen={(fieldKey) => onOpenGeneralInfo?.(fieldKey)} writtenLots={selected.filter((c) => String(project.sections[c.id]?.content || "").trim()).map((c) => ({ id: c.id, title: c.title }))} onOpenLot={(lotId) => onEdit?.(lotId)} />
+        <ProjectGeneralInfo projectId={project.id} readOnly={project.accessRole === "read"} writtenLots={selected.filter((c) => String(project.sections[c.id]?.content || "").trim()).map((c) => ({ id: c.id, title: c.title }))} onOpenLot={(lotId) => onEdit?.(lotId)} />
         {importingCctp && <ImportCctpModal onClose={() => setImportingCctp(false)} onImport={onImportCctp} />}
         {tasksOpen && <div className="task-modal-backdrop" onMouseDown={(event) => event.target === event.currentTarget && setTasksOpen(false)}><div className="task-modal" role="dialog" aria-modal="true" aria-label="Tâches du CCTP"><OrganizationTasks project={project} projects={projects} onClose={() => setTasksOpen(false)} /></div></div>}
         <div className="document-card">

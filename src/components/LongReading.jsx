@@ -1,8 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { apiFetch, attachmentFileUrl } from "../api/client";
-import { ReadingAnswers } from "./ReadingAnswers";
 import { Fold } from "./ReviewParts";
-import { ReadingFindings } from "./ReadingFindings";
 import "../long-reading.css";
 
 // SCAN-01 : lecture longue côté serveur. L'écran ne fait que montrer l'avancement réel : il peut être fermé sans rien arrêter.
@@ -94,10 +92,9 @@ function BetterReadings({ readings, names, onStart, sending }) {
       <div className="lr-actions"><button type="button" className="di-btn" data-better-start disabled={sending === id} onClick={() => onStart(id)}>Relire ce document</button></div></li>)}</ul></div>;
 }
 
-export function LongReadings({ readings, names, act, onError, base, refresh, onApplied }) {
+export function LongReadings({ readings, names, act, onError, base, refresh }) {
   const [sending, setSending] = useState("");
-  const rows = Object.entries(readings).filter(([id, r]) => names[id] && (isShown(r) || r.status === "paused" || (r.status !== "cancelled" && problems(r).length) || r.local?.works?.done));
-  const read = Object.values(readings).some((r) => r.local);
+  const rows = Object.entries(readings).filter(([id, r]) => names[id] && (isShown(r) || r.status === "paused" || (r.status !== "cancelled" && problems(r).length)));
   const again = async (id) => { setSending(id); try { await act("", { attachment_id: id, document_type: "OTHER", domains: ["PROJECT", "BUILDING", "OUVRAGE", "PERFORMANCE"] }); } catch (e) { onError(e); } finally { setSending(""); } };
   const older = <BetterReadings readings={readings} names={names} onStart={again} sending={sending} />;
   if (!rows.length) return older;
@@ -119,10 +116,8 @@ export function LongReadings({ readings, names, act, onError, base, refresh, onA
           {(active || paused) && button(id, "cancel", "Annuler")}
           {!now && (r.status === "failed" || (r.status === "done" && (r.ai || r.local?.state === "unavailable" || r.local?.failed > 0 || r.parts?.failed > 0 || r.pages.failed.length > 0))) && button(id, "retry", "Relancer ce qui manque")}
         </div>
-        {!active && !busyPages(r) && <WeakPages r={r} base={base} id={id} onError={onError} refresh={refresh} />}
-        {r.local?.works?.done > 0 && <ReadingFindings base={base} docId={id} stamp={`${r.local.works.done}-${r.local.pages.done}`} onApplied={onApplied} />}</li>;
+        {!active && !busyPages(r) && <WeakPages r={r} base={base} id={id} onError={onError} refresh={refresh} />}</li>;
     })}</ul>
     {rows.some(([, r]) => isShown(r)) && <p>Un long document peut demander plusieurs heures. Vous pouvez fermer cette page : la lecture continue, et une notification vous prévient à la fin.</p>}
-  </div>
-  {read && <ReadingAnswers base={base} stamp={Object.values(readings).map((r) => `${r.local?.state || ""}${r.local?.works?.done || 0}`).join("-")} onApplied={onApplied} />}</>;
+  </div></>;
 }

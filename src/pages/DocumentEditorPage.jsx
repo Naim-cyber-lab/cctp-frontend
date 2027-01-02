@@ -16,7 +16,6 @@ import {
   ChevronLeft,
   ChevronRight,
   FileDown,
-  FileText,
   ImagePlus,
   Italic,
   List,
@@ -55,7 +54,7 @@ import {
   normalizeCoverElements,
 } from "../utils/coverElements";
 import { useLiveDocumentCollaboration } from "../hooks/useLiveDocumentCollaboration";
-import { ArticleTools, CctpViews, showArticle } from "../components/CctpViews";
+import { ArticleTools, CctpViews, FinalOutline, showArticle } from "../components/CctpViews";
 import { DocumentComments } from "../components/DocumentComments";
 import { SuggestionMode } from "../components/SuggestionMode";
 import { officialText } from "../utils/suggestions";
@@ -2097,35 +2096,17 @@ export function DocumentEditorPage({ project, onSave, onUnavailable, onEditAnswe
         </aside>
       )}
       <div className="editor-shell">
-        <aside className="outline">
-          <div className="outline-head">
-            <FileText size={17} />
-            <span>
-              <b>Sommaire</b>
-              <small>
-                {completed}/{selected.length} chapitres rédigés
-              </small>
-            </span>
-          </div>
-          <nav>
-            {selected.map((chapter, index) => (
-              <div className="outline-lot" key={chapter.id}>
-                <a href={`#chapter-${chapter.id}`} data-toc-link onClick={(event) => goToTocTarget(event, `chapter-${chapter.id}`)}>
-                  <i>{String(index + 1).padStart(2, "0")}</i>
-                  <span>
-                    {project.sections[chapter.id]?.customTitle || chapter.title}
-                  </span>
-                </a>
-              </div>
-            ))}
-          </nav>
-          <div className="editor-help">
-            <p>
-              <b>Tout est modifiable</b>Cliquez sur n’importe quel texte du
-              document. Sélectionnez-le pour le mettre en forme.
-            </p>
-          </div>
-        </aside>
+        <FinalOutline
+          memory={project.id}
+          subtitle={`${completed}/${selected.length} lots rédigés`}
+          lots={selected.map((chapter, index) => ({
+            id: `chapter-${chapter.id}`,
+            number: String(index + 1).padStart(2, "0"),
+            title: project.sections[chapter.id]?.customTitle || chapter.title,
+            parts: renderChapter(chapter, project.sections[chapter.id], index).entries.map(({ id, number, title, depth }) => ({ id, number, title, depth })),
+          }))}
+          onGo={goToTocTarget}
+        />
         <section className="paper-wrap">
           <article
             className={`cctp-paper ${documentData.pageTemplate ? "reference-themed-paper" : ""}`}

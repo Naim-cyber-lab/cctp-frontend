@@ -3,6 +3,7 @@ import { ChevronLeft, ChevronRight, Eye, FolderOpen, Plus, Search, Star, Upload,
 import { getPastWorks, importWorkTemplates } from "../api/client";
 import { droppedFiles, useReferenceImport } from "../hooks/useReferenceImport";
 import { ImportProgress } from "./ImportProgress";
+import { PickBar } from "./PickBar";
 import { openLibraryAt } from "./InlinePersonalization";
 import { VersionFacts, VersionSources, WorkPeek } from "./WorkPeek";
 import "../past-works.css";
@@ -105,7 +106,7 @@ export function PastWorks({ cctpId, use, onPick, taken = [], families: kinds = [
   const status = <div aria-live="polite" className="pw-status">
     {report && report.done > 0 && <p data-past-works-report>{plural(report.done, "CCTP importé")}, {report.added ? `${plural(report.added, "ouvrage")} ${report.added > 1 ? "ajoutés" : "ajouté"} à la liste` : "aucun nouvel ouvrage reconnu"}.</p>}
     {report?.known > 0 && <p>{plural(report.known, "document")} déjà importé{report.known > 1 ? "s" : ""} : rien n’a été ajouté en double.</p>}
-    {report?.prices.map((row) => <p key={row.key} data-past-works-prices>« {row.name} » : {row.count} prix à vérifier dans la Bibliothèque, DPGF, Prix et références. Ils ne sont pas proposés avant.</p>)}
+    {report?.prices.map((row) => <p key={row.key} data-past-works-prices>« {row.name} » : {row.count} prix à vérifier dans la Bibliothèque, Prix et prestations, Prix à vérifier. Ils ne sont pas proposés avant.</p>)}
     {saved && <p data-past-works-saved>{saved}.</p>}
     {rows.length > 0 && (importing || report?.failed.length > 0 || rows.some((row) => row.status === "failed")) && <ImportProgress rows={rows} busy={importing} onRetry={retry} />}
     {asks.map((ask) => <div key={ask.name} className="pw-ask" data-past-work-ask role="group" aria-label={`Départager ${ask.name}`}>
@@ -126,14 +127,16 @@ export function PastWorks({ cctpId, use, onPick, taken = [], families: kinds = [
   );
   return (
     <div className={`pw ${dragging ? "is-dragging" : ""}`} data-past-works={use} {...drop}>
-      <label className="pw-search"><Search size={16} aria-hidden="true" /><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Cloison 98/48, BA13, EI 60…" aria-label="Chercher un ouvrage" data-past-works-search /></label>
-      {families.length > 1 && <div className="pw-families" role="group" aria-label="Type d’ouvrage">
+      <div className="pw-top"><label className="pw-search"><Search size={16} aria-hidden="true" /><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Cloison 98/48, BA13, EI 60…" aria-label="Chercher un ouvrage" data-past-works-search /></label>{importer}</div>
+      <div className="pw-tools">{families.length > 1 && <div className="pw-families" role="group" aria-label="Type d’ouvrage">
         <button type="button" aria-pressed={!family} onClick={() => setFamily("")}>Tous</button>
         {families.map(([code, label]) => <button type="button" key={code} aria-pressed={family === code} data-past-works-family={code} onClick={() => setFamily(family === code ? "" : code)}>{label}</button>)}
-      </div>}
-      <div className="pw-tools"><span className="pw-count" aria-live="polite">{plural(list.length, "ouvrage")}</span><label>Afficher<select value={sort} data-past-works-sort onChange={(event) => setSort(event.target.value)}><option value="">Tous, modèles de l’agence d’abord</option><option value="favorites">Mes favoris</option><option value="recent">Récemment utilisés</option><option value="most">Les plus utilisés</option></select></label></div>
+      </div>}<label>Afficher<select value={sort} data-past-works-sort onChange={(event) => setSort(event.target.value)}><option value="">Tous, modèles de l’agence d’abord</option><option value="favorites">Mes favoris</option><option value="recent">Récemment utilisés</option><option value="most">Les plus utilisés</option></select></label></div>
       {error && <p className="pw-error" role="alert">{error}</p>}
       {status}
+      <PickBar count={picks.length} total={list.length} hint={use === "text" ? "Cochez les ouvrages à insérer." : undefined} onClear={() => setChosen([])}>
+        {data.canSaveTemplates && picks.some((work) => !work.template) && <button type="button" className="pw-import" data-past-works-save disabled={busy} onClick={() => saveModels(picks.filter((work) => !work.template).map(modelOf))}>Enregistrer comme {picks.filter((work) => !work.template).length > 1 ? "modèles" : "modèle"}</button>}
+        <button type="button" className="pw-use" data-past-works-take disabled={busy} onClick={() => pick(picks)}><Plus size={15} aria-hidden="true" /> {use === "text" ? "Insérer dans le texte" : "Ajouter au CCTP"}</button></PickBar>
       <ul>
         {(all ? list : list.slice(0, FEW)).map((work) => {
           const at = (turns[work.key] || 0) % work.versions.length, version = work.versions[at], more = open === work.key, picked = chosen.includes(work.key);
@@ -170,13 +173,6 @@ export function PastWorks({ cctpId, use, onPick, taken = [], families: kinds = [
       </ul>
       {!list.length && <p className="pw-empty">Aucun ouvrage ne correspond à cette recherche.</p>}
       {!all && list.length > FEW && <button type="button" className="pw-all" onClick={() => setAll(true)}>Afficher les {list.length} ouvrages</button>}
-      <div className="pw-foot">
-        {picks.length > 0 ? <>
-          <span><b>{plural(picks.length, "ouvrage")} {picks.length > 1 ? "sélectionnés" : "sélectionné"}</b><button type="button" className="pw-clear" onClick={() => setChosen([])}>Tout décocher</button></span>
-          <span className="pw-foot-actions">{data.canSaveTemplates && picks.some((work) => !work.template) && <button type="button" className="pw-import" data-past-works-save disabled={busy} onClick={() => saveModels(picks.filter((work) => !work.template).map(modelOf))}>Enregistrer comme {picks.filter((work) => !work.template).length > 1 ? "modèles" : "modèle"}</button>}
-          <button type="button" className="pw-use" data-past-works-take disabled={busy} onClick={() => pick(picks)}><Plus size={15} aria-hidden="true" /> {use === "text" ? "Insérer dans le texte" : "Ajouter au CCTP"}</button></span>
-        </> : <><span>Cochez plusieurs ouvrages pour les prendre en une fois.</span>{importer}</>}
-      </div>
     </div>
   );
 }

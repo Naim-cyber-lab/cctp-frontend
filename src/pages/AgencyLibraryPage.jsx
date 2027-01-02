@@ -6,8 +6,7 @@ import { DocumentTemplateStudio } from "../components/DocumentTemplateStudio";
 import { PriceLibrary } from "../components/PriceLibrary";
 import { DpgfStructure } from "../components/DpgfStructure";
 import { PrestationCatalog } from "../components/PrestationCatalog";
-import { WritingBlocksLibrary } from "../components/WritingBlocksLibrary";
-import { NoticeLibrary } from "../components/NoticeLibrary";
+import { RedactionLibrary } from "../components/RedactionLibrary";
 import { DpgfGenerationRules } from "../components/DpgfGenerationRules";
 import { DpgfConsultationPolicy } from "../components/DpgfConsultationPolicy";
 import { PricingRules } from "../components/PricingRules";
@@ -33,8 +32,8 @@ const CATEGORIES = [
   ["historical", "Documents historiques", [["historical", "Documents historiques"]], true],
   ["faisabilite", "Faisabilité", [["feasframing", "Cadrage"], ["feaspoints", "Points de vigilance"], ["feasnotice", "Notice"], ["feasrules", "Règles métier"]], true],
   ["cctp", "CCTP", [["types", "Mes ouvrages"], ["questions", "Questions et règles"], ["clauses", "Textes et clauses"], ["templates", "Mise en page"]], true],
-  ["economie", "Prix et prestations", [["prices", "Prix et références"], ["catalogue", "Catalogue de prestations"]], false],
-  ["dpgf", "DPGF", [["generation", "Règles de chiffrage"], ["consultationrules", "Cadre de consultation"]], false],
+  ["economie", "Prix et prestations", [["catalogue", "Catalogue de prestations"], ["feasprices", "Ratios d’estimation"], ["prices", "Prix à vérifier"]], false],
+  ["dpgf", "DPGF", [["generation", "Règles de chiffrage"], ["structure", "Postes de la DPGF"], ["consultationrules", "Cadre de consultation"]], false],
   ["planning", "Planning", [["tasks", "Activités & séquences"]], false],
 ];
 const SECTION_INTRO = {
@@ -50,12 +49,12 @@ const SECTION_INTRO = {
   structure: "Les lignes de travaux de vos DPGF : celles de Calepin et les vôtres. Le Standard Calepin n’est jamais modifié.",
   generation: "Ce que Calepin fait des ouvrages du CCTP dans la DPGF : une ligne à part, ou compris dans le prix principal.",
   consultationrules: "Que voient et que doivent remplir les entreprises ?",
-  prices: "Une seule liste de prix pour l’estimation et la DPGF : ceux de votre agence, ceux de vos anciens dossiers et le Standard Calepin, à titre indicatif.",
-  catalogue: "Les prestations proposées quand vous ajoutez un poste à une estimation ou à une DPGF.",
+  prices: "Les prix lus dans vos anciens documents. Ils ne sont proposés qu’une fois validés. Rattachez-les à une prestation pour les comparer.",
+  catalogue: "Toutes vos prestations et leurs prix, communs à l’estimation et à la DPGF. Ouvrez une ligne pour comparer ou corriger ses prix.",
   tasks: "Les activités que Calepin crée dans le planning, leur source et leur place dans la séquence.",
 };
 // Sections qui restent atteignables (liens existants, assistant) mais ne sont plus des entrées de navigation : fusionnées dans « Textes & clauses » et « Prix ».
-const HIDDEN_SECTIONS = { dpgfrules: "dpgf", writingblocks: "cctp", references: "economie", history: "economie", feasprices: "economie", structure: "economie", pricing: "dpgf" };
+const HIDDEN_SECTIONS = { dpgfrules: "dpgf", writingblocks: "cctp", references: "economie", history: "economie", pricing: "dpgf" };
 const CATEGORY_OF = { ...Object.fromEntries(CATEGORIES.flatMap(([id, , sections]) => sections.map(([key]) => [key, id]))), ...HIDDEN_SECTIONS };
 const ORIGINS = [["all", "Tout"], ["agency", "Personnalisé par l’agence"], ["standard", "Standard Calepin"]];
 /** Sur téléphone, les rubriques défilent : celle qui est ouverte reste visible. */
@@ -68,16 +67,18 @@ export function AgencyLibraryPage({ user, onOpenSettings, kind = "cctp", insertC
   const { isAgency, active } = useWorkspaces();
   const [team, setTeam] = useState(null);
   const categories = CATEGORIES.filter(([, , , agencyOnly]) => isAgency || !agencyOnly); // sans agence : seules l'économie personnelle et le planning existent
-  const firstSection = initialSection && CATEGORY_OF[initialSection] && (isAgency || !CATEGORIES.find(([id]) => id === CATEGORY_OF[initialSection])?.[3]) ? initialSection : kind === "estimation" ? "prices" : (isAgency ? "types" : "prices");
-  const [section, setSection] = useState(["references", "history"].includes(firstSection) ? "prices" : firstSection);   // anciens liens : tous les prix sont dans une seule liste
+  const firstSection = initialSection && CATEGORY_OF[initialSection] && (isAgency || !CATEGORIES.find(([id]) => id === CATEGORY_OF[initialSection])?.[3]) ? initialSection : kind === "estimation" ? "catalogue" : (isAgency ? "types" : "catalogue");
+  const [section, setSection] = useState({ references: "catalogue", history: "prices" }[firstSection] || firstSection);   // anciens liens
   // Agence tout juste créée : la section demandée n'est connue qu'une fois l'agence chargée ; on y va alors, sauf si l'utilisateur a déjà changé de section.
   const wasAgency = useRef(isAgency);
   useEffect(() => {
     if (!isAgency || wasAgency.current) return;
     wasAgency.current = true;
-    if (initialSection && firstSection === initialSection) setSection((current) => (current === "prices" ? initialSection : current));
+    if (initialSection && firstSection === initialSection) setSection((current) => (current === "catalogue" ? initialSection : current));
   }, [isAgency]);
   const [origin, setOrigin] = useState("all"), [checked, setChecked] = useState(0);   // une durée validée apparaît aussitôt dans la liste des activités
+  const [openActivity, setOpenActivity] = useState("");   // fiche d'activité ouverte depuis une prestation
+  useEffect(() => { if (section !== "tasks") setOpenActivity(""); }, [section]);
   const [focusRule, setFocusRule] = useState(initialFocus || "");
   const [query, setQuery] = useState(""); // « Rechercher dans la bibliothèque… » : s'applique à la section CCTP affichée
   const [priceStart, setPriceStart] = useState(firstSection === "history" ? { origin: "history" } : {});   // liste des prix ouverte sur un document, ou sur la saisie d'un prix
@@ -101,7 +102,7 @@ export function AgencyLibraryPage({ user, onOpenSettings, kind = "cctp", insertC
   const category = CATEGORY_OF[section];
   const currentSections = categories.find(([id]) => id === category)?.[2] || [];
   useEffect(() => { window.dispatchEvent(new CustomEvent("calepin:library-section", { detail: { section } })); return () => window.dispatchEvent(new CustomEvent("calepin:library-section", { detail: { section: "" } })); }, [section]);
-  const activeKey = { writingblocks: "clauses", references: "prices", history: "prices", feasprices: "prices", structure: "catalogue", pricing: "generation", dpgfrules: "generation" }[section] || section;   // la section fusionnée reste visuellement active
+  const activeKey = { writingblocks: "clauses", references: "catalogue", history: "prices", pricing: "generation", dpgfrules: "generation" }[section] || section;   // la section fusionnée reste visuellement active
   return <main className="agency-library layout-settings" data-agency-library data-agency-id={active?.id || ""} data-library-kind={kind === "estimation" ? "estimation" : undefined}>
     {onBack && <button type="button" className="secondary library-back" data-library-back onClick={onBack}><ArrowLeft size={15} /> {backLabel}</button>}
     <header className="agency-library-head"><h1><BookOpenCheck size={24} style={{ verticalAlign: "-4px" }} /> Bibliothèque {isAgency ? (active?.name || "agence") : "personnelle"}</h1><p data-library-intro>Retrouvez ici les méthodes et personnalisations utilisées par {isAgency ? "votre agence" : "vous"} dans Calepin.</p></header>
@@ -112,10 +113,9 @@ export function AgencyLibraryPage({ user, onOpenSettings, kind = "cctp", insertC
     {(section === "templates" || !isAgency) && role !== "viewer" && <section className="library-models" data-library-models><div><b>Modèles de CCTP</b><p className="muted">Importez vos anciens CCTP pour que Calepin reprenne leur présentation et leur style. À ne pas confondre avec les documents d’un projet, qui servent à le renseigner.</p></div><button type="button" className="secondary" data-library-models-open onClick={() => setModels(true)}>Gérer les modèles de CCTP</button></section>}
     {models && <ReferenceCctpLibrary onClose={() => setModels(false)} />}
     {activeKey === "generation" && <nav className="lib lib-switch" aria-label="Règles de chiffrage">{[["generation", "Lignes créées dans la DPGF"], ["dpgfrules", "Compris ou chiffré à part"]].map(([key, name]) => <button key={key} type="button" className={(section === "pricing" ? "dpgfrules" : section) === key ? "lib-main" : ""} data-library-rules={key} aria-pressed={(section === "pricing" ? "dpgfrules" : section) === key} onClick={() => setSection(key)}>{name}</button>)}</nav>}
-    {[["prices", "feasprices", "Prix unitaires", "Ratios d’estimation", "Type de prix"], ["catalogue", "structure", "Toutes les prestations", "Postes de la DPGF", "Catalogue affiché"]].filter(([first]) => activeKey === first).map(([first, second, a, b, label]) => <nav key={first} className="lib lib-switch" aria-label={label}>{[[first, a], [second, b]].map(([key, name]) => <button key={key} type="button" className={section === key ? "lib-main" : ""} data-library-view={key} aria-pressed={section === key} onClick={() => { setSection(key); setPriceStart({}); }}>{name}</button>)}</nav>)}
-    {((cctpSection && !["types", "templates", "questions"].includes(section) && !(writingKind === "historical" && activeKey === "clauses")) || ["prices", "catalogue", "feaspoints", "feasprices"].includes(section) || section === "tasks" || section === "structure" || section === "writingblocks") && <label className="library-search" style={section === "prices" ? { width: "100%", maxWidth: 520 } : undefined}><Search size={15} /><input type="search" data-library-search value={query} onChange={(event) => setQuery(event.target.value)} placeholder={section === "prices" ? "Rechercher un ouvrage, un poste, un document ou un projet…" : "Filtrer cette catégorie…"} aria-label={section === "prices" ? "Rechercher un prix" : "Filtrer cette catégorie"} /></label>}
+    {((cctpSection && !["types", "templates", "questions"].includes(section) && !(["historical", "blocks"].includes(writingKind) && activeKey === "clauses")) || ["prices", "catalogue", "feaspoints", "feasprices"].includes(section) || section === "tasks" || section === "structure" || section === "writingblocks") && <label className="library-search" style={section === "prices" ? { width: "100%", maxWidth: 520 } : undefined}><Search size={15} /><input type="search" data-library-search value={query} onChange={(event) => setQuery(event.target.value)} placeholder={section === "prices" ? "Rechercher un ouvrage, un poste, un document ou un projet…" : "Filtrer cette catégorie…"} aria-label={section === "prices" ? "Rechercher un prix" : "Filtrer cette catégorie"} /></label>}
     {["feasnotice", "feasrules", "tasks"].includes(section) && <HistoryCheck key={section} section={section} start={priceStart.check} onChanged={() => setChecked((n) => n + 1)} />}
-    {section === "tasks" && <PlanningLibrary onImport={isAgency ? () => setSection("historical") : undefined} focusKey={focusRule} query={query} refresh={checked} />}
+    {section === "tasks" && <PlanningLibrary onImport={isAgency ? () => setSection("historical") : undefined} focusKey={focusRule} openKey={openActivity} onOpenPrestation={(key) => openPrices("catalogue", { open: key })} query={query} refresh={checked} />}
     {section === "prices" && <PriceLibrary onImport={isAgency ? () => setSection("historical") : undefined} key={JSON.stringify(priceStart)} start={priceStart} canWrite={canWriteEstimation} query={query} onOpenWork={isAgency ? (id) => { setOpenWork(id); setSection("types"); setQuery(""); } : undefined} onOpenRatio={(key) => openPrices("feasprices", { open: key })} onOpenRule={(ruleKey) => { setFocusRule(ruleKey); setSection("generation"); setQuery(""); }} />}
     {section === "questions" && team && <div className="team-grid team-grid-single"><TeamQuestionnaireEditor canPropose={canPropose} canPublish={canPublish} refreshKey={team} externalQuery={query} onOpenBlock={(id) => { setFocusRule(id); setQuery(""); setSection("writingblocks"); }} /></div>}
     {section === "templates" && team && <DocumentTemplateStudio canPublish={canPublish} />}
@@ -128,17 +128,17 @@ export function AgencyLibraryPage({ user, onOpenSettings, kind = "cctp", insertC
       </section>
       {writingKind === "historical" && <HistoricalTexts canPropose={canPropose} onOpenHistory={() => setSection("historical")} />}
       {["all", "clauses"].includes(writingKind) && <AgencyClauses canPropose={canPropose} canPublish={canPublish} userEmail={user?.email} query={query} insertContext={insertContext} onUseInCctp={onUseInCctp} />}
-      {["all", "blocks"].includes(writingKind) && <section className="library-text-blocks" data-library-text-blocks style={{ marginTop: 16 }}><h3>Blocs automatiques</h3><WritingBlocksLibrary focusKey={focusRule} query={query} canPublish={!isAgency || canPublish} hideClauses /></section>}</>}
+      {["all", "blocks"].includes(writingKind) && <section className="library-text-blocks" data-library-text-blocks style={{ marginTop: 16 }}><h3>Blocs automatiques</h3><RedactionLibrary focusKey={focusRule} search={writingKind === "blocks" ? null : query} canPublish={!isAgency || canPublish} /></section>}</>}
     {section === "feasframing" && team && <FramingLibrary canEdit={canPublish} check={priceStart.check} onOpenRules={() => { setSection("feasrules"); setQuery(""); }} />}
     {section === "feaspoints" && team && <PointsLibrary check={priceStart.check} canEdit={canPublish} query={query} onOpenRules={() => { setSection("feasrules"); setQuery(""); }} />}
-    {section === "feasprices" && <EconomySheets onImport={isAgency ? () => setSection("historical") : undefined} key={`feasibility:${priceStart.open || ""}`} openKey={priceStart.open || ""} onOpenPrice={(key) => openPrices("prices", { open: key })} checkPrices={priceStart.check} canWrite={canWriteEstimation} query={query} origin={origin === "history" ? "all" : origin} onOriginChange={setOrigin} />}
-    {section === "feasnotice" && team && <NoticeLibrary canPublish={canPublish} focusKey={String(focusRule || "").startsWith("NOTICE.") ? focusRule : ""} />}
+    {section === "feasprices" && <EconomySheets onImport={isAgency ? () => setSection("historical") : undefined} key={`feasibility:${priceStart.open || ""}`} openKey={priceStart.open || ""} onOpenPrice={(key) => openPrices("catalogue", { open: key })} checkPrices={priceStart.check} canWrite={canWriteEstimation} query={query} origin={origin === "history" ? "all" : origin} onOriginChange={setOrigin} />}
+    {section === "feasnotice" && team && <RedactionLibrary only="notice" canPublish={canPublish} focusKey={String(focusRule || "").startsWith("NOTICE.") ? focusRule : ""} />}
     {section === "feasrules" && <FeasibilityRulesLibrary canPublish={!isAgency || canPublish} agencyName={active?.name || ""} />}
-    {section === "historical" && <AgencyHistory onOpenWorks={(start) => { setOpenWork(""); setWorksStart(start); setSection("types"); }} onOpenSection={(key, check) => openPrices(key, { check })} onOpenPrices={(name) => { openPrices("prices"); setQuery(name); }} />}
+    {section === "historical" && <AgencyHistory onOpenWorks={(start) => { setOpenWork(""); setWorksStart(start); setSection("types"); }} onOpenSection={(key, check) => openPrices(key, key === "prices" ? { check, origin: check ? "check" : "history" } : { check })} onOpenPrices={(name) => { openPrices("prices", { origin: "all" }); setQuery(name); }} />}
     {section === "types" && <WorkTemplates openId={openWork} start={worksStart} onImport={() => setSection("historical")} />}
-    {section === "catalogue" && <PrestationCatalog query={query} canWrite={canWriteEstimation} canPublish={!isAgency || canPublish} onOpenPrices={(item) => openPrices(item.level === "DETAILED" ? "prices" : "feasprices", { open: item.key })} onOpenWork={isAgency ? (id) => { setOpenWork(id); setSection("types"); setQuery(""); } : undefined} />}
-    {section === "structure" && <DpgfStructure query={query} canEdit={!isAgency || canPublish} onOpenPrices={(key) => { setSection("prices"); setQuery(key); }} onOpenRule={(key) => { setFocusRule(key); setSection("generation"); setQuery(""); }} onOpenWork={(id) => { setOpenWork(id); setSection("types"); setQuery(""); }} />}
-    {section === "generation" && <DpgfGenerationRules canPublish={!isAgency || canPublish} focusKey={focusRule} onOpenPrices={(itemKey) => { setSection("prices"); setQuery(itemKey); }} />}
+    {section === "catalogue" && <PrestationCatalog key={priceStart.open || ""} start={priceStart.open || ""} query={query} canWrite={canWriteEstimation} canPublish={!isAgency || canPublish} onOpenCheck={() => openPrices("prices")} onOpenRatio={(key) => openPrices("feasprices", { open: key })} onOpenRule={(ruleKey) => { setFocusRule(ruleKey); setSection("generation"); setQuery(""); }} onOpenActivity={(id) => { setOpenActivity(id); setSection("tasks"); setQuery(""); }} onOpenPost={(key) => { setSection("structure"); setQuery(key); }} onOpenWork={isAgency ? (id) => { setOpenWork(id); setSection("types"); setQuery(""); } : undefined} />}
+    {section === "structure" && <DpgfStructure query={query} canEdit={!isAgency || canPublish} onOpenPrices={(key) => openPrices("catalogue", { open: key })} onOpenRule={(key) => { setFocusRule(key); setSection("generation"); setQuery(""); }} onOpenWork={(id) => { setOpenWork(id); setSection("types"); setQuery(""); }} />}
+    {section === "generation" && <DpgfGenerationRules canPublish={!isAgency || canPublish} focusKey={focusRule} onOpenPrices={(itemKey) => openPrices("catalogue", { open: itemKey })} />}
     {section === "consultationrules" && <DpgfConsultationPolicy canPublish={!isAgency || canPublish} />}
     {(section === "dpgfrules" || section === "pricing") && <PricingRules />}
   </main>;

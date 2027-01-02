@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useState } from "react";
-import { CheckCircle2, Download, FileUp, Lock, LoaderCircle, Plus, Send, Trash2 } from "lucide-react";
+import { Archive, CheckCircle2, ChevronRight, Download, FileUp, Lock, LoaderCircle, Plus, Send, Trash2 } from "lucide-react";
 import { apiFetch } from "../api/client";
 import "../consultations.css";
+import "../dce-dossier.css";
 
 const money = new Intl.NumberFormat("fr-FR", { style: "currency", currency: "EUR" });
 const dateTime = new Intl.DateTimeFormat("fr-FR", { dateStyle: "full", timeStyle: "short" });
@@ -47,29 +48,24 @@ export function CompanyPortalPage({ token }) {
   const { consultation, company, lots } = view;
   const editable = consultation.open && company.status !== "DECLINED";
   const started = view.started || lots.some((lot) => lot.offer.lines.length || lot.offer.total !== null);
+  const decline = editable && !company.declined && <button data-portal-decline onClick={() => confirm("Décliner cette consultation ? Le maître d'œuvre en sera informé.") && portalFetch(`/consult/${token}/decline`, { method: "POST" }).then(setView).catch((e) => setError(e.message))}>Je ne souhaite pas répondre</button>;
   return (
     <main className="portal" data-portal>
       <header>
-        <span className="eyebrow">CONSULTATION · DOSSIER INDICE {consultation.revision}</span>
+        <span className="eyebrow">CONSULTATION DES ENTREPRISES · INDICE {consultation.revision}</span>
         <h1 data-portal-title>{consultation.name}</h1>
         <p className="portal-hello">Bonjour <b>{company.name}</b>,</p>
         <div className="portal-facts">
           <div><small>Projet</small><b>{consultation.project}</b></div>
           <div><small>Maître d'œuvre</small><b data-portal-moe>{view.moe || "—"}</b></div>
-          <div data-portal-revision><small>Dossier consulté</small><b>indice {consultation.revision}</b><span>{lots.map((lot) => `Lot ${lot.lotId} — ${lot.title}`).join(" ; ")}</span></div>
+          <div data-portal-revision><small>Version du dossier</small><b>indice {consultation.revision}</b>{view.publishedAt && <span>du {new Date(view.publishedAt).toLocaleDateString("fr-FR")}</span>}<span>{lots.map((lot) => `Lot ${lot.lotId} — ${lot.title}`).join(" ; ")}</span></div>
           <div className={consultation.open ? "" : "fact-closed"}><small>Date limite</small><b>{consultation.deadline ? dateTime.format(new Date(consultation.deadline)) : "non précisée"}</b>
             {consultation.open ? <span>{remaining(consultation.deadline)}</span> : <em className="portal-closed" data-portal-closed>Consultation clôturée : plus aucune offre n'est acceptée</em>}</div>
         </div>
-        <section className="consult-card" data-portal-documents>
-          <h3>Documents</h3>
-          <ul className="consult-docs">
-            {(view.documents || []).map((doc) => <li key={doc.key}><a data-portal-document={doc.key} href={withDevice(doc.key === "cctp" ? `${API}/consult/${token}/dce.pdf` : doc.key === "dpgf" ? `${API}/consult/${token}/dpgf.xlsx` : `${API}/consult/${token}/documents/${doc.key}`)}><Download size={13} /> {doc.name}</a></li>)}
-          </ul>
-        </section>
-        <div className="consult-buttons">
-          <a className="button" data-portal-dce href={withDevice(`${API}/consult/${token}/dce.pdf`)}><Download size={15} /> Télécharger le DCE (PDF)</a>
-          {editable && !company.declined && <button data-portal-decline onClick={() => confirm("Décliner cette consultation ? Le maître d'œuvre en sera informé.") && portalFetch(`/consult/${token}/decline`, { method: "POST" }).then(setView).catch((e) => setError(e.message))}>Je ne souhaite pas répondre</button>}
-        </div>
+        {view.update && <div className="pd-update" role="status" data-portal-update><b>Nouvelle version du dossier : indice {consultation.revision}</b> (vous aviez l’indice {view.update.from}).
+          {view.update.items.length > 0 && <details><summary>Voir ce qui a changé</summary><ul>{view.update.items.map((item, i) => <li key={i}>{item}</li>)}</ul></details>}</div>}
+        <PortalDossier token={token} view={view} />
+        {started && decline && <div className="consult-buttons">{decline}</div>}
       </header>
       {error && <div className="portal-error" role="alert" data-portal-error-banner>{error}</div>}
       {company.declined && (
@@ -84,12 +80,26 @@ export function CompanyPortalPage({ token }) {
         <section className="consult-card" data-portal-offer-start>
           <h3>Votre offre</h3>
           <p className="consult-hint">Consultez le dossier puis commencez votre offre : vous pourrez l'enregistrer en brouillon et la remettre quand elle est prête.</p>
-          <div className="consult-buttons"><button className="primary" data-portal-start onClick={() => { setError(""); portalFetch(`/consult/${token}/start`, { method: "POST" }).then(setView).catch((e) => setError(e.message)); }}>Commencer mon offre</button></div>
+          <div className="consult-buttons"><button className="primary" data-portal-start onClick={() => { setError(""); portalFetch(`/consult/${token}/start`, { method: "POST" }).then(setView).catch((e) => setError(e.message)); }}>Commencer mon offre</button>{decline}</div>
         </section>
       ) : lots.map((lot) => <LotOffer key={`${lot.lotId}-${consultation.revision}`} token={token} lot={lot} editable={editable} required={view.requiredDocuments || []} policy={view.policy || null} onChange={load} />)}
       {!company.declined && <Questions token={token} view={view} setView={setView} editable={consultation.open} />}
     </main>
   );
+}
+
+const fileUrl = (token, key) => withDevice(`${API}/consult/${token}/${{ cctp: "dce.pdf", dpgf: "dpgf.xlsx", conditions: "conditions.pdf", planning: "planning.pdf" }[key] || `documents/${key}`}`);
+/** DCE-05 : le dossier de l'entreprise, rangé par catégorie. Seules les pièces de ses lots y figurent. */
+function PortalDossier({ token, view }) {
+  const groups = [];
+  for (const doc of view.documents || []) { const last = groups[groups.length - 1]; if (last?.name === doc.group) last.docs.push(doc); else groups.push({ name: doc.group, docs: [doc] }); }
+  return <section className="consult-card" data-portal-documents>
+    <div className="pd-head"><h3>Dossier de consultation</h3><span className="consult-status s-AWARDED">Disponible</span></div>
+    <div className="pd-groups">{groups.map((g) => <details key={g.name} data-portal-group={g.name}><summary><ChevronRight size={16} aria-hidden="true" />{g.name}{g.docs.some((d) => d.changed) && <span className="pd-new">Mis à jour</span>}<small>{g.docs.length} document{g.docs.length > 1 ? "s" : ""}</small></summary>
+      <ul>{g.docs.map((doc) => <li key={doc.key}><a data-portal-document={doc.key} href={fileUrl(token, doc.key)}><Download size={14} /> {doc.label || doc.name}</a>{doc.changed && <span className="pd-new">Nouveau</span>}</li>)}</ul></details>)}</div>
+    <div className="consult-buttons"><a className="button primary" data-portal-dce href={withDevice(`${API}/consult/${token}/dossier-complet.zip`)}><Archive size={15} /> Télécharger le DCE complet (.zip)</a>
+      <a className="button" data-portal-pdf href={withDevice(`${API}/consult/${token}/dossier-complet.pdf`)}><Download size={15} /> Un seul PDF à imprimer</a></div>
+  </section>;
 }
 
 const blank = (value) => (value === "" || value === null || value === undefined ? null : Number(value));

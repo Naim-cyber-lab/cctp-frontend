@@ -2,6 +2,8 @@ import { offerStatusLabel, offerStatusDetail } from "../utils/statuses";
 import { useCallback, useEffect, useState } from "react";
 import { Download, LoaderCircle, Send } from "lucide-react";
 import { apiFetch } from "../api/client";
+import { ConfirmSend, DceDossier } from "./DceDossier";
+import { downloadDocument } from "../utils/openDocument";
 import { OfferImport, ReferencesFeed } from "./ConsultationDpgf";
 import { Analysis } from "./ConsultationAnalysis";
 import { ThreadButton, useThreadSummary } from "./ProjectThreads";
@@ -327,13 +329,17 @@ function Revisions({ data, id, revision, run, setLinks }) {
   const [selected, setSelected] = useState(null);
   const [view, setView] = useState(null);
   const [sentMsg, setSentMsg] = useState("");
+  const [confirm_, setConfirm] = useState(null);
   const next = data.nextRevisionLabel;
   const targets = data.companies.filter((c) => c.status !== "DECLINED" && c.invitedAt);
   const chosen = selected ?? targets.map((c) => c.companyId);
   const send = () => run(async () => { const result = await apiFetch(`/consultations/${id}/revisions`, { method: "POST", body: JSON.stringify({ companyIds: chosen }) }); setLinks(result.invitations); setSentMsg(`Indice ${result.revision} publié · ${result.invitations.length} entreprise${result.invitations.length > 1 ? "s" : ""} prévenue${result.invitations.length > 1 ? "s" : ""}.`); });
+  const askSend = async () => { const { checks } = await apiFetch(`/consultations/${id}/dossier`); if (checks.some((c) => ["BLOCKING", "IMPORTANT"].includes(c.level))) setConfirm(checks); else send(); };
   const showDiff = async (r) => { try { const result = await apiFetch(`/consultations/${id}/diff?source=${encodeURIComponent(r.previousIndex)}&target=${encodeURIComponent(r.index)}`); setView({ title: `Indice ${r.previousIndex} → indice ${r.index}`, changes: result.changes, from: r.previousIndex, to: r.index }); } catch (e) { setView({ title: "Différences", changes: [], error: e.message }); } };
   return (
     <section data-ops-panel="revisions">
+      {!["AWARDED", "CANCELLED"].includes(data.status) && <article className="consult-card" data-ops-next-dossier><DceDossier id={id} lots={data.lots} canWrite={data.canWrite !== false} version={revision} onChange={() => run(async () => {})} /></article>}
+      {confirm_ && <ConfirmSend checks={confirm_} label="Publier quand même" onClose={() => setConfirm(null)} onConfirm={() => { setConfirm(null); send(); }} />}
       {sentMsg && <div className="consult-banner" role="status" data-ops-revision-sent>{sentMsg}</div>}
       <article className="consult-card">
         <h3>Modifications depuis l'indice {data.currentRevision}</h3>
@@ -344,14 +350,14 @@ function Revisions({ data, id, revision, run, setLinks }) {
           <p className="consult-hint">Les entreprises sauront que leur ancienne offre concernait l'indice {data.currentRevision} et que l'indice actuel est {next}. L'ancien dossier n'est jamais écrasé.</p>
           {!targets.length && <p className="consult-hint" data-ops-no-target>Aucune entreprise n'a encore reçu le dossier : l'indice {next} sera enregistré sans envoi.</p>}
           {targets.length > 0 && !chosen.length && <p className="consult-hint">Cochez au moins une entreprise à prévenir, ou publiez sans envoi.</p>}
-          <button className="primary" data-ops-send-revision onClick={send}><Send size={14} /> {chosen.length || !targets.length ? `Publier l'indice ${next}` : `Publier l'indice ${next} sans prévenir d'entreprise`}</button></div>}
+          <button className="primary" data-ops-send-revision onClick={askSend}><Send size={14} /> {chosen.length || !targets.length ? `Publier l'indice ${next}` : `Publier l'indice ${next} sans prévenir d'entreprise`}</button></div>}
       </article>
       <article className="consult-card" data-consult-revisions><h3>Historique du DCE</h3>
         <ul className="consult-docs revision-history">{[...data.revisions].reverse().map((r) => (
           <li key={r.id} data-revision={r.index} className={r.active ? "active" : ""}>
             <div><b>Indice {r.index}</b>{r.active && <span className="consult-status s-AWARDED">Version active</span>}<small>{dateTime.format(new Date(r.createdAt))}{r.publishedBy ? ` · publié par ${r.publishedBy}` : ""}</small>
               <small>{r.changeSummary?.first ? "Première diffusion" : `${r.changeSummary?.count ?? 0} modification${(r.changeSummary?.count ?? 0) > 1 ? "s" : ""}`} · lots {r.lots.join(", ")} · empreinte {r.hash}{r.attachments ? ` · ${r.archivedFiles}/${r.attachments} pièce(s) jointe(s) archivée(s)` : ""}</small></div>
-            <div className="consult-buttons"><button type="button" data-revision-open onClick={() => download(`/consultations/${id}/dce.pdf?revision=${r.index}`, `DCE-${r.index}.pdf`).catch(() => {})}><Download size={13} /> Voir le dossier</button>
+            <div className="consult-buttons"><button type="button" data-revision-open onClick={() => downloadDocument(`/consultations/${id}/dossier-complet.zip?revision=${encodeURIComponent(r.index)}`, `DCE-${r.index}.zip`).catch(() => {})}><Download size={13} /> Télécharger le dossier</button>
               {r.previousIndex && <button type="button" data-revision-diff onClick={() => showDiff(r)}>Voir les différences</button>}</div>
           </li>))}</ul></article>
       {view && <div className="consult-modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && setView(null)}><div className="consult-modal" role="dialog" aria-modal="true" data-revision-diff-modal>

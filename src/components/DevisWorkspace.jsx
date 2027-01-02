@@ -1,8 +1,9 @@
 import { useEffect, useState } from "react";
-import { CompletionFilter } from "./CompletionFilter";
 import { freezeDevis, getDevisRegeneratePreview, previewDevisPrices, unfreezeDevis } from "../api/client";
-import { CheckCircle2, CircleAlert, Download, FileSpreadsheet, PenLine, Sparkles } from "lucide-react";
-import { LotTable, money } from "./DevisPlatrerie";
+import { CheckCircle2, CircleAlert, Download } from "lucide-react";
+import { money } from "./DevisPlatrerie";
+import { DpgfGrid } from "./DpgfGrid";
+import { GridDialog } from "./DpgfDialogs";
 import "../devis-platrerie.css";
 
 const ENGINE_LOTS = ["06"];
@@ -29,7 +30,7 @@ export function lotFigures(devis, lotId) {
  *  Une ligne sans prix retenu (NONE ≠ 0 €) ou incomplète n'est jamais enregistrée ; un prix déjà enregistré et inchangé n'est pas recréé. */
 const money2 = new Intl.NumberFormat("fr-FR", { style: "currency", currency: "EUR" });
 const plural = (n, one, many) => `${n} ${n > 1 ? many : one}`;
-function ValidatePrices({ devis }) {
+export function ValidatePrices({ devis }) {
   const [busy, setBusy] = useState(false);
   const [preview, setPreview] = useState(null);
   const [open, setOpen] = useState(false);
@@ -55,7 +56,6 @@ function ValidatePrices({ devis }) {
   </span>;
 }
 
-/** Devis lot par lot : on choisit un lot, ses lignes s'affichent (générées depuis le CCTP pour la Plâtrerie, libres pour les autres). */
 /** Navigation depuis le Planning (« Ouvrir dans la DPGF ») : la ligne ciblée est amenée à l'écran et mise en évidence quelques secondes. */
 function useDpgfFocusLine() {
   useEffect(() => {
@@ -75,61 +75,24 @@ function useDpgfFocusLine() {
   }, []);
 }
 
-export function DevisByLot({ devis, lots: cctpLots, editable, onOpenWork, active, onActive }) {
-  // DPGF sans CCTP (aucun lot) : un espace « Éléments libres » permet d'ajouter des éléments à la main ou depuis la bibliothèque, au lieu d'un simple message
+/** Lots affichés : ceux du CCTP, et le lot des postes sans lot s'il y en a. */
+export function lotsOf(devis, cctpLots) {
+  const orphans = (devis.data.manualLines || []).some((row) => !(row.lotId || "") || row.lotId === FREE_LOT);
+  return !cctpLots.length || orphans ? [...cctpLots, { lotId: FREE_LOT, designation: orphans ? "Postes importés des documents" : "Postes sans lot" }] : cctpLots;
+}
+
+export function DevisByLot({ devis, edits, lots: cctpLots, editable, canRead, onOpenWork, active, onActive }) {
   useDpgfFocusLine();
-  const [regen, setRegen] = useState(null);
-  const freeMode = !cctpLots.length;
-  const hasDocumentImports = (devis.data.manualLines || []).some((row) => !(row.lotId || "") || row.lotId === FREE_LOT);
-  const lots = freeMode ? [{ lotId: FREE_LOT, designation: "Postes importés des documents" }]
-    : [...cctpLots, ...(hasDocumentImports ? [{ lotId: FREE_LOT, designation: "Postes importés des documents" }] : [])];
-  const [localActive, setLocalActive] = useState("");
-  const [filter, setFilter] = useState("all");   // « Toutes les lignes » | « À compléter », comme dans le Planning
-  const current = active ?? localActive;
-  const setCurrent = onActive ?? setLocalActive;
+  const [regen, setRegen] = useState(null), [localActive, setLocalActive] = useState("");
+  const lots = lotsOf(devis, cctpLots), current = active ?? localActive, setCurrent = onActive ?? setLocalActive;
   const lotId = lots.some((lot) => lot.lotId === current) ? current : (lots.find((lot) => ENGINE_LOTS.includes(lot.lotId)) || lots[0])?.lotId || "";
-  const lot = lots.find((item) => item.lotId === lotId);
-  const engineLot = ENGINE_LOTS.includes(lotId);
-  const figures = lotFigures(devis, lotId);
-  return <div className="devis-lots" data-devis-by-lot>
-    <nav className="devis-lot-picker" aria-label="Lots du CCTP">
-      {lots.map((item, index) => {
-        const info = lotFigures(devis, item.lotId);
-        return <button type="button" key={item.lotId} className={item.lotId === lotId ? "active" : ""} data-devis-lot={item.lotId} onClick={() => setCurrent(item.lotId)}>
-          <span className="devis-lot-num">LOT {String(index + 1).padStart(2, "0")}</span>
-          <b>{item.designation}</b>
-          <small>{ENGINE_LOTS.includes(item.lotId) ? <><Sparkles size={12} /> généré depuis le CCTP</> : freeMode && info.manual ? <><FileSpreadsheet size={12} /> importé depuis vos documents</> : <><PenLine size={12} /> saisie libre</>}</small>
-          <em className={info.todo > 0 ? "todo" : info.count ? "ok" : ""}>{info.count} élément{info.count > 1 ? "s" : ""}{info.todo > 0 ? ` · ${info.todo} à compléter` : info.count ? " · complet" : ""}</em>
-        </button>;
-      })}
-    </nav>
-    <section className="devis-lot-panel" data-devis-lot-panel={lotId}>
-      <header>
-        <div>
-          <h3>{lot?.designation}</h3>
-          <p>{engineLot
-            ? "Éléments du DPGF générés depuis le CCTP. Complétez les quantités et, si souhaité, les prix unitaires (aucun prix n'est inventé)."
-            : freeMode ? figures.manual ? `${figures.manual} poste${figures.manual > 1 ? "s ont" : " a"} été importé${figures.manual > 1 ? "s" : ""} depuis vos documents. Complétez les quantités et les prix, puis créez vos lots CCTP lorsque vous serez prêt.` : "Ce projet n'a pas encore de lot de CCTP : ajoutez vos prestations depuis le catalogue, ou créez-les. Ils rejoindront le DPGF au fil de la rédaction du CCTP."
-              : "Ce lot n'a pas encore de moteur de chiffrage automatique : ajoutez vos prestations depuis le catalogue, ou créez-les."}</p>
-        </div>
-        <div className="devis-lot-total"><small>Total HT du lot</small><b data-devis-lot-total>{money.format(figures.total)}</b></div>
-      </header>
+  const lot = lots.find((item) => item.lotId === lotId), engineLot = ENGINE_LOTS.includes(lotId), figures = lotFigures(devis, lotId), included = engineLot ? devis.data.includedLines || [] : [];
+  const before = <>
       {devis.error && <div className="quotes-error" role="alert">{devis.error}</div>}
-      {engineLot && ((devis.data.agencyRules?.applied || []).length + (devis.data.agencyRules?.skipped || []).length) > 0 && <details className="devis-agency-rules" data-devis-agency-rules style={{ margin: "8px 0" }}>
-        <summary>Règles de génération de votre agence appliquées à ce projet ({(devis.data.agencyRules.applied || []).length})</summary>
-        <ul className="plain-list">{[...(devis.data.agencyRules.applied || []).map((r) => ({ ...r, off: false })), ...(devis.data.agencyRules.skipped || []).map((r) => ({ ...r, off: true }))].map((rule) => <li key={rule.rule_key} data-devis-agency-rule={rule.rule_key} data-skipped={rule.off ? "true" : "false"}>
-          <b>{rule.name}</b> · version {rule.version}{rule.off && <> · <i>écartée pour ce projet</i></>}
-          {editable && <> <button type="button" className="link-button" data-devis-agency-rule-toggle onClick={() => devis.setRuleOverride(rule.rule_key, !rule.off)}>{rule.off ? "Appliquer de nouveau" : "Ne pas appliquer à ce projet"}</button></>}</li>)}</ul>
-        <small className="muted">Ce choix ne concerne que ce projet : la règle de votre agence n’est pas modifiée.</small></details>}
       {engineLot && devis.data.agencyRules?.outdated && <div className="rules-outdated" data-devis-generation-outdated style={{ display: "flex", gap: 12, alignItems: "center", flexWrap: "wrap", margin: "8px 0" }}>
         <span data-devis-generation-rules-outdated><CircleAlert size={15} /> Des règles de génération de votre agence sont disponibles. Ce projet garde les siennes tant que vous ne les appliquez pas.</span>
         {editable && <button type="button" className="devis-btn" data-devis-rules-sync-banner onClick={() => devis.syncAgencyRules()}>Appliquer les règles actuelles de l’agence</button>}
         <button type="button" className="devis-btn secondary" data-devis-regen-preview onClick={() => getDevisRegeneratePreview(devis.cctpId).then(setRegen).catch(() => setRegen({ error: true }))}>Voir ce qui changerait</button></div>}
-      {engineLot && editable && (devis.data.freeze
-        ? <div className="rules-outdated" data-devis-frozen style={{ display: "flex", gap: 12, alignItems: "center", flexWrap: "wrap", margin: "8px 0" }}>
-            <span><CheckCircle2 size={15} /> DPGF gelée le {new Date(devis.data.freeze.frozenAt).toLocaleDateString("fr-FR")}{devis.data.freeze.reason ? ` — ${devis.data.freeze.reason}` : ""} : lignes, règles et quantités figées.{devis.data.freeze.outdated ? " Le CCTP ou les règles ont changé depuis : dégelez pour régénérer." : ""}</span>
-            <button type="button" className="devis-btn secondary" data-devis-unfreeze onClick={() => { const reason = window.prompt("Motif du dégel (facultatif)") ; if (reason !== null) unfreezeDevis(devis.cctpId, reason).then(() => devis.reload()); }}>Dégeler</button></div>
-        : <div style={{ margin: "8px 0" }}><button type="button" className="devis-btn secondary" data-devis-freeze title="Fige les lignes, les règles et les quantités : plus aucune modification sans dégel" onClick={() => { const reason = window.prompt("Marquer la DPGF prête : motif (facultatif)"); if (reason !== null) freezeDevis(devis.cctpId, reason).then(() => devis.reload()); }}>Marquer la DPGF prête (geler)</button></div>)}
       {regen && <section className="rules-outdated" data-devis-regen-panel style={{ margin: "8px 0" }}>
         {regen.error ? <p>Aperçu indisponible.</p> : !regen.changed ? <p>Aucune différence : ce projet est déjà aligné sur les règles actuelles.</p> : <>
           <p><b>Si vous appliquez les règles actuelles :</b></p>
@@ -141,34 +104,53 @@ export function DevisByLot({ devis, lots: cctpLots, editable, onOpenWork, active
           <p className="muted">{regen.note}</p>
           {editable && <button type="button" className="devis-btn" data-devis-regen-apply onClick={() => devis.syncAgencyRules().then(() => setRegen(null))}>Appliquer ces changements</button>} </>}
         <button type="button" className="devis-btn secondary" data-devis-regen-close onClick={() => setRegen(null)}>Fermer</button></section>}
-      {engineLot && figures.engine === 0 && <div className="devis-notice" data-devis-empty>
-        <CircleAlert size={18} />
-        <div><b>Aucun élément du DPGF n'a pu être généré pour ce lot.</b>
-          <p>Le moteur part des ouvrages décrits dans le questionnaire Plâtrerie (cloisons, doublages, plafonds…). Répondez-y dans le CCTP, puis revenez ici : les éléments du DPGF apparaîtront tout seuls.</p>
-          {editable && <button type="button" className="devis-btn" data-devis-open-questionnaire onClick={() => onOpenWork?.({})}>Ouvrir le questionnaire Plâtrerie</button>}</div>
-      </div>}
-      {engineLot && figures.engine > 0 && <div className="devis-toolbar">
-        <CompletionFilter prefix="dpgf" allLabel="Toutes les lignes" count={figures.todo} value={filter} onChange={setFilter} data-dpgf-completeness={figures.todo > 0 ? "INCOMPLETE" : "COMPLETE"} />
-        <span data-devis-engine-count>{figures.engine} élément{figures.engine > 1 ? "s" : ""} du DPGF généré{figures.engine > 1 ? "s" : ""} depuis votre questionnaire</span>
-        {figures.todo === 0 && <span className="ready" data-dpgf-complete><CheckCircle2 size={14} /> DPGF complète</span>}
-        {editable && <ValidatePrices devis={devis} />}
-        <small className="devis-indicators" data-dpgf-indicators>{(() => { const lines = devis.data.lines; const priced = lines.filter((l) => l.unitPrice !== null && l.unitPrice !== undefined).length; const suggested = lines.filter((l) => (l.unitPrice === null || l.unitPrice === undefined) && l.priceProposal?.kind === "PROPOSAL").length;
-          return `${priced}/${lines.length} lignes avec PU retenu · ${suggested} avec suggestion · ${lines.length - priced - suggested} sans comparable`; })()}</small>
-      </div>}
+      {engineLot && devis.data.freeze && <div className="rules-outdated" data-devis-frozen style={{ display: "flex", gap: 12, alignItems: "center", flexWrap: "wrap", margin: "8px 0" }}>
+        <span><CheckCircle2 size={15} /> DPGF gelée le {new Date(devis.data.freeze.frozenAt).toLocaleDateString("fr-FR")}{devis.data.freeze.reason ? ` — ${devis.data.freeze.reason}` : ""} : lignes, règles et quantités figées.{devis.data.freeze.outdated ? " Le CCTP ou les règles ont changé depuis : dégelez pour régénérer." : ""}</span></div>}
+    </>;
+  const after = ({ open }) => <div className="dg-after">
+      {included.length > 0 && <details className="devis-included" data-devis-included open={included.length <= 4}><summary>{included.length} {included.length > 1 ? "prestations" : "prestation"} sans ligne séparée dans ce projet</summary>
+        <ul>{included.map((line) => <li key={line.stableKey} data-devis-included-line={line.stableKey}><span>{line.designation}<small>{line.includedIn ? `Comprise dans « ${line.includedIn.designation} »` : "Aucune ligne créée"}</small></span><button type="button" className="secondary" data-devis-included-edit onClick={() => open(line.stableKey)}>{editable ? "Modifier" : "Voir"}</button></li>)}</ul></details>}
       {engineLot && (devis.data.archivedLines || []).length > 0 && <p className="devis-archived" data-devis-archived>{devis.data.archivedLines.length} prestation{devis.data.archivedLines.length > 1 ? "s" : ""} issue{devis.data.archivedLines.length > 1 ? "s" : ""} du CCTP n’{devis.data.archivedLines.length > 1 ? "sont" : "est"} plus applicable{devis.data.archivedLines.length > 1 ? "s" : ""} et {devis.data.archivedLines.length > 1 ? "ont" : "a"} été retirée{devis.data.archivedLines.length > 1 ? "s" : ""} automatiquement du chiffrage. Les valeurs précédemment saisies sont conservées si {devis.data.archivedLines.length > 1 ? "elles redeviennent" : "elle redevient"} applicable{devis.data.archivedLines.length > 1 ? "s" : ""}.</p>}
       {engineLot && (devis.data.excludedLines || []).length > 0 && <details className="devis-archived" data-devis-excluded open={(devis.data.excludedLines || []).length <= 3}>
         <summary><b>{devis.data.excludedLines.length} ligne{devis.data.excludedLines.length > 1 ? "s ont" : " a"} été retirée{devis.data.excludedLines.length > 1 ? "s" : ""} manuellement du DPGF.</b> Elle{devis.data.excludedLines.length > 1 ? "s ne comptent" : " ne compte"} plus dans le chiffrage. Voir / restaurer</summary>
         {devis.data.excludedLines.map((line) => <div key={line.stableKey} data-devis-excluded-line={line.stableKey} style={{ display: "flex", gap: 12, alignItems: "center", padding: "6px 0" }}>
           <span><b>{line.designation}</b><br /><small className="muted">Retirée manuellement{line.at ? ` le ${new Date(line.at).toLocaleDateString("fr-FR", { day: "numeric", month: "long", year: "numeric" })}` : ""}</small></span>
           {editable && <button type="button" data-devis-restore={line.stableKey} onClick={() => devis.setExcluded(line.stableKey, false)}>Restaurer dans le DPGF</button>}</div>)}</details>}
-      {filter === "todo" && figures.todo === 0 && <p className="pln-todo-empty" role="status" data-dpgf-todo-empty>Aucun élément à compléter. <button type="button" className="link-button" data-dpgf-todo-all onClick={() => setFilter("all")}>Voir toutes les lignes</button></p>}
-      <LotTable devis={devis} lotId={lotId} lotLabel={lot?.designation} lots={freeMode ? [] : cctpLots} engine={engineLot && figures.engine > 0} editable={editable} onOpenWork={onOpenWork} filter={filter} />
-    </section>
+      {engineLot && ((devis.data.agencyRules?.applied || []).length + (devis.data.agencyRules?.skipped || []).length) > 0 && <details className="devis-agency-rules" data-devis-agency-rules style={{ margin: "8px 0" }}>
+        <summary>Règles de génération de votre agence appliquées à ce projet ({(devis.data.agencyRules.applied || []).length})</summary>
+        <ul className="plain-list">{[...(devis.data.agencyRules.applied || []).map((r) => ({ ...r, off: false })), ...(devis.data.agencyRules.skipped || []).map((r) => ({ ...r, off: true }))].map((rule) => <li key={rule.rule_key} data-devis-agency-rule={rule.rule_key} data-skipped={rule.off ? "true" : "false"}>
+          <b>{rule.name}</b> · version {rule.version}{rule.off && <> · <i>écartée pour ce projet</i></>}
+          {editable && <> <button type="button" className="link-button" data-devis-agency-rule-toggle onClick={() => devis.setRuleOverride(rule.rule_key, !rule.off)}>{rule.off ? "Appliquer de nouveau" : "Ne pas appliquer à ce projet"}</button></>}</li>)}</ul>
+        <small className="muted">Ce choix ne concerne que ce projet : la règle de votre agence n’est pas modifiée.</small></details>}
+    </div>;
+  const emptyNote = !engineLot && !figures.count && editable ? <div className="dg-empty" data-grid-empty><b>Aucun poste dans ce lot</b><p>{cctpLots.length ? "Ce lot n’a pas encore de moteur de chiffrage automatique : ajoutez vos postes un par un, ou depuis la bibliothèque." : "Ce projet n’a pas encore de lot de CCTP : ajoutez vos postes un par un, ou depuis la bibliothèque. Ceux du CCTP s’ajouteront au fil de la rédaction."}</p></div> : engineLot && figures.count === 0 && <div className="devis-notice" data-devis-empty>
+        <CircleAlert size={18} />
+        <div><b>Aucun élément du DPGF n'a pu être généré pour ce lot.</b>
+          <p>Le moteur part des ouvrages décrits dans le questionnaire Plâtrerie (cloisons, doublages, plafonds…). Répondez-y dans le CCTP, puis revenez ici : les éléments du DPGF apparaîtront tout seuls.</p>
+          {editable && <button type="button" className="devis-btn" data-devis-open-questionnaire onClick={() => onOpenWork?.({})}>Ouvrir le questionnaire Plâtrerie</button>}</div>
+      </div>;
+  return <div className="devis-lots" data-devis-by-lot>
+    <nav className="dg-lots" aria-label="Lots du CCTP">{lots.length > 1 && lots.map((item, index) => { const info = lotFigures(devis, item.lotId); return <button type="button" key={item.lotId} className={item.lotId === lotId ? "active" : ""} aria-current={item.lotId === lotId || undefined} data-devis-lot={item.lotId} title={item.designation} onClick={() => setCurrent(item.lotId)}><small>{String(index + 1).padStart(2, "0")}</small> <b>{item.designation}</b><em className={info.todo > 0 ? "todo" : info.count ? "ok" : ""}>{info.todo > 0 ? `${info.todo} à compléter` : info.count ? "complet" : "vide"}</em></button>; })}</nav>
+    <DpgfGrid key={`${devis.cctpId}:${lotId}`} {...{ devis, edits, lotId, editable, canRead, onOpenWork }} editable={editable && !devis.data.freeze} lotTitle={lot?.designation} lots={cctpLots} moveLots={lots} lead={<h2 className="dg-title">{lot?.designation}</h2>} notes={{ before, after, empty: emptyNote }} />
   </div>;
 }
 
+/** Gel de la DPGF : motif facultatif, puis plus aucune modification sans dégel. */
+export function FreezeButton({ devis }) {
+  const [open, setOpen] = useState(false), [reason, setReason] = useState(""), [error, setError] = useState(""), [busy, setBusy] = useState(false), frozen = Boolean(devis.data.freeze);
+  const todo = [...devis.data.lines, ...devis.data.manualLines].filter((line) => line.amount === null || line.amount === undefined || line.status === "TECHNIQUE_MODIFIE").length;
+  const run = async (event) => { event.preventDefault(); setBusy(true); setError(""); try { await devis.settle(); await (frozen ? unfreezeDevis : freezeDevis)(devis.cctpId, reason); await devis.reload(); setOpen(false); setReason(""); } catch (why) { setError(why.message || "Action impossible."); } finally { setBusy(false); } };
+  return <><button type="button" {...(frozen ? { "data-devis-unfreeze": "" } : { "data-devis-freeze": "" })} onClick={() => setOpen(true)}><CheckCircle2 size={16} /> {frozen ? "Dégeler" : "Marquer comme prêt"}</button>
+    {open && <GridDialog title={frozen ? "Dégeler la DPGF" : "Marquer la DPGF comme prête"} onClose={() => setOpen(false)} data-freeze-dialog footer={<><button type="button" onClick={() => setOpen(false)}>Annuler</button><button type="submit" form="dpgf-freeze" className="is-main" data-freeze-confirm disabled={busy}>{frozen ? "Dégeler" : "Geler la DPGF"}</button></>}>
+      <p>{frozen ? "Les lignes, les règles et les quantités pourront de nouveau changer." : "Les lignes, les règles, les quantités et les prix sont figés. Plus rien ne change sans dégel."}</p>
+      {!frozen && todo > 0 && <p className="dg-warn" data-freeze-todo>{todo > 1 ? `${todo} postes sont encore incomplets ou à vérifier.` : "Un poste est encore incomplet ou à vérifier."}</p>}
+      <form id="dpgf-freeze" className="dg-fields" onSubmit={run}><label>Motif (facultatif)<input data-first data-freeze-reason maxLength={300} value={reason} onChange={(event) => setReason(event.target.value)} /></label></form>
+      {error && <p className="dg-error" role="alert">{error}</p>}</GridDialog>}</>;
+}
+
 /** Récapitulatif global : chaque lot, son avancement et son total, puis le total général du devis. */
-export function DevisRecap({ devis, lots, vatRate, onOpenLot, onExport, exporting }) {
+export function DevisRecap({ devis, lots: cctpLots, vatRate, onOpenLot, onExport }) {
+  const lots = lotsOf(devis, cctpLots);
   const rows = lots.map((lot, index) => ({ ...lot, index, ...lotFigures(devis, lot.lotId) }));
   const total = rows.reduce((sum, row) => sum + row.total, 0);
   const vat = total * (Number(vatRate) || 0) / 100;
@@ -194,7 +176,7 @@ export function DevisRecap({ devis, lots, vatRate, onOpenLot, onExport, exportin
     </div>
     <div className="devis-recap-foot">
       {todo === 0 && rows.some((row) => row.count) ? <span className="ready"><CheckCircle2 size={16} /> DPGF complet : prêt à exporter.</span> : <span className="warning"><CircleAlert size={16} /> {todo > 0 ? `${todo} élément${todo > 1 ? "s" : ""} à compléter avant d'exporter.` : "Aucun élément pour l'instant."}</span>}
-      <button type="button" className="devis-btn primary" data-devis-export disabled={exporting} onClick={onExport}><Download size={14} /> Exporter le DPGF (Excel)</button>
+      <button type="button" className="devis-btn primary" data-devis-export onClick={onExport}><Download size={14} /> Exporter le DPGF (Excel)</button>
     </div>
   </div>;
 }

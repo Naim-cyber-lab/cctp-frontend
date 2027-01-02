@@ -13,3 +13,8 @@
 @media(max-width:600px){.ne{padding:6px}.ne .notice-table{min-width:460px}.ne-bar button{min-width:40px;min-height:40px}}
 .ne-head{position:sticky;top:var(--ne-top,136px);z-index:6;display:grid;gap:6px;padding:4px 0;background:#fff}.ne .notice-table [contenteditable]{overflow-wrap:break-word}
 @media(max-width:600px){.ne-head{position:static}}
+.ne:focus{outline:0}.ne-whole{position:relative;padding-left:30px;outline:0;border-radius:8px}
+.ne-handle{position:absolute;top:0;left:0;display:grid;place-items:center;width:24px;height:24px;min-height:0;padding:0;border:1px solid #cfd9d4;border-radius:6px;background:#fff;color:#48564f;opacity:0;cursor:pointer;transition:opacity .12s}
+.ne-whole:hover>.ne-handle,.ne-whole:focus-within>.ne-handle,.ne-whole.is-whole>.ne-handle,.ne-handle:focus-visible{opacity:1}.ne-handle:hover{background:#e0e9e3}
+.ne-whole.is-whole{box-shadow:0 0 0 2px #2f7a5f;background:#eef6f1}.ne-whole.is-whole>.ne-handle{border-color:#2f7a5f;background:#2f7a5f;color:#fff}
+@media(hover:none){.ne-handle{opacity:1}}
